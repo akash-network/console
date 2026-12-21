@@ -520,6 +520,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/proposals/{id}/deposits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the deposits on a governance proposal */
+    get: operations["listProposalDeposits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/validator-uptime": {
     parameters: {
       query?: never;
@@ -580,6 +597,23 @@ export interface paths {
     };
     /** List a provider's leases with their lifetimes and prices */
     get: operations["listProviderLeases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/prices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List a token's daily close in dollars */
+    get: operations["listPrices"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2088,6 +2122,56 @@ export interface operations {
       };
     };
   };
+  listProposalDeposits: {
+    parameters: {
+      query?: {
+        /** @description Deposits to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Proposal id */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of deposits, newest first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description A depositor's deposits in the same block are summed into one */
+              deposits: {
+                depositor: string;
+                amount: {
+                  denom: string;
+                  amount: string;
+                }[];
+                height: number;
+                datetime: string | null;
+              }[];
+              /** @description Pass as `before` to read older deposits; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed proposal has that id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listValidatorUptime: {
     parameters: {
       query?: never;
@@ -2322,6 +2406,43 @@ export interface operations {
               }[];
               /** @description Pass as `before` to read older leases; null on the last page */
               nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listPrices: {
+    parameters: {
+      query?: {
+        /** @description The micro denom whose whole token is priced */
+        denom?: string;
+        /** @description First UTC day to list, inclusive; the earliest kept when omitted */
+        from?: string;
+        /** @description Last UTC day to list, inclusive; the latest kept when omitted */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The recorded daily closes of the denom's token in the window, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              denom: string;
+              /** @description Oldest first; a day the price job has not recorded is missing */
+              prices: {
+                date: string;
+                /** @description The day's close in dollars per whole token */
+                price: string;
+              }[];
             };
           };
         };

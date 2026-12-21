@@ -3,6 +3,8 @@ import { container } from "tsyringe";
 
 import {
   GetProposalResponseSchema,
+  ListProposalDepositsQuerySchema,
+  ListProposalDepositsResponseSchema,
   ListProposalsQuerySchema,
   ListProposalsResponseSchema,
   ListProposalVotesQuerySchema,
@@ -105,4 +107,38 @@ proposalsRouter.openapi(listProposalVotesRoute, async function routeListProposal
     throw createError(404, "Proposal not found");
   }
   return c.json({ data: votes }, 200);
+});
+
+const listProposalDepositsRoute = createRoute({
+  method: "get",
+  path: "/v1/proposals/{id}/deposits",
+  operationId: "listProposalDeposits",
+  summary: "List the deposits on a governance proposal",
+  tags: ["Governance"],
+  request: {
+    params: ProposalParamsSchema,
+    query: ListProposalDepositsQuerySchema
+  },
+  responses: {
+    200: {
+      description: "A page of deposits, newest first, and the cursor of the next page",
+      content: {
+        "application/json": {
+          schema: ListProposalDepositsResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed proposal has that id"
+    }
+  }
+});
+
+proposalsRouter.openapi(listProposalDepositsRoute, async function routeListProposalDeposits(c) {
+  const { id } = c.req.valid("param");
+  const deposits = await container.resolve(ProposalQueryService).listDeposits(id, c.req.valid("query"));
+  if (!deposits) {
+    throw createError(404, "Proposal not found");
+  }
+  return c.json({ data: deposits }, 200);
 });

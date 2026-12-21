@@ -11,6 +11,7 @@ import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkInfoRouter } from "@src/routes/network-info/network-info.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
+import { pricesRouter } from "@src/routes/prices/prices.router";
 import { proposalsRouter } from "@src/routes/proposals/proposals.router";
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
 import { providerLeasesRouter } from "@src/routes/provider-leases/provider-leases.router";
@@ -35,6 +36,7 @@ export {
   messagesRouter,
   networkInfoRouter,
   networkStatsRouter,
+  pricesRouter,
   proposalsRouter,
   providerLeaseRevenuesRouter,
   providerLeasesRouter,
@@ -69,5 +71,6 @@ export const apiHandlers = [
   proposalsRouter,
   validatorUptimeRouter,
   deploymentBidsRouter,
-  providerLeasesRouter
+  providerLeasesRouter,
+  pricesRouter
 ];
