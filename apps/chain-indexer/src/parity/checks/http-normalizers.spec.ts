@@ -103,6 +103,7 @@ describe("http normalizers", () => {
     const legacy = normalizeLegacyAddressTransactions({ results: [{ height: 9, hash: "T", isSuccess: true, messages: [{ type: "/x" }] }], hasMore: false });
     const v2 = normalizeV2AddressTransactions({
       hasMore: true,
+      nextCursor: "1-0",
       transactions: [
         {
           height: 9,
@@ -132,6 +133,7 @@ describe("http normalizers", () => {
     const v2 = normalizeV2AddressTransactions({
       total: 1,
       hasMore: false,
+      nextCursor: null,
       transactions: [
         {
           height: 9,
@@ -160,6 +162,7 @@ describe("http normalizers", () => {
 
     const v2 = normalizeV2AddressTransactions({
       hasMore: false,
+      nextCursor: null,
       transactions: [
         { ...tx, height: 9, hash: "SIGNED", roles: ["signer", "sender"] },
         { ...tx, height: 8, hash: "RECEIVED", roles: ["receiver"] },

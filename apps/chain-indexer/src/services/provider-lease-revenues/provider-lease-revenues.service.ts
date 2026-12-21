@@ -2,8 +2,11 @@ import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { Blocks, DeploymentEvents, Leases, MAX_INDEXED_MEMO_LENGTH, Messages, MessageTypes, Providers, Transactions } from "@src/db/schema";
+import { setTransactionStatementTimeout } from "@src/db/statement-timeout";
 import type { ProviderLeaseRevenue } from "@src/http-schemas/provider-lease-revenues.schema";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import type { EnvConfig } from "@src/providers/app-config.provider";
+import { APP_CONFIG } from "@src/providers/app-config.provider";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
 interface RevenueRow extends Record<string, unknown> {
@@ -23,18 +26,31 @@ const isWithinTheMemoIndex = sql`length(${Transactions.memo}) <= ${sql.raw(Strin
 @singleton()
 export class ProviderLeaseRevenuesService {
   readonly #db: ChainDatabase;
+  readonly #config: EnvConfig;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase) {
+  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(APP_CONFIG) config: EnvConfig) {
     this.#db = db;
+    this.#config = config;
   }
 
   async list({ memo, afterHeight }: { memo: string; afterHeight: number }): Promise<ProviderLeaseRevenue[]> {
-    const createLeaseTypes = sql.join(
-      CREATE_LEASE_MESSAGE_TYPES.map(type => sql`${type}`),
-      sql`, `
+    return await this.#db.transaction(
+      async tx => {
+        await setTransactionStatementTimeout(tx, this.#config.API_SLOW_STATEMENT_TIMEOUT_MS);
+        return await sumRevenues(tx, memo, afterHeight);
+      },
+      { accessMode: "read only" }
     );
+  }
+}
 
-    const rows = await this.#db.execute<RevenueRow>(sql`
+async function sumRevenues(tx: ChainTransaction, memo: string, afterHeight: number): Promise<ProviderLeaseRevenue[]> {
+  const createLeaseTypes = sql.join(
+    CREATE_LEASE_MESSAGE_TYPES.map(type => sql`${type}`),
+    sql`, `
+  );
+
+  const rows = await tx.execute<RevenueRow>(sql`
       WITH memo_deployments AS (
         SELECT DISTINCT ${DeploymentEvents.deploymentId} AS deployment_id
         FROM ${DeploymentEvents}
@@ -63,6 +79,5 @@ export class ProviderLeaseRevenuesService {
       ORDER BY sum(billed_leases.usd_spent) DESC, ${Providers.hostUri}
     `);
 
-    return rows.map(row => ({ hostUri: row.host_uri, usdEarned: row.usd_earned }));
-  }
+  return rows.map(row => ({ hostUri: row.host_uri, usdEarned: row.usd_earned }));
 }

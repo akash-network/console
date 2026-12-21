@@ -122,7 +122,9 @@ describe(HttpCheck.name, () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: {
-        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(13, "N1"), v2Tx(12, "T9")] } }
+        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: {
+          data: { hasMore: true, nextCursor: "11-0", transactions: [v2Tx(13, "N1"), v2Tx(12, "T9")] }
+        }
       }
     });
 
@@ -136,7 +138,9 @@ describe(HttpCheck.name, () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: {
-        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(12, "T9"), v2Tx(11, "X1"), v2Tx(11, "T8")] } }
+        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: {
+          data: { hasMore: true, nextCursor: "11-0", transactions: [v2Tx(12, "T9"), v2Tx(11, "X1"), v2Tx(11, "T8")] }
+        }
       }
     });
 
@@ -177,7 +181,7 @@ describe(HttpCheck.name, () => {
       addresses: ["akash1a"],
       v2Overrides: {
         [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: {
-          data: { hasMore: true, transactions: [v2Tx(12, "T9"), { ...v2Tx(11, "X1"), roles: ["receiver"] }, v2Tx(11, "T8")] }
+          data: { hasMore: true, nextCursor: "11-0", transactions: [v2Tx(12, "T9"), { ...v2Tx(11, "X1"), roles: ["receiver"] }, v2Tx(11, "T8")] }
         }
       }
     });
@@ -362,7 +366,10 @@ describe(HttpCheck.name, () => {
     return {
       currentValue: 0,
       compareValue: 0,
-      snapshots: [...Object.entries(closedDays).map(([date, value]) => ({ date: `${date}T00:00:00.000Z`, value })), { date: `${OPEN_DAY}T10:20:30.000Z`, value: 77 }]
+      snapshots: [
+        ...Object.entries(closedDays).map(([date, value]) => ({ date: `${date}T00:00:00.000Z`, value })),
+        { date: `${OPEN_DAY}T10:20:30.000Z`, value: 77 }
+      ]
     };
   }
 
@@ -408,7 +415,9 @@ describe(HttpCheck.name, () => {
       ),
       [`${V2}/v1/blocks?limit=2`]: { data: [v2Summary(12, 1), v2Summary(11, 0)] },
       [`${V2}/v1/blocks/10`]: { data: v2Block(10, ["T1", "T2"]) },
-      [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] } },
+      [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: {
+        data: { hasMore: true, nextCursor: "11-0", transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] }
+      },
       [`${V2}/v1/network-stats?days=2`]: { data: v2Stats([v2Day(DAY_1), v2Day(DAY_2)]) },
       ...input.legacyOverrides,
       ...input.v2Overrides

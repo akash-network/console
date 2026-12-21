@@ -12,6 +12,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const { service } = setup({
       data: {
         hasMore: true,
+        nextCursor: "5457200-0",
         transactions: [
           {
             height: 100,
@@ -62,6 +63,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const { service } = setup({
       data: {
         hasMore: false,
+        nextCursor: null,
         transactions: [
           {
             height: 5,
@@ -89,6 +91,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const { service } = setup({
       data: {
         hasMore: false,
+        nextCursor: null,
         transactions: [
           {
             height: 5,
@@ -120,6 +123,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const { service } = setup({
       data: {
         hasMore: false,
+        nextCursor: null,
         transactions: [
           { height: 5, datetime: "d", hash: "CD", code: 0, error: null, gasUsed: 1, gasWanted: 2, fee: [], memo: null, roles: ["signer"], messages: [] }
         ]
@@ -132,7 +136,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   });
 
   it("passes the page through to the api role with a request deadline", async () => {
-    const { service, api } = setup({ data: { hasMore: false, transactions: [] } });
+    const { service, api } = setup({ data: { hasMore: false, nextCursor: null, transactions: [] } });
 
     await service.getTransactionsByAddress("akash1a", 40, 20);
 
@@ -140,7 +144,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   });
 
   it("aborts the request once the configured timeout elapses", async () => {
-    const { service, api } = setup({ data: { hasMore: false, transactions: [] } }, { timeoutMs: 1 });
+    const { service, api } = setup({ data: { hasMore: false, nextCursor: null, transactions: [] } }, { timeoutMs: 1 });
 
     await service.getTransactionsByAddress("akash1a", 0, 20);
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -154,7 +158,8 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     api.v1.listAddressTransactions.mockResolvedValue(response);
     const config: ChainIndexerConfig = {
       CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
-      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: input.timeoutMs ?? 10_000
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: input.timeoutMs ?? 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000
     };
     const service = new ChainIndexerAddressTransactionsService(api, config);
     return { service, api };

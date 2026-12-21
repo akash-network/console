@@ -19,11 +19,15 @@ describe(createChainIndexerConfigInitializer.name, () => {
     expect(config().CHAIN_INDEXER_API_BASE_URL).toBeUndefined();
   });
 
-  it("starts with a valid url and a default request timeout", async () => {
+  it("starts with a valid url and default request timeouts", async () => {
     const { startUp, config } = setup({ CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal" });
 
     await expect(startUp()).resolves.toBeUndefined();
-    expect(config()).toEqual({ CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal", CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000 });
+    expect(config()).toEqual({
+      CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal",
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000
+    });
   });
 
   it("fails at start-up when the chain database is chain-indexer's but no chain-indexer url is set", async () => {

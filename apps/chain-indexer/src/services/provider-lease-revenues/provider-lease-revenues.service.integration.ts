@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
@@ -20,6 +21,8 @@ import {
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { ProviderLeaseRevenuesService } from "@src/services/provider-lease-revenues/provider-lease-revenues.service";
+
+import { recordTransactionStatementTimeouts } from "@test/services/transaction-statement-timeout";
 
 const MEMO = "managed wallet tx";
 const CREATE_LEASE = "/akash.market.v1beta5.MsgCreateLease";
@@ -65,6 +68,18 @@ describe(ProviderLeaseRevenuesService.name, () => {
     const { service } = await setup();
 
     expect(await service.list({ memo: "no such memo", afterHeight: 0 })).toEqual([]);
+  });
+
+  it("runs under the slow-route statement timeout and hands the connection back with the session default", async () => {
+    const { service, db } = await setup();
+    const recorded = recordTransactionStatementTimeouts(db);
+
+    await service.list({ memo: "nothing", afterHeight: 0 });
+    recorded.restore();
+
+    expect(recorded.timeouts).toEqual(["29s"]);
+    const [session] = await db.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
+    expect(session.statement_timeout).toBe("0");
   });
 
   async function setup() {
@@ -205,33 +220,29 @@ describe(ProviderLeaseRevenuesService.name, () => {
     const deploymentOf = (dseq: string) => deployments.find(deployment => deployment.dseq === dseq)!;
     const groupOf = (dseq: string) => groups.find(group => group.deploymentId === deploymentOf(dseq).id)!;
 
-    await db
-      .insert(Transactions)
-      .values(
-        leases.map(({ height, txIndex, memo }) => ({
-          height,
-          index: txIndex,
-          hash: Buffer.from(`${height}0${txIndex}`, "hex"),
-          code: 0,
-          gasUsed: 1,
-          gasWanted: 1,
-          fee: [],
-          memo
-        }))
-      );
+    await db.insert(Transactions).values(
+      leases.map(({ height, txIndex, memo }) => ({
+        height,
+        index: txIndex,
+        hash: Buffer.from(`${height}0${txIndex}`, "hex"),
+        code: 0,
+        gasUsed: 1,
+        gasWanted: 1,
+        fee: [],
+        memo
+      }))
+    );
     await db.insert(Messages).values(leases.map(({ height, txIndex, typeId }) => ({ height, txIndex, index: 0, typeId, body: null })));
-    await db
-      .insert(DeploymentEvents)
-      .values(
-        leases.map(({ dseq, height, txIndex }) => ({
-          deploymentId: deploymentOf(dseq).id,
-          height,
-          ordinal: txIndex,
-          txIndex,
-          msgIndex: 0,
-          type: "lease_created" as const
-        }))
-      );
+    await db.insert(DeploymentEvents).values(
+      leases.map(({ dseq, height, txIndex }) => ({
+        deploymentId: deploymentOf(dseq).id,
+        height,
+        ordinal: txIndex,
+        txIndex,
+        msgIndex: 0,
+        type: "lease_created" as const
+      }))
+    );
     await db.insert(Leases).values(
       leases.map(({ dseq, height, provider, closedHeight, predicted, price, denom, oseq }) => ({
         deploymentId: deploymentOf(dseq).id,

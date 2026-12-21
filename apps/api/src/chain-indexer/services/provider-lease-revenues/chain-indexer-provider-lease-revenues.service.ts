@@ -19,7 +19,7 @@ export class ChainIndexerProviderLeaseRevenuesService {
 
   async findRevenues(leasesCreated: { memo: string; afterHeight: number }): Promise<ProviderRevenue[]> {
     const { data } = await this.#api.v1.listProviderLeaseRevenues(leasesCreated, {
-      signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS)
+      signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS)
     });
 
     return data.map(revenue => ({ provider: revenue.hostUri, usdEarned: parseFloat(revenue.usdEarned) }));

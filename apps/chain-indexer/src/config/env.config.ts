@@ -145,8 +145,10 @@ const rawEnvSchema = z.object({
   LEGACY_POSTGRES_DB_URI: z.preprocess(emptyStringAsUndefined, z.string().optional()),
   /** Public origin of the api role, advertised as the server in the OpenAPI document; unset lists no server. */
   SERVER_ORIGIN: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
-  /** Server-side bound on any single query the api role runs; the api serves read-only, so a slow query only ever costs its own request. */
-  API_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  /** Server-side bound on any single query the api role runs; keep it under the caller's own timeout (console-api gives up after 10 s), or a query outlives the request that asked for it. */
+  API_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(9_000),
+  /** The bound for the routes whose caller waits longer (provider lease revenues, gpu deployment bids); keep it under console-api's `CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS`. */
+  API_SLOW_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(29_000),
   /** The legacy Console API (its `/v1/blocks`, address transactions and dashboard endpoints) that `npm run parity` compares the api role against. */
   LEGACY_API_BASE_URL: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
   /** The api role instance `npm run parity` reads; unset skips the http check. */

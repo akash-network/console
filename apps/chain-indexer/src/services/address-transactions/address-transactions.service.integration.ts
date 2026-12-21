@@ -47,14 +47,52 @@ describe(AddressTransactionsService.name, () => {
     const middle = await service.list(ALICE, { skip: 1, limit: 1 });
     const last = await service.list(ALICE, { skip: 2, limit: 1 });
 
-    expect(middle).toMatchObject({ hasMore: true, transactions: [expect.objectContaining({ hash: "BB01" })] });
-    expect(last).toMatchObject({ hasMore: false, transactions: [expect.objectContaining({ hash: "BB00" })] });
+    expect(middle).toMatchObject({ hasMore: true, nextCursor: "2-1", transactions: [expect.objectContaining({ hash: "BB01" })] });
+    expect(last).toMatchObject({ hasMore: false, nextCursor: null, transactions: [expect.objectContaining({ hash: "BB00" })] });
+  });
+
+  it("walks the whole history page by page through the cursor of each page", async () => {
+    const { service } = await setup();
+
+    const first = await service.list(ALICE, { skip: 0, limit: 1 });
+    const second = await service.list(ALICE, { skip: 0, limit: 1, before: first.nextCursor! });
+    const third = await service.list(ALICE, { skip: 0, limit: 1, before: second.nextCursor! });
+
+    expect(first).toMatchObject({ hasMore: true, nextCursor: "3-0", transactions: [expect.objectContaining({ hash: "CC00" })] });
+    expect(second).toMatchObject({ hasMore: true, nextCursor: "2-1", transactions: [expect.objectContaining({ hash: "BB01" })] });
+    expect(third).toMatchObject({ hasMore: false, nextCursor: null, transactions: [expect.objectContaining({ hash: "BB00" })] });
+  });
+
+  it("reads the transactions strictly older than the cursor, skipping from there", async () => {
+    const { service } = await setup();
+
+    const page = await service.list(ALICE, { skip: 1, limit: 5, before: "3-0" });
+
+    expect(page).toMatchObject({ hasMore: false, nextCursor: null, transactions: [expect.objectContaining({ hash: "BB00" })] });
+  });
+
+  it("orders the transactions of one block by index when the cursor falls inside it", async () => {
+    const { service } = await setup();
+
+    const page = await service.list(ALICE, { skip: 0, limit: 5, before: "2-1" });
+
+    expect(page.transactions.map(transaction => transaction.hash)).toEqual(["BB00"]);
+  });
+
+  it("returns an empty last page below the oldest transaction", async () => {
+    const { service } = await setup();
+
+    expect(await service.list(ALICE, { skip: 0, limit: 5, before: "2-0" })).toEqual({ hasMore: false, nextCursor: null, transactions: [] });
   });
 
   it("returns an empty page for an address the chain never touched", async () => {
     const { service } = await setup();
 
-    expect(await service.list("akash1nobody0000000000000000000000000000000", { skip: 0, limit: 10 })).toEqual({ hasMore: false, transactions: [] });
+    expect(await service.list("akash1nobody0000000000000000000000000000000", { skip: 0, limit: 10 })).toEqual({
+      hasMore: false,
+      nextCursor: null,
+      transactions: []
+    });
   });
 
   it("finds the block an address first appears in, whatever part it played there", async () => {

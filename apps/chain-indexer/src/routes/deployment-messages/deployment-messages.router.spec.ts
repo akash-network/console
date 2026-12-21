@@ -14,13 +14,32 @@ describe("deploymentMessagesRouter", () => {
     const messages: DeploymentMessage[] = [
       { height: 16, datetime: "2026-08-11T00:01:36.000Z", txHash: "AB12", txIndex: 0, index: 1, type: "/akash.deployment.v1beta4.MsgCloseDeployment" }
     ];
-    deploymentMessages.list.mockResolvedValue(messages);
+    deploymentMessages.list.mockResolvedValue({ messages, nextCursor: "16-0-1" });
 
     const response = await app.request(`/v1/deployments/${OWNER}/1234567/messages`);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: messages });
-    expect(deploymentMessages.list).toHaveBeenCalledWith(OWNER, "1234567");
+    expect(await response.json()).toEqual({ data: { messages, nextCursor: "16-0-1" } });
+    expect(deploymentMessages.list).toHaveBeenCalledWith(OWNER, "1234567", { limit: 100 });
+  });
+
+  it("passes the page size and the cursor of the previous page on", async () => {
+    const { app, deploymentMessages } = setup();
+    deploymentMessages.list.mockResolvedValue({ messages: [], nextCursor: null });
+
+    const response = await app.request(`/v1/deployments/${OWNER}/1234567/messages?limit=25&before=16-0-1`);
+
+    expect(response.status).toBe(200);
+    expect(deploymentMessages.list).toHaveBeenCalledWith(OWNER, "1234567", { limit: 25, before: "16-0-1" });
+  });
+
+  it("rejects a page size above 100 and a malformed cursor", async () => {
+    const { app, deploymentMessages } = setup();
+
+    expect((await app.request(`/v1/deployments/${OWNER}/1234567/messages?limit=101`)).status).toBe(400);
+    expect((await app.request(`/v1/deployments/${OWNER}/1234567/messages?limit=0`)).status).toBe(400);
+    expect((await app.request(`/v1/deployments/${OWNER}/1234567/messages?before=16-0`)).status).toBe(400);
+    expect(deploymentMessages.list).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a deployment that is not indexed", async () => {
@@ -35,12 +54,12 @@ describe("deploymentMessagesRouter", () => {
 
   it("serves a deployment without messages as an empty list", async () => {
     const { app, deploymentMessages } = setup();
-    deploymentMessages.list.mockResolvedValue([]);
+    deploymentMessages.list.mockResolvedValue({ messages: [], nextCursor: null });
 
     const response = await app.request(`/v1/deployments/${OWNER}/1/messages`);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [] });
+    expect(await response.json()).toEqual({ data: { messages: [], nextCursor: null } });
   });
 
   it("rejects an owner that is not an akash address and a dseq that is not a number", async () => {

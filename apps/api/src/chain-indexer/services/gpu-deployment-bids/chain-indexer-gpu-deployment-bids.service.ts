@@ -43,7 +43,7 @@ export class ChainIndexerGpuDeploymentBidsService {
     do {
       const { data } = await this.#api.v1.listGpuDeploymentBids(
         { minHeight, limit: MAX_PAGE_SIZE, after },
-        { signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS) }
+        { signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS) }
       );
       yield data.deployments.map(deployment => ({ owner: deployment.owner, dseq: deployment.dseq, bids: deployment.bids.map(toIndexedBid) }));
       after = data.nextCursor ?? undefined;

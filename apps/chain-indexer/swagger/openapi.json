@@ -1093,12 +1093,13 @@
               "type": "integer",
               "nullable": true,
               "minimum": 0,
+              "maximum": 10000,
               "default": 0,
-              "description": "Transactions to skip, newest first",
+              "description": "Transactions to skip, newest first, counted from `before` when it is set; page deeper with `before`",
               "example": 0
             },
             "required": false,
-            "description": "Transactions to skip, newest first",
+            "description": "Transactions to skip, newest first, counted from `before` when it is set; page deeper with `before`",
             "name": "skip",
             "in": "query"
           },
@@ -1115,11 +1116,23 @@
             "description": "Transactions to return",
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page: lists the transactions older than it",
+              "example": "1234567-0"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page: lists the transactions older than it",
+            "name": "before",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of the address's transactions, newest first, and whether more follow",
+            "description": "A page of the address's transactions, newest first, whether more follow and the cursor of the next page",
             "content": {
               "application/json": {
                 "schema": {
@@ -1131,6 +1144,11 @@
                         "hasMore": {
                           "type": "boolean",
                           "description": "Whether older transactions follow this page"
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read the next page; null once no older transaction follows"
                         },
                         "transactions": {
                           "type": "array",
@@ -1250,6 +1268,7 @@
                       },
                       "required": [
                         "hasMore",
+                        "nextCursor",
                         "transactions"
                       ]
                     }
@@ -1351,50 +1370,90 @@
             "description": "Deployment sequence",
             "name": "dseq",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100,
+              "description": "Messages to return",
+              "example": 100
+            },
+            "required": false,
+            "description": "Messages to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-1"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "The deployment's messages, newest first",
+            "description": "A page of the deployment's messages, newest first, and the cursor of the next page",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "height": {
-                            "type": "number"
-                          },
-                          "datetime": {
-                            "type": "string"
-                          },
-                          "txHash": {
-                            "type": "string"
-                          },
-                          "txIndex": {
-                            "type": "number"
-                          },
-                          "index": {
-                            "type": "number",
-                            "description": "Position of the message in its transaction"
-                          },
-                          "type": {
-                            "type": "string"
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txHash": {
+                                "type": "string"
+                              },
+                              "txIndex": {
+                                "type": "number"
+                              },
+                              "index": {
+                                "type": "number",
+                                "description": "Position of the message in its transaction"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "txHash",
+                              "txIndex",
+                              "index",
+                              "type"
+                            ]
                           }
                         },
-                        "required": [
-                          "height",
-                          "datetime",
-                          "txHash",
-                          "txIndex",
-                          "index",
-                          "type"
-                        ]
-                      }
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older messages; null once the deployment's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows"
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "nextCursor"
+                      ]
                     }
                   },
                   "required": [

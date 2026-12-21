@@ -21,7 +21,7 @@ export const operations = {
       method: "get",
       operationId: "listAddressTransactions",
       pathParams: ["address"],
-      queryParams: ["skip", "limit"],
+      queryParams: ["skip", "limit", "before"],
       hasBody: false
     },
     getAddressFirstTransaction: {
@@ -37,7 +37,7 @@ export const operations = {
       method: "get",
       operationId: "listDeploymentMessages",
       pathParams: ["owner", "dseq"],
-      queryParams: [],
+      queryParams: ["limit", "before"],
       hasBody: false
     },
     listDeploymentDeposits: {

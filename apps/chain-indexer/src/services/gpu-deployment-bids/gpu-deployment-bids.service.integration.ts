@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +18,8 @@ import {
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { GpuDeploymentBidsService } from "@src/services/gpu-deployment-bids/gpu-deployment-bids.service";
+
+import { recordTransactionStatementTimeouts } from "@test/services/transaction-statement-timeout";
 
 const OWNER = "akash1owner";
 const BID = "/akash.market.v1beta5.MsgCreateBid";
@@ -93,6 +96,18 @@ describe(GpuDeploymentBidsService.name, () => {
     expect(await service.list({ minHeight: 13, limit: 100 })).toEqual({ deployments: [], nextCursor: null });
   });
 
+  it("runs under the slow-route statement timeout and hands the connection back with the session default", async () => {
+    const { service, db } = await setup();
+    const recorded = recordTransactionStatementTimeouts(db);
+
+    await service.list({ minHeight: 0, limit: 10 });
+    recorded.restore();
+
+    expect(recorded.timeouts).toEqual(["29s"]);
+    const [session] = await db.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
+    expect(session.statement_timeout).toBe("0");
+  });
+
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(DeploymentEvents);
@@ -160,19 +175,17 @@ describe(GpuDeploymentBidsService.name, () => {
       { height: 12, txIndex: 1, index: 0, typeId: closeBid.id, body: {}, dseq: "101" },
       { height: 13, txIndex: 0, index: 0, typeId: bid.id, body: null, dseq: "105" }
     ];
-    await db
-      .insert(Transactions)
-      .values(
-        messages.map(({ height, txIndex }) => ({
-          height,
-          index: txIndex,
-          hash: Buffer.from(`${height}0${txIndex}`, "hex"),
-          code: 0,
-          gasUsed: 1,
-          gasWanted: 1,
-          fee: []
-        }))
-      );
+    await db.insert(Transactions).values(
+      messages.map(({ height, txIndex }) => ({
+        height,
+        index: txIndex,
+        hash: Buffer.from(`${height}0${txIndex}`, "hex"),
+        code: 0,
+        gasUsed: 1,
+        gasWanted: 1,
+        fee: []
+      }))
+    );
     await db.insert(Messages).values(messages.map(({ height, txIndex, index, typeId, body }) => ({ height, txIndex, index, typeId, body })));
     await db.insert(DeploymentEvents).values(
       messages.map(({ height, txIndex, index, dseq }) => ({

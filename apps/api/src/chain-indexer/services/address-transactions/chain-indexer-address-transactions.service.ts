@@ -7,6 +7,9 @@ import type { ChainIndexerApiClient } from "@src/chain-indexer/providers/chain-i
 import { CHAIN_INDEXER_API_CLIENT } from "@src/chain-indexer/providers/chain-indexer-api.provider";
 import { CHAIN_INDEXER_CONFIG } from "@src/chain-indexer/providers/chain-indexer-config.provider";
 
+/** chain-indexer serves deeper pages only through its cursor, which the legacy skip/limit contract cannot carry. */
+export const MAX_DELEGATED_ADDRESS_TRANSACTIONS_SKIP = 10_000;
+
 type ChainIndexerTransaction = Awaited<ReturnType<ChainIndexerApiClient["v1"]["listAddressTransactions"]>>["data"]["transactions"][number];
 
 /** Serves the legacy address history shape from chain-indexer. */

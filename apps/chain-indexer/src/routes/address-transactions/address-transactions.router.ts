@@ -25,7 +25,7 @@ const listAddressTransactionsRoute = createRoute({
   },
   responses: {
     200: {
-      description: "A page of the address's transactions, newest first, and whether more follow",
+      description: "A page of the address's transactions, newest first, whether more follow and the cursor of the next page",
       content: {
         "application/json": {
           schema: ListAddressTransactionsResponseSchema
@@ -37,8 +37,7 @@ const listAddressTransactionsRoute = createRoute({
 
 addressTransactionsRouter.openapi(listAddressTransactionsRoute, async function routeListAddressTransactions(c) {
   const { address } = c.req.valid("param");
-  const { skip, limit } = c.req.valid("query");
-  return c.json({ data: await container.resolve(AddressTransactionsService).list(address, { skip, limit }) }, 200);
+  return c.json({ data: await container.resolve(AddressTransactionsService).list(address, c.req.valid("query")) }, 200);
 });
 
 const getAddressFirstTransactionRoute = createRoute({

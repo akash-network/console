@@ -1,7 +1,11 @@
 import createError from "http-errors";
 import { container } from "tsyringe";
 
-import { ListDeploymentMessagesParamsSchema, ListDeploymentMessagesResponseSchema } from "@src/http-schemas/deployment-messages.schema";
+import {
+  ListDeploymentMessagesParamsSchema,
+  ListDeploymentMessagesQuerySchema,
+  ListDeploymentMessagesResponseSchema
+} from "@src/http-schemas/deployment-messages.schema";
 import { createRoute } from "@src/lib/create-route/create-route";
 import { DeploymentMessagesService } from "@src/services/deployment-messages/deployment-messages.service";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
@@ -15,11 +19,12 @@ const listDeploymentMessagesRoute = createRoute({
   summary: "List the messages that created, funded, leased, settled or closed a deployment",
   tags: ["Deployments"],
   request: {
-    params: ListDeploymentMessagesParamsSchema
+    params: ListDeploymentMessagesParamsSchema,
+    query: ListDeploymentMessagesQuerySchema
   },
   responses: {
     200: {
-      description: "The deployment's messages, newest first",
+      description: "A page of the deployment's messages, newest first, and the cursor of the next page",
       content: {
         "application/json": {
           schema: ListDeploymentMessagesResponseSchema
@@ -34,9 +39,9 @@ const listDeploymentMessagesRoute = createRoute({
 
 deploymentMessagesRouter.openapi(listDeploymentMessagesRoute, async function routeListDeploymentMessages(c) {
   const { owner, dseq } = c.req.valid("param");
-  const messages = await container.resolve(DeploymentMessagesService).list(owner, dseq);
-  if (!messages) {
+  const page = await container.resolve(DeploymentMessagesService).list(owner, dseq, c.req.valid("query"));
+  if (!page) {
     throw createError(404, "Deployment not found");
   }
-  return c.json({ data: messages }, 200);
+  return c.json({ data: page }, 200);
 });
