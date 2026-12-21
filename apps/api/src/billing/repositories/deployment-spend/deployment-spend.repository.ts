@@ -351,7 +351,7 @@ export class DeploymentSpendRepository {
     );
   }
 
-  /** The legacy database stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of failing the caller. */
+  /** On the legacy chain database a chain-indexer outage falls back to it instead of failing the caller; under `CHAIN_DB_SOURCE=chain-indexer` it fails the caller. */
   async #fromChainIndexerOr<T>(readChainIndexer: () => Promise<T>, readLegacy: () => Promise<T>): Promise<T> {
     if (this.#chainIndexerDelegation.isEnabled("deploymentDeposits")) {
       try {

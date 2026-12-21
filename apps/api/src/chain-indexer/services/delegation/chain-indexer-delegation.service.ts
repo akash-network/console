@@ -46,7 +46,7 @@ const ENDPOINTS_WITHOUT_LEGACY_COMPAT_VIEW: ReadonlySet<DelegatedEndpoint> = new
   "ownerWalletFreezes"
 ]);
 
-/** One flag per endpoint so a cutover is a flag flip and a rollback is the same flip back, with the legacy path always available. */
+/** One flag per endpoint makes a cutover a flag flip and a rollback the flip back while the chain database is the legacy indexer's; under `CHAIN_DB_SOURCE=chain-indexer` the rollback is `CHAIN_DB_SOURCE`. */
 @singleton()
 export class ChainIndexerDelegationService {
   readonly #config: ChainIndexerConfig;

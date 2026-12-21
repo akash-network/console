@@ -80,7 +80,7 @@ export class FinancialStatsService {
     return parseFloat(pool.find(x => x.denom === USDC_IBC_DENOMS.mainnetId)?.amount || "0");
   }
 
-  /** The legacy database stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of failing the stats. */
+  /** On the legacy chain database a chain-indexer outage falls back to it instead of failing the stats; under `CHAIN_DB_SOURCE=chain-indexer` it fails the stats. */
   async getProviderRevenues(): Promise<ProviderRevenue[]> {
     if (this.#chainIndexerDelegation.isEnabled("providerLeaseRevenues")) {
       try {

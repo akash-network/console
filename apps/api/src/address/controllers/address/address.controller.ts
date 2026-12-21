@@ -22,7 +22,7 @@ export class AddressController {
     return this.addressService.getAddressDetails(address);
   }
 
-  /** The legacy path stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of a 500. */
+  /** On the legacy chain database a chain-indexer outage falls back to the legacy path instead of a 500; under `CHAIN_DB_SOURCE=chain-indexer` it fails. */
   async getTransactions({ address, ...query }: GetAddressTransactionsParams): Promise<GetAddressTransactionsResponse> {
     if (this.chainIndexerDelegation.isEnabled("addressTransactions")) {
       try {

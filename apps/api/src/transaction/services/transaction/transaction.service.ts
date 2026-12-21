@@ -12,7 +12,7 @@ import { averageBlockTime } from "@src/utils/constants";
 
 const logger = createOtelLogger({ context: "TransactionService" });
 
-/** The legacy repository stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of a 500. */
+/** On the legacy chain database a chain-indexer outage falls back to the legacy repository instead of a 500; under `CHAIN_DB_SOURCE=chain-indexer` it fails. */
 @singleton()
 export class TransactionService {
   constructor(
