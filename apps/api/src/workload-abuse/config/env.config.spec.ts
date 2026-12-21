@@ -492,6 +492,42 @@ describe("workload abuse env config", () => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });
 
+  it("reports remote-login scans of ten hosts on the ssh, telnet, rdp and vnc ports unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE: " ", WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS: "", WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: "" });
+    const expected = { mode: "report", ports: [22, 23, 2222, 3389, 5900], minHosts: 10 };
+
+    expect(readOutboundScan(setup())).toEqual(expected);
+    expect(readOutboundScan(blank)).toEqual(expected);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the outbound scan mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE: mode }).WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE).toBe(mode);
+  });
+
+  it("reads the outbound scan ports and minimum hosts", () => {
+    const config = setup({ WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS: " 1, 25 ,65535", WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: "3" });
+
+    expect(config.WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS).toEqual([1, 25, 65535]);
+    expect(config.WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS).toBe(3);
+  });
+
+  it("accepts a minimum of 80 hosts, the most the connection listing can show", () => {
+    expect(setup({ WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: "80" }).WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS).toBe(80);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE", "on"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "22,ssh"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "22,,23"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "0"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "65536"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "2"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "3.5"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "81"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("requires an account hash secret of at least 32 characters", () => {
     const secret = "s".repeat(32);
 
@@ -499,6 +535,14 @@ describe("workload abuse env config", () => {
     expect(() => setup({ WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET: "s".repeat(31) })).toThrow(/WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET/);
     expect(() => setup({ WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET: " " })).toThrow(/WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET/);
   });
+
+  function readOutboundScan(config: ReturnType<typeof setup>) {
+    return {
+      mode: config.WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE,
+      ports: config.WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS,
+      minHosts: config.WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS
+    };
+  }
 
   function setup(input: Record<string, string> = {}) {
     return envSchema.parse({ WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET: "a".repeat(32), ...input });
