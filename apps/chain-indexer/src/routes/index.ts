@@ -13,6 +13,7 @@ import { networkInfoRouter } from "@src/routes/network-info/network-info.router"
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
 import { proposalsRouter } from "@src/routes/proposals/proposals.router";
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
+import { providerLeasesRouter } from "@src/routes/provider-leases/provider-leases.router";
 import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
@@ -36,6 +37,7 @@ export {
   networkStatsRouter,
   proposalsRouter,
   providerLeaseRevenuesRouter,
+  providerLeasesRouter,
   searchRouter,
   statusRouter,
   transactionsRouter,
@@ -66,5 +68,6 @@ export const apiHandlers = [
   validatorsRouter,
   proposalsRouter,
   validatorUptimeRouter,
-  deploymentBidsRouter
+  deploymentBidsRouter,
+  providerLeasesRouter
 ];

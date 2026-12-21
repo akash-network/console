@@ -16,6 +16,7 @@ import {
   networkStatsRouter,
   proposalsRouter,
   providerLeaseRevenuesRouter,
+  providerLeasesRouter,
   searchRouter,
   statusRouter,
   transactionsRouter,
@@ -48,7 +49,8 @@ describe(handlersForRole.name, () => {
       validatorsRouter,
       proposalsRouter,
       validatorUptimeRouter,
-      deploymentBidsRouter
+      deploymentBidsRouter,
+      providerLeasesRouter
     ]);
   });
 
