@@ -97,7 +97,7 @@ Streamer flow per provider (single Node process, single event loop):
 
 Attribute columns (`self_attributes`, `signed_attributes`, `audited_by`) are not part of the stream payload. They are refreshed by the discovery loop from the chain `Provider/Providers` and `Audit/AllProvidersAttributes` query results and written in an `UPDATE` that touches only the attribute and `audited_by` columns. Inventory and rollup columns are left alone, which avoids races between attribute and inventory writes.
 
-Version and location columns (`akash_version`, `cosmos_sdk_version`, `ip*`, `*_checked_at`) are written by a third, separate self-pacing loop, the **enrichment loop**, which probes each online provider's `/version` endpoint and geolocates its host's IP every 30 min. Its `UPDATE`s touch only those columns and leave `updated_at` alone, because `updated_at` is the stream's own write time.
+Version and location columns (`akash_version`, `cosmos_sdk_version`, `ip*`, `*_checked_at`) are written by a third, separate self-pacing loop, the **enrichment loop**, which probes each online provider's `/version` endpoint and geolocates its host's IP every 30 min, against DB-IP's monthly IP to City Lite database held in memory. Its `UPDATE`s touch only those columns and leave `updated_at` alone, because `updated_at` is the stream's own write time.
 
 ## Lifecycle scenarios
 

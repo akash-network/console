@@ -4,8 +4,8 @@ export interface ProviderVersions {
 }
 
 export interface IpLocation {
-  region: string;
-  regionCode: string;
+  region: string | null;
+  regionCode: string | null;
   country: string;
   countryCode: string;
   lat: number;

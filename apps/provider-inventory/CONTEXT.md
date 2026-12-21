@@ -55,7 +55,7 @@ The Akash and Cosmos SDK versions a provider reports at `GET {hostUri}/version`,
 _Avoid_: provider version (singular — there are two)
 
 **provider location**:
-Where a provider's host appears to be according to ip-api: the lowest IPv4 address `host_uri` resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_region_code`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
+Where a provider's host appears to be according to the **IP geolocation database**: the lowest IPv4 address `host_uri` resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). `ip_region_code` stays null, since the database names regions without an ISO code. Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
 _Avoid_: provider region
 
 ### Requests
@@ -113,8 +113,12 @@ _Avoid_: bid-screening service (which lives in `apps/provider-inventory`), bid-s
 The streamer's polling loop that calls the akash chain SDK's `Provider/Providers` and `Audit/AllProvidersAttributes` queries to learn about new, removed, and renamed (hostUri-changed) providers and to refresh self- and signed-attributes. Runs immediately on service boot, then re-arms itself via recursive `setTimeout` every 10 min (self-pacing — never overlapping). Dedupes by `hostUri`, keeping the most recently created provider when two owners collide on the same hostUri. Independent of the legacy indexer's provider/attribute pipeline — does not read the legacy DB tables.
 
 **enrichment loop**:
-The providers-sync worker's loop that refreshes **provider versions** and **provider location** for every online provider. Self-pacing like the **discovery loop** (runs on boot, then `PROVIDER_ENRICHMENT_INTERVAL_MS` after each run, 30 min by default) and independent of the **streamer**: it never blocks a stream or bid screening, and writes only its own columns, never `updated_at`. Runs at most `PROVIDER_ENRICHMENT_CONCURRENCY` checks at once (10), each request bounded by `PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS` (10 s). Refuses hosts that resolve to private addresses. Geolocation goes to `IP_GEOLOCATION_API_URL` (default `http://ip-api.com/json`, whose free tier is http only), one lookup at a time, 2 s apart.
+The providers-sync worker's loop that refreshes **provider versions** and **provider location** for every online provider. Self-pacing like the **discovery loop** (runs on boot, then `PROVIDER_ENRICHMENT_INTERVAL_MS` after each run, 30 min by default) and independent of the **streamer**: it never blocks a stream or bid screening, and writes only its own columns, never `updated_at`. Runs at most `PROVIDER_ENRICHMENT_CONCURRENCY` checks at once (10), each request bounded by `PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS` (10 s). Refuses hosts that resolve to private addresses. Geolocation is a local lookup in the **IP geolocation database**.
 _Avoid_: enricher, version poll
+
+**IP geolocation database**:
+DB-IP's free IP to City Lite database (CC BY 4.0, attribution required), downloaded from `IP_GEOLOCATION_DATABASE_BASE_URL` (default `https://download.db-ip.com/free`) as `dbip-city-lite-YYYY-MM.mmdb.gz` on the first lookup of each month, falling back to the previous month until the new edition is published, and held in memory (about 125 MB). A failed download is retried at most once an hour; until then the loaded edition keeps serving. Anything that displays a **provider location** must credit it with a link: "IP Geolocation by DB-IP" (https://db-ip.com).
+_Avoid_: ip-api
 
 **3-strike rule**:
 The streamer's reconnect policy — three exponential-backoff retries (~1 s, 2 s, 4 s, full jitter), then flip `is_online = false`. Reconnect attempts continue indefinitely afterward with a longer backoff (capped near 5 min).

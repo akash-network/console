@@ -39,6 +39,7 @@
     "hono": "4.13.22",
     "http-errors": "^2.0.0",
     "lodash": "^4.17.21",
+    "maxmind": "^5.1.1",
     "postgres": "^4.1.1",
     "reflect-metadata": "^0.2.2",
     "semver": "^7.6.0",

@@ -1,27 +1,12 @@
-import nock from "nock";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { CityResponse } from "maxmind";
+import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { DnsResolverService } from "@src/services/dns-resolver/dns-resolver.service";
-import type { TimerService } from "@src/services/timer/timer.service";
-import { IpGeolocationClient, MIN_IP_GEOLOCATION_SPACING_MS } from "./ip-geolocation-client.service";
-
-const GEOLOCATION_API = "http://geo.test";
+import type { IpGeolocationDatabaseService } from "@src/services/ip-geolocation-database/ip-geolocation-database.service";
+import { IpGeolocationClient } from "./ip-geolocation-client.service";
 
 describe(IpGeolocationClient.name, () => {
-  beforeAll(() => {
-    nock.disableNetConnect();
-  });
-
-  afterEach(() => {
-    nock.cleanAll();
-  });
-
-  afterAll(() => {
-    nock.enableNetConnect();
-  });
-
   describe("resolveIp", () => {
     it("returns the host of a provider registered by ip without resolving it", async () => {
       const { client, dns } = setup();
@@ -55,100 +40,90 @@ describe(IpGeolocationClient.name, () => {
   });
 
   describe("getLocation", () => {
-    it("maps the location ip-api reports for the ip", async () => {
-      const { client } = setup();
-      nock(GEOLOCATION_API)
-        .get("/json/203.0.113.10")
-        .reply(200, { status: "success", regionName: "Ontario", region: "ON", country: "Canada", countryCode: "CA", lat: 43.6532, lon: -79.3832 });
+    it("maps the record the database holds for the ip", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(
+        mock<CityResponse>({
+          country: { iso_code: "CA", names: { en: "Canada" } },
+          subdivisions: [{ iso_code: undefined, names: { en: "Ontario" } }],
+          location: { latitude: 43.6532, longitude: -79.3832 }
+        })
+      );
 
       await expect(client.getLocation("203.0.113.10")).resolves.toEqual({
         region: "Ontario",
-        regionCode: "ON",
+        regionCode: null,
         country: "Canada",
         countryCode: "CA",
         lat: 43.6532,
         lon: -79.3832
       });
+      expect(database.lookup).toHaveBeenCalledWith("203.0.113.10");
     });
 
-    it("throws with the status and the start of the body when ip-api answers with an error status", async () => {
-      const { client } = setup();
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(429, "x".repeat(600));
+    it("keeps the region code when the record carries one", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(
+        mock<CityResponse>({
+          country: { iso_code: "CA", names: { en: "Canada" } },
+          subdivisions: [{ iso_code: "ON", names: { en: "Ontario" } }],
+          location: { latitude: 43.6532, longitude: -79.3832 }
+        })
+      );
+
+      await expect(client.getLocation("203.0.113.10")).resolves.toMatchObject({ region: "Ontario", regionCode: "ON" });
+    });
+
+    it("leaves the region empty when the record names none", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(
+        mock<CityResponse>({
+          country: { iso_code: "SG", names: { en: "Singapore" } },
+          subdivisions: undefined,
+          location: { latitude: 1.29, longitude: 103.85 }
+        })
+      );
+
+      await expect(client.getLocation("203.0.113.10")).resolves.toMatchObject({ region: null, regionCode: null, countryCode: "SG" });
+    });
+
+    it("throws when the database has no record for the ip", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(null);
 
       await expect(client.getLocation("203.0.113.10")).rejects.toThrow(
-        new Error(`Could not get location for ip 203.0.113.10. Request failed with status code 429: ${"x".repeat(500)}`)
+        new Error("Could not get location for ip 203.0.113.10: not found in the IP geolocation database")
       );
     });
 
-    it("throws with ip-api's message when it cannot locate the ip", async () => {
-      const { client } = setup();
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(200, { status: "fail", message: "reserved range" });
+    it("throws when the record has no country", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(mock<CityResponse>({ country: undefined, location: { latitude: 1, longitude: 2 } }));
 
-      await expect(client.getLocation("203.0.113.10")).rejects.toThrow(new Error("Could not get location for ip 203.0.113.10: reserved range"));
+      await expect(client.getLocation("203.0.113.10")).rejects.toThrow("not found in the IP geolocation database");
     });
 
-    it("falls back to the status when ip-api gives no reason", async () => {
-      const { client } = setup();
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(200, { status: "fail" });
+    it("throws when the record has no coordinates", async () => {
+      const { client, database } = setup();
+      database.lookup.mockResolvedValue(mock<CityResponse>({ country: { iso_code: "CA", names: { en: "Canada" } }, location: undefined }));
 
-      await expect(client.getLocation("203.0.113.10")).rejects.toThrow(new Error("Could not get location for ip 203.0.113.10: fail"));
+      await expect(client.getLocation("203.0.113.10")).rejects.toThrow("not found in the IP geolocation database");
     });
 
-    it("throws when a successful answer lacks location fields", async () => {
-      const { client } = setup();
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(200, { status: "success", country: "Canada" });
+    it("passes a database failure through", async () => {
+      const { client, database } = setup();
+      const error = new Error("IP geolocation database is not loaded");
+      database.lookup.mockRejectedValue(error);
 
-      await expect(client.getLocation("203.0.113.10")).rejects.toThrow();
-    });
-
-    it("gives up when ip-api answers slower than the request timeout", async () => {
-      const { client } = setup({ timeoutMs: 20 });
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").delay(200).reply(200, {});
-
-      await expect(client.getLocation("203.0.113.10")).rejects.toMatchObject({ name: "TimeoutError" });
-    });
-
-    it("waits out the ip-api spacing after every lookup, failed or not", async () => {
-      const { client, timer } = setup();
-      nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(500, "");
-
-      await expect(client.getLocation("203.0.113.10")).rejects.toThrow();
-
-      expect(timer.delay).toHaveBeenCalledWith(MIN_IP_GEOLOCATION_SPACING_MS, undefined, { ref: false });
-    });
-
-    it("sends one lookup at a time and the next only after the spacing", async () => {
-      const { client, timer } = setup();
-      let endSpacing: () => void = () => undefined;
-      timer.delay.mockImplementation(() => new Promise<void>(resolve => (endSpacing = resolve)) as never);
-      const first = nock(GEOLOCATION_API).get("/json/203.0.113.10").reply(200, { status: "fail" });
-      const second = nock(GEOLOCATION_API).get("/json/203.0.113.11").reply(200, { status: "fail" });
-
-      const firstLookup = client.getLocation("203.0.113.10").catch(() => undefined);
-      const secondLookup = client.getLocation("203.0.113.11").catch(() => undefined);
-      await vi.waitFor(() => expect(timer.delay).toHaveBeenCalledTimes(1));
-
-      expect(first.isDone()).toBe(true);
-      expect(second.isDone()).toBe(false);
-
-      endSpacing();
-      await firstLookup;
-      await vi.waitFor(() => expect(second.isDone()).toBe(true));
-      endSpacing();
-      await secondLookup;
+      await expect(client.getLocation("203.0.113.10")).rejects.toBe(error);
     });
   });
 
-  function setup(input: { timeoutMs?: number } = {}) {
+  function setup() {
     const dns = mock<DnsResolverService>();
-    const timer = mock<TimerService>();
-    timer.delay.mockResolvedValue(undefined as never);
-    const config = mock<EnvConfig>({
-      IP_GEOLOCATION_API_URL: `${GEOLOCATION_API}/json`,
-      PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS: input.timeoutMs ?? 1_000
-    });
-    const client = new IpGeolocationClient(dns, timer, config);
+    const database = mock<IpGeolocationDatabaseService>();
+    const client = new IpGeolocationClient(dns, database);
 
-    return { client, dns, timer };
+    return { client, dns, database };
   }
 });
