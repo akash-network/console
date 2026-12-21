@@ -365,7 +365,7 @@ describe(RpcClientPool.name, () => {
         "http://node-b/block?height=100",
         "http://node-a/status"
       ]);
-      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "RPC_NODE_BEHIND_TIP", endpoint: "http://node-a", knownTipHeight: 100 }));
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "RPC_NODE_BEHIND_TIP", node: "node-a", knownTipHeight: 100 }));
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
@@ -406,6 +406,30 @@ describe(RpcClientPool.name, () => {
       await pool.getBlock(100);
 
       expect(requestedUrls(fetchMock)).toEqual(["http://node-a/block?height=100", "http://node-b/block?height=100"]);
+      expect(warnedEvents(logger)).toEqual(["RPC_NODE_FAILED"]);
+    });
+
+    it("benches the node for a request that names no height", async () => {
+      const { pool, fetchMock, logger } = setup();
+      fetchMock
+        .mockResolvedValueOnce(statusResponse("100"))
+        .mockResolvedValueOnce(rpcErrorResponse("genesis chunk is not available"))
+        .mockImplementation(async () => jsonResponse({ result: {} }));
+      await pool.getTipHeight();
+
+      await pool.getGenesisChunk(0);
+
+      expect(requestedUrls(fetchMock)[2]).toBe("http://node-b/genesis_chunked?chunk=0");
+      expect(warnedEvents(logger)).toEqual(["RPC_NODE_FAILED"]);
+    });
+
+    it("benches the node for a height near zero before any tip is known", async () => {
+      const { pool, fetchMock, logger } = setup();
+      fetchMock.mockResolvedValueOnce(rpcErrorResponse("height 1 is not available")).mockImplementation(async () => jsonResponse({ result: {} }));
+
+      await pool.getBlock(1);
+
+      expect(requestedUrls(fetchMock)).toEqual(["http://node-a/block?height=1", "http://node-b/block?height=1"]);
       expect(warnedEvents(logger)).toEqual(["RPC_NODE_FAILED"]);
     });
 
@@ -468,7 +492,7 @@ describe(RpcClientPool.name, () => {
 
     it("smooths one slow answer instead of switching nodes at once", async () => {
       const { pool, fetchMock } = setup();
-      const latencies = [100, 300, 400];
+      const latencies = [100, 300, 600];
       fetchMock.mockImplementation(async () => answerAfter(latencies.shift() ?? 0, statusResponse("1")));
 
       for (let request = 0; request < 4; request++) {
@@ -476,6 +500,27 @@ describe(RpcClientPool.name, () => {
       }
 
       expect(requestedUrls(fetchMock)).toEqual(["http://node-a/status", "http://node-b/status", "http://node-a/status", "http://node-a/status"]);
+    });
+
+    it("moves off a node once one answer is slow enough to lift its average past the next node", async () => {
+      const { pool, fetchMock } = setup();
+      const latencies = [100, 300, 1_000];
+      fetchMock.mockImplementation(async () => answerAfter(latencies.shift() ?? 0, statusResponse("1")));
+
+      for (let request = 0; request < 4; request++) {
+        await pool.getStatus();
+      }
+
+      expect(requestedUrls(fetchMock)).toEqual(["http://node-a/status", "http://node-b/status", "http://node-a/status", "http://node-b/status"]);
+    });
+
+    it("sends concurrent requests to unmeasured nodes to the least busy one", async () => {
+      const { pool, fetchMock } = setup({ endpoints: "http://node-a,http://node-b,http://node-c" });
+      fetchMock.mockImplementation(async () => statusResponse("1"));
+
+      await Promise.all([pool.getStatus(), pool.getStatus(), pool.getStatus()]);
+
+      expect(requestedUrls(fetchMock)).toEqual(["http://node-a/status", "http://node-b/status", "http://node-c/status"]);
     });
 
     it("spreads concurrent requests once the fastest node is busy enough to be slower", async () => {
@@ -524,7 +569,7 @@ describe(RpcClientPool.name, () => {
       await pool.getStatus();
 
       expect(requestedUrls(fetchMock).map(url => new URL(url).host)).toEqual(["node-a", "node-b", "node-b", "node-a", "node-b", "node-b"]);
-      expect(logger.warn).toHaveBeenCalledWith({ event: "RPC_NODE_THROTTLED", endpoint: "http://node-a", path: "/status", status, cooldownMs: 120_000 });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "RPC_NODE_THROTTLED", node: "node-a", path: "/status", status, cooldownMs: 120_000 });
       expect(loggedCooldowns(logger)).toEqual([120_000, 30_000]);
     });
 
@@ -564,6 +609,8 @@ describe(RpcClientPool.name, () => {
     it.each([
       { status: 429, headers: {} },
       { status: 503, headers: { "Retry-After": "soon" } },
+      { status: 503, headers: { "Retry-After": "120abc" } },
+      { status: 503, headers: { "Retry-After": "abc120" } },
       { status: 500, headers: { "Retry-After": "120" } }
     ])("treats a $status with headers $headers as a plain failure", async ({ status, headers }) => {
       const { pool, fetchMock, logger } = setup({ cooldownMs: 30_000 });

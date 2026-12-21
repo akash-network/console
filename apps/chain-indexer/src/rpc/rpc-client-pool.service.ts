@@ -235,21 +235,21 @@ export class RpcClientPool {
 
   #recordFailure(node: RpcNodeState, path: string, error: unknown, height: number | undefined): void {
     if (this.#isTipRace(error, height)) {
-      this.#logger.info({ event: "RPC_NODE_BEHIND_TIP", endpoint: node.endpoint, path, knownTipHeight: this.#knownTipHeight, error });
+      this.#logger.info({ event: "RPC_NODE_BEHIND_TIP", node: node.name, path, knownTipHeight: this.#knownTipHeight, error });
       return;
     }
 
     if (error instanceof RpcResponseError && error.retryAfterMs !== null) {
       const cooldownMs = Math.min(error.retryAfterMs, this.#maxCooldownMs());
       node.unhealthyUntil = Date.now() + cooldownMs;
-      this.#logger.warn({ event: "RPC_NODE_THROTTLED", endpoint: node.endpoint, path, status: error.status, cooldownMs });
+      this.#logger.warn({ event: "RPC_NODE_THROTTLED", node: node.name, path, status: error.status, cooldownMs });
       return;
     }
 
     node.consecutiveFailures++;
     const cooldownMs = Math.min(this.#cooldownMs * 2 ** (node.consecutiveFailures - 1), this.#maxCooldownMs());
     node.unhealthyUntil = Date.now() + cooldownMs;
-    this.#logger.warn({ event: "RPC_NODE_FAILED", endpoint: node.endpoint, path, consecutiveFailures: node.consecutiveFailures, cooldownMs, error });
+    this.#logger.warn({ event: "RPC_NODE_FAILED", node: node.name, path, consecutiveFailures: node.consecutiveFailures, cooldownMs, error });
   }
 
   #maxCooldownMs(): number {
@@ -302,7 +302,7 @@ function rpcErrorText(body: string): string | undefined {
 }
 
 function retryAfterMs(response: Response): number | null {
-  const header = response.headers.get("retry-after")?.trim();
+  const header = response.headers.get("retry-after");
   if (!THROTTLING_STATUSES.has(response.status) || !header) {
     return null;
   }
