@@ -11,7 +11,7 @@ import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
 interface BalanceChangeRow extends Record<string, unknown> {
   height: string | number;
   event_index: number;
-  datetime: Date | string;
+  datetime: Date | string | null;
   hash: Buffer | null;
   denom: string;
   amount: string;
@@ -57,7 +57,7 @@ export class AddressBalanceLedgerService {
       SELECT page.height, page.event_index, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash, page.denom, page.delta::text AS amount,
              page.balance_after::text AS balance_after, page.reason, ${Accounts.address} AS counterparty
       FROM page
-      INNER JOIN ${Blocks} ON ${Blocks.height} = page.height
+      LEFT JOIN ${Blocks} ON ${Blocks.height} = page.height
       LEFT JOIN ${Transactions} ON ${Transactions.height} = page.height AND ${Transactions.index} = page.tx_index
       LEFT JOIN ${Accounts} ON ${Accounts.id} = page.counterparty_account_id
       ORDER BY page.height DESC, page.event_index DESC
@@ -86,7 +86,7 @@ function toCursorKey(cursor: string) {
 function toBalanceChange(row: BalanceChangeRow): AddressBalanceChange {
   return {
     height: Number(row.height),
-    datetime: new Date(row.datetime).toISOString(),
+    datetime: row.datetime === null ? null : new Date(row.datetime).toISOString(),
     txHash: row.hash ? toHex(row.hash) : null,
     denom: row.denom,
     amount: row.amount,

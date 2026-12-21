@@ -10,6 +10,7 @@ import { AddressBalanceLedgerService } from "@src/services/address-balance-ledge
 const ALICE = "akash1alice000000000000000000000000000000000";
 const BOB = "akash1bob00000000000000000000000000000000000";
 const NOBODY = "akash1nobody0000000000000000000000000000000";
+const CAROL = "akash1carol00000000000000000000000000000000";
 
 describe(AddressBalanceLedgerService.name, () => {
   describe("listHistory", () => {
@@ -72,6 +73,16 @@ describe(AddressBalanceLedgerService.name, () => {
       expect(await service.listHistory(ALICE, { limit: 10, from: "2027-01-01T00:00:00Z" })).toEqual({ changes: [], nextCursor: null });
     });
 
+    it("lists a genesis opening balance, which no block carries, without a block time", async () => {
+      const { service } = await setup();
+
+      const page = await service.listHistory(CAROL, { limit: 10 });
+
+      expect(page.changes).toEqual([
+        { height: 9, datetime: null, txHash: null, denom: "uakt", amount: "500", balanceAfter: "500", reason: "genesis", counterparty: null }
+      ]);
+    });
+
     it("lists nothing for an address the chain never touched", async () => {
       const { service } = await setup();
 
@@ -102,9 +113,9 @@ describe(AddressBalanceLedgerService.name, () => {
     await db.delete(Blocks);
     await db.delete(Accounts);
 
-    const [alice, bob] = await db
+    const [alice, bob, carol] = await db
       .insert(Accounts)
-      .values([{ address: ALICE }, { address: BOB }])
+      .values([{ address: ALICE }, { address: BOB }, { address: CAROL }])
       .returning();
     await db.insert(Blocks).values(
       [10, 20, 30].map((height, index) => ({
@@ -122,6 +133,7 @@ describe(AddressBalanceLedgerService.name, () => {
       { height: 30, index: 0, hash: Buffer.from("cc00", "hex"), code: 0, gasUsed: 1, gasWanted: 2, fee: [] }
     ]);
     await db.insert(BalanceChanges).values([
+      { accountId: carol.id, denom: "uakt", delta: "500", balanceAfter: "500", reason: "genesis", height: 9, txIndex: null, eventIndex: 0 },
       {
         accountId: alice.id,
         denom: "uakt",

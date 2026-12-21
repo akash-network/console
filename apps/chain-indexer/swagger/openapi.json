@@ -3377,7 +3377,9 @@
                                 "type": "number"
                               },
                               "datetime": {
-                                "type": "string"
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Block time of the change; null for a genesis opening balance, which sits just below the first block"
                               },
                               "txHash": {
                                 "type": "string",

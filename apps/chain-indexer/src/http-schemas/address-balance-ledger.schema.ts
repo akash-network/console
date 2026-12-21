@@ -40,7 +40,10 @@ export const ListAddressBalanceHistoryQuerySchema = z.object({
 
 export const AddressBalanceChangeSchema = z.object({
   height: z.number(),
-  datetime: z.string(),
+  datetime: z
+    .string()
+    .nullable()
+    .openapi({ description: "Block time of the change; null for a genesis opening balance, which sits just below the first block" }),
   txHash: z.string().nullable().openapi({ description: "The transaction that moved the balance; null for a movement of the block itself, such as a reward" }),
   denom: z.string(),
   amount: z.string().openapi({ description: "The change, negative when the balance went down" }),
