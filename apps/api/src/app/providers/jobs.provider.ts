@@ -93,6 +93,7 @@ import { ReviewNewEmailDomainSignupsHandler } from "@src/workload-abuse/services
 import { ReviewRefusedTrialHandler } from "@src/workload-abuse/services/review-refused-trial/review-refused-trial.handler";
 import { ReviewTrialAfterRefusedSignupHandler } from "@src/workload-abuse/services/review-trial-after-refused-signup/review-trial-after-refused-signup.handler";
 import { ReviewTrialSignupHandler } from "@src/workload-abuse/services/review-trial-signup/review-trial-signup.handler";
+import { SendYearRecapHandler } from "@src/year-recap/services/year-recap-send/send-year-recap.handler";
 import { AutoRechargeSucceededHandler } from "../services/auto-recharge-succeeded/auto-recharge-succeeded.handler";
 import { CloseExpiredDeploymentHandler } from "../services/close-expired-deployment/close-expired-deployment.handler";
 import { CloseTrialDeploymentHandler } from "../services/close-trial-deployment/close-trial-deployment.handler";
@@ -218,7 +219,8 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(SyncStripeCustomerEmailHandler),
     container.resolve(AdvanceAppBuildHandler),
     container.resolve(QueuePushedAppBuildHandler),
-    container.resolve(PruneAppImagesHandler)
+    container.resolve(PruneAppImagesHandler),
+    container.resolve(SendYearRecapHandler)
   ]);
 }
 
