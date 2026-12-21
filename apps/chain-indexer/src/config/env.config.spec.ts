@@ -26,6 +26,16 @@ describe("envSchema", () => {
     expect(config.VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS).toBe(600_000);
   });
 
+  it("recognizes console-api's pricing bot by default, also when the variable is blank, and takes another address when set", () => {
+    const consoleApiPricingBot = "akash1pas6v0905jgyznpvnjhg7tsthuyqek60gkz7uf";
+
+    expect([
+      setup().PRICING_BOT_ADDRESS,
+      setup({ PRICING_BOT_ADDRESS: " " }).PRICING_BOT_ADDRESS,
+      setup({ PRICING_BOT_ADDRESS: "akash1other" }).PRICING_BOT_ADDRESS
+    ]).toEqual([consoleApiPricingBot, consoleApiPricingBot, "akash1other"]);
+  });
+
   it("bounds the api role's statements under console-api's request timeouts by default", () => {
     const config = setup();
 
