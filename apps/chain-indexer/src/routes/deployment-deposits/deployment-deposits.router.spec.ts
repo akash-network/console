@@ -66,6 +66,8 @@ describe("deploymentDepositsRouter", () => {
     expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&limit=1001&${WINDOW}`)).status).toBe(400);
     expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&after=16-0&${WINDOW}`)).status).toBe(400);
     expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&after=16-0-42;drop&${WINDOW}`)).status).toBe(400);
+    expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&after=9223372036854775808-0-42&${WINDOW}`)).status).toBe(400);
+    expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&after=16-0-9223372036854775808&${WINDOW}`)).status).toBe(400);
     expect(deploymentDeposits.list).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { cursorPartsFitBigint } from "@src/http-schemas/account-id.schema";
 import { WindowTimeSchema } from "@src/http-schemas/window-time.schema";
 
 const MAX_OWNERS = 20;
@@ -31,6 +32,7 @@ export const ListDeploymentDepositsQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}-\d{1,9}-\d{1,19}$/, "Invalid cursor")
+    .refine(cursor => cursorPartsFitBigint(cursor, [0, 2]), "Invalid cursor")
     .optional()
     .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-0-42" })
 });

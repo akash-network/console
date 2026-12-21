@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { cursorPartsFitBigint } from "@src/http-schemas/account-id.schema";
+
 const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 500;
 
@@ -18,6 +20,7 @@ export const ListGpuDeploymentBidsQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}-\d{1,19}$/, "Invalid cursor")
+    .refine(cursor => cursorPartsFitBigint(cursor, [0, 1]), "Invalid cursor")
     .optional()
     .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-42" })
 });
@@ -27,11 +30,9 @@ export const GpuDeploymentBidSchema = z.object({
   datetime: z.string(),
   txHash: z.string(),
   type: z.string(),
-  data: z
-    .unknown()
-    .openapi({
-      description: "The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it"
-    })
+  data: z.unknown().openapi({
+    description: "The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it"
+  })
 });
 
 export const GpuDeploymentSchema = z.object({

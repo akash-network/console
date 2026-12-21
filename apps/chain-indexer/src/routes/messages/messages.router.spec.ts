@@ -65,6 +65,7 @@ describe("messagesRouter", () => {
     expect((await app.request(`/v1/messages?${TYPE}&${range}&limit=1001`)).status).toBe(400);
     expect((await app.request(`/v1/messages?${TYPE}&${range}&after=120-1`)).status).toBe(400);
     expect((await app.request(`/v1/messages?${TYPE}&${range}&after=120-1-0;drop`)).status).toBe(400);
+    expect((await app.request(`/v1/messages?${TYPE}&${range}&after=9223372036854775808-1-0`)).status).toBe(400);
     expect(messageQuery.listByType).not.toHaveBeenCalled();
   });
 
