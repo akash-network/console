@@ -13,9 +13,11 @@ import { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import type { ChainTransaction } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
-/** While the provider module is under replay its table is being rebuilt, so the last known count is carried instead of counting rows that are not there yet. */
 export interface NetworkWriteOptions {
+  /** While the provider module is under replay its table is being rebuilt, so the last known count is carried instead of counting rows that are not there yet. */
   providerCountFrozen?: boolean;
+  /** The batch created, updated or deleted a provider, so the stored count may no longer match the table. */
+  providersChanged?: boolean;
 }
 
 export interface NetworkBlockRef {
@@ -84,6 +86,8 @@ export class NetworkStatsWriter {
   readonly #dayCloseUsd: DayCloseUsdService;
   readonly #expiries: LeaseExpiryStore;
   readonly #logger: LoggerService;
+  /** The aggregate height this process last wrote with a provider count that matched the table; a row still at that height was not moved by a rolled-back or foreign commit since. */
+  #providerCountCurrentAt: number | null = null;
 
   constructor(
     @inject(DayCloseUsdService) dayCloseUsd: DayCloseUsdService,
@@ -101,8 +105,7 @@ export class NetworkStatsWriter {
       return;
     }
 
-    await this.#ensureStateRow(tx, blocks[0]);
-    const state = await this.#lockState(tx);
+    const state = (await this.#lockState(tx)) ?? (await this.#createStateRow(tx, blocks[0]));
     const deltaByHeight = new Map(deltas.map(delta => [delta.height, delta]));
     const pending = blocks.filter(block => block.height > state.lastAggregatedHeight);
     if (pending.length === 0) {
@@ -111,7 +114,7 @@ export class NetworkStatsWriter {
 
     const watermark = state.lastAggregatedHeight;
     const lastHeight = pending[pending.length - 1].height;
-    const schedule = await this.#expiries.load(tx, watermark, lastHeight);
+    const schedule = await this.#expiries.takeDue(tx, watermark, lastHeight);
     const adjustments = new Map<bigint, NetworkContribution>();
     const keepsTotalsSince = Date.now() - BLOCK_TOTALS_RETENTION_MS;
     const blockTotals: (typeof NetworkBlockTotals.$inferInsert)[] = [];
@@ -139,13 +142,22 @@ export class NetworkStatsWriter {
       }
     }
 
-    await this.#expiries.save(tx, watermark, lastHeight, new Map([...adjustments].filter(([height]) => height > BigInt(lastHeight))));
+    await this.#expiries.addLater(tx, new Map([...adjustments].filter(([height]) => height > BigInt(lastHeight))));
 
-    if (!options.providerCountFrozen) {
+    if (!options.providerCountFrozen && (options.providersChanged || watermark !== this.#providerCountCurrentAt)) {
       state.activeProviderCount = await this.#countProviders(tx);
     }
     await this.#flushState(tx, state);
     await this.#saveBlockTotals(tx, blockTotals);
+    this.#providerCountCurrentAt = options.providerCountFrozen ? null : lastHeight;
+  }
+
+  /** A provider replay rebuilds the table without passing through the aggregates, so its handoff stores the count it leaves behind. */
+  async refreshProviderCount(tx: ChainTransaction): Promise<void> {
+    await tx
+      .update(NetworkState)
+      .set({ activeProviderCount: await this.#countProviders(tx) })
+      .where(eq(NetworkState.id, SINGLETON_ID));
   }
 
   /** The ACT migration rewrites lease denoms and prices in SQL, outside the deltas, so the active side is re-read from the leases it left behind. */
@@ -180,15 +192,19 @@ export class NetworkStatsWriter {
       .where(eq(NetworkState.id, SINGLETON_ID));
   }
 
-  async #ensureStateRow(tx: ChainTransaction, firstBlock: NetworkBlockRef): Promise<void> {
+  async #createStateRow(tx: ChainTransaction, firstBlock: NetworkBlockRef): Promise<RunningNetworkState> {
     await tx
       .insert(NetworkState)
       .values({ id: SINGLETON_ID, lastAggregatedHeight: firstBlock.height - 1, lastAggregatedAt: firstBlock.datetime })
       .onConflictDoNothing();
+    return (await this.#lockState(tx)) as RunningNetworkState;
   }
 
-  async #lockState(tx: ChainTransaction): Promise<RunningNetworkState> {
+  async #lockState(tx: ChainTransaction): Promise<RunningNetworkState | null> {
     const [row] = await tx.select().from(NetworkState).where(eq(NetworkState.id, SINGLETON_ID)).for("update");
+    if (!row) {
+      return null;
+    }
     return {
       lastAggregatedHeight: row.lastAggregatedHeight,
       lastAggregatedAt: row.lastAggregatedAt,

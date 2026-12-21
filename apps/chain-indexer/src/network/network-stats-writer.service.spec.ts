@@ -115,7 +115,7 @@ describe(NetworkStatsWriter.name, () => {
 
     await writer.write(tx, [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z"), block(103, "2026-08-13T10:00:12Z")], []);
 
-    expect(expiries.load).toHaveBeenCalledWith(tx, 100, 103);
+    expect(expiries.takeDue).toHaveBeenCalledWith(tx, 100, 103);
     expect(updates[0]).toMatchObject({
       activeLeaseCount: 2,
       activeCpuUnits: 8000,
@@ -151,7 +151,7 @@ describe(NetworkStatsWriter.name, () => {
       activeUaktRate: decToString(decFromInt(1)),
       totalUaktSpent: decToString(decFromInt(1005))
     });
-    expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map([[900n, laterLease]]));
+    expect(expiries.addLater).toHaveBeenCalledWith(tx, new Map([[900n, laterLease]]));
   });
 
   it("saves nothing for a later height whose adjustments cancel out within the batch", async () => {
@@ -165,7 +165,7 @@ describe(NetworkStatsWriter.name, () => {
       [delta(101, { expiryAdjustments: new Map([[900n, lease]]) }), delta(102, { expiryAdjustments: new Map([[900n, cancelled]]) })]
     );
 
-    expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map());
+    expect(expiries.addLater).toHaveBeenCalledWith(tx, new Map());
   });
 
   it("skips a block at exactly the watermark", async () => {
@@ -174,7 +174,7 @@ describe(NetworkStatsWriter.name, () => {
     await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], [delta(101, { activeLeaseDelta: 1 })]);
 
     expect(updates).toEqual([]);
-    expect(expiries.load).not.toHaveBeenCalled();
+    expect(expiries.takeDue).not.toHaveBeenCalled();
   });
 
   it("warns and drops a price in an unknown denom", async () => {
@@ -289,8 +289,8 @@ describe(NetworkStatsWriter.name, () => {
     expect(rowsFor(inserts, NetworkRollups)).toEqual([]);
     expect(updates).toEqual([]);
     expect(dayCloseUsd.recompute).not.toHaveBeenCalled();
-    expect(expiries.load).not.toHaveBeenCalled();
-    expect(expiries.save).not.toHaveBeenCalled();
+    expect(expiries.takeDue).not.toHaveBeenCalled();
+    expect(expiries.addLater).not.toHaveBeenCalled();
   });
 
   it("keeps the totals of the newest aggregated block only, for blocks older than three days", async () => {
@@ -459,6 +459,70 @@ describe(NetworkStatsWriter.name, () => {
     });
   });
 
+  describe("active provider count", () => {
+    it("counts the providers once and carries the count through later batches that change no provider", async () => {
+      const { writer, tx, updates, conditions } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }), providerCounts: [7, 9] });
+
+      await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+      await writer.write(tx, [block(102, "2026-08-13T10:00:06Z")], []);
+
+      expect(providerCountQueries(conditions)).toBe(1);
+      expect(updates.map(update => update.activeProviderCount)).toEqual([7, 7]);
+    });
+
+    it("counts again when the batch changed a provider", async () => {
+      const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }), providerCounts: [7, 9] });
+
+      await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+      await writer.write(tx, [block(102, "2026-08-13T10:00:06Z")], [], { providersChanged: true });
+
+      expect(updates.map(update => update.activeProviderCount)).toEqual([7, 9]);
+    });
+
+    it("counts again when the row is no longer where this process left it", async () => {
+      const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }), providerCounts: [7, 9] });
+      const rowBeforeTheFirstWrite = stateRow({ lastAggregatedHeight: 100 });
+
+      await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+      const { tx: rolledBackTx, updates: retriedUpdates } = setup({ stateRow: rowBeforeTheFirstWrite, providerCounts: [8] });
+      await writer.write(rolledBackTx, [block(101, "2026-08-13T10:00:00Z")], []);
+
+      expect(updates.map(update => update.activeProviderCount)).toEqual([7]);
+      expect(retriedUpdates.map(update => update.activeProviderCount)).toEqual([8]);
+    });
+
+    it("counts again after a batch that carried a frozen count", async () => {
+      const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }), providerCounts: [7, 9] });
+
+      await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+      await writer.write(tx, [block(102, "2026-08-13T10:00:06Z")], [], { providerCountFrozen: true });
+      await writer.write(tx, [block(103, "2026-08-13T10:00:12Z")], []);
+
+      expect(updates.map(update => update.activeProviderCount)).toEqual([7, 7, 9]);
+    });
+
+    it("stores a fresh count for a provider replay's handoff", async () => {
+      const { writer, tx, updates, conditions } = setup({ stateRow: stateRow({}), providerCounts: [11] });
+
+      await writer.refreshProviderCount(tx);
+
+      expect(updates).toEqual([{ activeProviderCount: 11 }]);
+      expect(renderSql(conditions.find(condition => condition.table === Providers)?.where).sql).toBe('"akash"."providers"."deleted_height" is null');
+    });
+  });
+
+  it("locks an existing state row without trying to create it", async () => {
+    const { writer, tx, inserts } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+
+    expect(rowsFor(inserts, NetworkState)).toEqual([]);
+  });
+
+  function providerCountQueries(conditions: { table: unknown }[]) {
+    return conditions.filter(condition => condition.table === Providers).length;
+  }
+
   function renderSql(query: unknown) {
     return new PgDialect().sqlToQuery(query as SQL);
   }
@@ -529,8 +593,10 @@ describe(NetworkStatsWriter.name, () => {
       }),
       update: (table: unknown) => ({
         set: (values: Record<string, unknown>) => {
-          void table;
           updates.push(values);
+          if (table === NetworkState && stateRows.length > 0) {
+            Object.assign(stateRows[0], values);
+          }
           return { where: () => Promise.resolve() };
         }
       })
@@ -538,7 +604,7 @@ describe(NetworkStatsWriter.name, () => {
 
     const dayCloseUsd = mock<DayCloseUsdService>();
     const expiries = mock<LeaseExpiryStore>();
-    expiries.load.mockResolvedValue(new Map(input?.schedule ?? []));
+    expiries.takeDue.mockResolvedValue(new Map(input?.schedule ?? []));
     const logger = mock<LoggerService>();
     const writer = new NetworkStatsWriter(dayCloseUsd, expiries, logger);
     return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, deletes, conditions, dayCloseUsd, expiries, logger };

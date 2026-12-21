@@ -28,6 +28,7 @@ import type { SinkWriter } from "@src/sink/sink-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
+const MSG_DELETE_PROVIDER = "/akash.provider.v1beta4.MsgDeleteProvider";
 const SIGNATURES_ROW: BlockSignaturesRow = { height: 9, signedValidatorIds: [1], nilValidatorIds: [], missedValidatorIds: [2], unidentifiedMissedCount: 0 };
 const BALANCE_WRITE = Symbol("balance_write");
 const MAINNET_BALANCE_SNAPSHOT_HEIGHT = 5_629_650;
@@ -550,7 +551,25 @@ describe(BlockCommitterService.name, () => {
       const block = buildBlock([MSG_SEND], 10);
       await committer.commit(block);
 
-      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), [block], deltas, { providerCountFrozen: false });
+      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), [block], deltas, { providerCountFrozen: false, providersChanged: false });
+    });
+
+    it("tells the network stats writer when the batch changed a provider", async () => {
+      const { committer, networkStatsWriter } = setup({ selectResults: [[{ id: 8, type: MSG_DELETE_PROVIDER }]] });
+      const block = buildBlock([MSG_DELETE_PROVIDER], 10);
+      block.transactions[0].messages[0].body = { owner: "akash1provider" };
+
+      await committer.commit(block);
+
+      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), [block], [], { providerCountFrozen: false, providersChanged: true });
+    });
+
+    it("writes the providers before the network stats count them", async () => {
+      const { committer, providerWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      await committer.commit(buildBlock([MSG_SEND], 10));
+
+      expect(providerWriter.write.mock.invocationCallOrder[0]).toBeLessThan(networkStatsWriter.write.mock.invocationCallOrder[0]);
     });
   });
 
@@ -729,11 +748,65 @@ describe(BlockCommitterService.name, () => {
 
       await committer.commitBatch([buildBlock([MSG_SEND], 10)], { stream: "sync" });
 
-      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), { providerCountFrozen: true });
+      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), {
+        providerCountFrozen: true,
+        providersChanged: false
+      });
+    });
+
+    it("plans later full commits with the replay markers the last one read under the handoff lock", async () => {
+      const { committer, replayMarkerReads, operations } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      await committer.commit(buildBlock([MSG_SEND], 10));
+      await committer.commit(buildBlock([MSG_SEND], 11));
+
+      expect(replayMarkerReads).toEqual(["base", "transaction", "transaction"]);
+      expect(operations.filter(operation => operation === "mark-committed")).toHaveLength(2);
+    });
+
+    it("retries a full commit planned while a replay of the akash module had just finished", async () => {
+      const replayMarkers: ReplayableModule[] = ["akash"];
+      const { committer, actMigration, akashWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers });
+      await committer.commit(buildBlock([MSG_SEND], 10));
+      replayMarkers.length = 0;
+
+      await expect(committer.commit(buildBlock([MSG_SEND], 11))).rejects.toThrow("Module replay handoff raced the commit of 11-11; retrying");
+      await committer.commit(buildBlock([MSG_SEND], 11));
+
+      expect(actMigration.segment).toHaveBeenCalledTimes(1);
+      expect(akashWriter.write).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the plan to the locked read for replay batches", async () => {
+      const { committer, replayMarkerReads } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10)], { stream: "replay:gov", modules: new Set(["gov"]) });
+      await committer.commit(buildBlock([MSG_SEND], 11));
+
+      expect(replayMarkerReads).toEqual(["base", "transaction"]);
     });
   });
 
   describe("handoff tail", () => {
+    it("stores a fresh provider count before removing a provider replay's marker", async () => {
+      const { committer, networkStatsWriter, operations } = setup({ syncCheckpoint: 20 });
+      networkStatsWriter.refreshProviderCount.mockImplementation(async () => {
+        operations.push("refresh-provider-count");
+      });
+
+      await committer.commitHandoffTail({ stream: "replay:provider", modules: new Set(["provider"]), nextHeight: 21, maxBlocks: 5, loadBlocks: vi.fn() });
+
+      expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "refresh-provider-count", "delete-marker", "commit"]);
+    });
+
+    it("leaves the provider count alone when the replay is of another module", async () => {
+      const { committer, networkStatsWriter } = setup({ syncCheckpoint: 20 });
+
+      await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 21, maxBlocks: 5, loadBlocks: vi.fn() });
+
+      expect(networkStatsWriter.refreshProviderCount).not.toHaveBeenCalled();
+    });
+
     it("removes the marker without loading blocks when the replay already stands at the sync checkpoint", async () => {
       const { committer, deletions, operations } = setup({ syncCheckpoint: 20 });
       const loadBlocks = vi.fn();
@@ -969,10 +1042,13 @@ describe(BlockCommitterService.name, () => {
     const deletions: Array<{ table: unknown; where: unknown }> = [];
     const executed: unknown[] = [];
     const operations: string[] = [];
+    const replayMarkerReads: string[] = [];
+    let inTransaction = false;
 
     const selectIndexerState = (where: unknown) => {
       const { params } = renderSql(where);
       if (params.includes("replay:%")) {
+        replayMarkerReads.push(inTransaction ? "transaction" : "base");
         return (input?.replayMarkers ?? []).map(module => ({ stream: `replay:${module}`, lastHeight: 9, updatedAt: new Date() }));
       }
       if (params.includes("sync")) {
@@ -1044,9 +1120,14 @@ describe(BlockCommitterService.name, () => {
       }),
       transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
         operations.push("begin");
-        const result = await callback(dbFake);
-        operations.push("commit");
-        return result;
+        inTransaction = true;
+        try {
+          const result = await callback(dbFake);
+          operations.push("commit");
+          return result;
+        } finally {
+          inTransaction = false;
+        }
       }
     };
 
@@ -1099,6 +1180,7 @@ describe(BlockCommitterService.name, () => {
     );
     return {
       committer,
+      replayMarkerReads,
       insertedRows,
       bulkInserts,
       conflictUpdates,
