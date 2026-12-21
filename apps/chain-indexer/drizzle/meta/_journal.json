@@ -288,6 +288,13 @@
       "when": 1797867985213,
       "tag": "0040_transactions_failed_height_index",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797870514875,
+      "tag": "0041_address_balance_history_index",
+      "breakpoints": true
     }
   ]
 }

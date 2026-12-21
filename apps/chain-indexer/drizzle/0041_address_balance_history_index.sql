@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "balance_changes_account_height_idx" ON "cosmos"."balance_changes" USING btree ("account_id","height","event_index");

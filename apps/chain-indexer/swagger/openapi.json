@@ -3274,6 +3274,189 @@
         }
       }
     },
+    "/v1/addresses/{address}/balance-history": {
+      "get": {
+        "operationId": "listAddressBalanceHistory",
+        "summary": "List the changes to an address's balances",
+        "tags": [
+          "Addresses"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$",
+              "description": "Only this denom",
+              "example": "uakt"
+            },
+            "required": false,
+            "description": "Only this denom",
+            "name": "denom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive",
+              "example": "2026-11-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window starts at, inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window ends at, exclusive",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "description": "Balance changes to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Balance changes to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page: lists the changes older than it",
+              "example": "1234567-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page: lists the changes older than it",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the address's balance changes, newest first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Block time of the change; null for a genesis opening balance, which sits just below the first block"
+                              },
+                              "txHash": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The transaction that moved the balance; null for a movement of the block itself, such as a reward"
+                              },
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "The change, negative when the balance went down"
+                              },
+                              "balanceAfter": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "genesis",
+                                  "transfer",
+                                  "fee",
+                                  "reward",
+                                  "commission",
+                                  "slash",
+                                  "gov",
+                                  "ibc",
+                                  "escrow",
+                                  "bme",
+                                  "mint",
+                                  "burn",
+                                  "staking",
+                                  "unrecorded_history"
+                                ],
+                                "description": "Why the balance moved: `transfer`, `fee`, `reward`, `commission`, `staking`, `escrow` and so on, as the ledger classified it"
+                              },
+                              "counterparty": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The account on the other side of the movement, when it has one"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "txHash",
+                              "denom",
+                              "amount",
+                              "balanceAfter",
+                              "reason",
+                              "counterparty"
+                            ]
+                          },
+                          "description": "The address's balance changes, newest first"
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older changes; null once no older change follows"
+                        }
+                      },
+                      "required": [
+                        "changes",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/search": {
       "get": {
         "operationId": "listSearchResults",
