@@ -5,7 +5,7 @@ import { routePath } from "hono/route";
 export const HTTP_SERVER_DURATION_METRIC = "chain_indexer_http_server_duration_ms";
 
 /** Spans the api role's 9 s statement timeout and the slow routes' 29 s one, so a p95 near either bound lands in its own bucket. */
-const DURATION_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 7_500, 9_000, 10_000, 20_000, 30_000];
+const DURATION_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 7_500, 9_000, 10_000, 20_000, 29_000, 30_000];
 
 const UNMATCHED_ROUTE = "unmatched";
 

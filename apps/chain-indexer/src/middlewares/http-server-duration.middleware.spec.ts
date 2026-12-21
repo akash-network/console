@@ -65,7 +65,7 @@ describe(createHttpServerDurationHistogram.name, () => {
       expect.objectContaining({
         description: expect.stringContaining("route template"),
         unit: "ms",
-        advice: { explicitBucketBoundaries: expect.arrayContaining([9_000, 30_000]) }
+        advice: { explicitBucketBoundaries: expect.arrayContaining([9_000, 29_000, 30_000]) }
       })
     );
     expect(HTTP_SERVER_DURATION_METRIC).toBe("chain_indexer_http_server_duration_ms");
