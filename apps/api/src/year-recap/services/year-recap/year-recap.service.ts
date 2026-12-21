@@ -2,7 +2,7 @@ import { singleton } from "tsyringe";
 
 import { GpuFormattingService } from "@src/gpu/services/gpu-formatting/gpu-formatting.service";
 import type { UserOutput } from "@src/user/repositories";
-import { topPercentOf } from "@src/year-recap/lib/year-recap-rank/year-recap-rank";
+import { rankAmong } from "@src/year-recap/lib/year-recap-rank/year-recap-rank";
 import { summarizeYearActivity, type YearRecapActivity } from "@src/year-recap/lib/year-recap-summary/year-recap-summary";
 import { buildYearRecapView, type YearRecapView } from "@src/year-recap/lib/year-recap-view/year-recap-view";
 import type { YearRecapWindow } from "@src/year-recap/lib/year-recap-window/year-recap-window";
@@ -47,13 +47,13 @@ export class YearRecapService {
       }
     }
 
-    const deploymentCounts = [...deploymentsByOwner.values()];
+    const topPercentOf = rankAmong([...deploymentsByOwner.values()]);
 
     return wallets
       .flatMap(wallet => {
         const deployments = deploymentsByOwner.get(wallet.address);
 
-        return deployments ? [{ ...wallet, deployments, topPercent: topPercentOf(deploymentCounts, deployments) }] : [];
+        return deployments ? [{ ...wallet, deployments, topPercent: topPercentOf(deployments) }] : [];
       })
       .sort((a, b) => b.deployments - a.deployments);
   }
