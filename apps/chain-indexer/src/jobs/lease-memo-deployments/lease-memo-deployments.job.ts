@@ -3,7 +3,8 @@ import { inject, singleton } from "tsyringe";
 
 import { DeploymentEvents, IndexerState, LeaseMemoDeployments, NetworkState, Transactions } from "@src/db/schema";
 import { advanceCheckpoint } from "@src/pipeline/checkpoint";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 import { isWithinTheMemoIndex, LEASE_MEMO_DEPLOYMENTS_STREAM, memoLeaseEventsJoin } from "@src/services/provider-lease-revenues/memo-lease-events";
@@ -35,15 +36,24 @@ export class LeaseMemoDeploymentsJob {
     while (foldedHeight < targetHeight) {
       signal.throwIfAborted();
       const toHeight = Math.min(foldedHeight + FOLD_BATCH_BLOCKS, targetHeight);
-      foldedRows += await this.#fold(foldedHeight, toHeight);
+      const batchRows = await this.#fold(foldedHeight, toHeight);
+      if (batchRows === null) {
+        this.#logger.info({ event: "LEASE_MEMO_DEPLOYMENTS_RESET_DURING_RUN", fromHeight: startHeight, stoppedAtHeight: foldedHeight, rows: foldedRows });
+        return;
+      }
+      foldedRows += batchRows;
       foldedHeight = toHeight;
     }
 
     this.#logger.info({ event: "LEASE_MEMO_DEPLOYMENTS_FOLDED", fromHeight: startHeight, toHeight: foldedHeight, rows: foldedRows });
   }
 
-  async #fold(afterHeight: number, toHeight: number): Promise<number> {
+  /** Returns null, folding nothing, when an akash reset has taken over the table since the run read its starting height. */
+  async #fold(afterHeight: number, toHeight: number): Promise<number | null> {
     return await this.#db.transaction(async tx => {
+      await tx.execute(sql`LOCK TABLE ${LeaseMemoDeployments} IN ROW EXCLUSIVE MODE`);
+      if (!(await this.#isStillFoldedUpTo(tx, afterHeight))) return null;
+
       const inserted = await tx.execute(sql`
         INSERT INTO ${LeaseMemoDeployments} (memo, deployment_id, last_lease_height)
         SELECT ${Transactions.memo}, ${DeploymentEvents.deploymentId}, max(${DeploymentEvents.height})
@@ -57,6 +67,12 @@ export class LeaseMemoDeploymentsJob {
       await advanceCheckpoint(tx, LEASE_MEMO_DEPLOYMENTS_STREAM, toHeight);
       return inserted.count;
     });
+  }
+
+  async #isStillFoldedUpTo(tx: ChainTransaction, afterHeight: number): Promise<boolean> {
+    if ((await readModulesUnderReplay(tx)).includes("akash")) return false;
+    const [state] = await tx.select({ height: IndexerState.lastHeight }).from(IndexerState).where(eq(IndexerState.stream, LEASE_MEMO_DEPLOYMENTS_STREAM));
+    return (state?.height ?? 0) === afterHeight;
   }
 
   async #readAggregatedHeight(): Promise<number> {

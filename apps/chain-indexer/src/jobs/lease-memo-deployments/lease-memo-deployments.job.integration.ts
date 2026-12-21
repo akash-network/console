@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import {
@@ -15,6 +15,7 @@ import {
   Transactions
 } from "@src/db/schema";
 import { FOLD_BATCH_BLOCKS, LeaseMemoDeploymentsJob } from "@src/jobs/lease-memo-deployments/lease-memo-deployments.job";
+import { replayStream } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
@@ -120,6 +121,46 @@ describe(LeaseMemoDeploymentsJob.name, () => {
     expect(logger.info).toHaveBeenCalledWith({ event: "LEASE_MEMO_DEPLOYMENTS_FOLDED", fromHeight: 0, toHeight: 0, rows: 0 });
   });
 
+  it("folds nothing and claims no height while an akash replay owns the table", async () => {
+    const { job, db, readFolded, readFoldedHeight, logger } = await setup({ aggregatedHeight: 30, leases: [{ dseq: "1", height: 10, memo: MEMO }] });
+    await db.insert(IndexerState).values({ stream: replayStream("akash"), lastHeight: 5, updatedAt: new Date() });
+
+    await job.run(new AbortController().signal);
+
+    expect(await readFolded()).toEqual([]);
+    expect(await readFoldedHeight()).toBeUndefined();
+    expect(logger.info).toHaveBeenCalledWith({ event: "LEASE_MEMO_DEPLOYMENTS_RESET_DURING_RUN", fromHeight: 0, stoppedAtHeight: 0, rows: 0 });
+  });
+
+  it("stops without resurrecting its checkpoint when an akash reset lands between two batches", async () => {
+    const { job, db, readFolded, readFoldedHeight, logger } = await setup({
+      aggregatedHeight: 2 * FOLD_BATCH_BLOCKS,
+      leases: [
+        { dseq: "1", height: 10, memo: MEMO },
+        { dseq: "2", height: FOLD_BATCH_BLOCKS + 10, memo: MEMO }
+      ]
+    });
+    const transaction = db.transaction.bind(db);
+    const resetAfterFirstBatch = vi.spyOn(db, "transaction").mockImplementationOnce(async (...args: Parameters<typeof db.transaction>) => {
+      const result = await transaction(...args);
+      await db.delete(LeaseMemoDeployments);
+      await db.delete(IndexerState).where(eq(IndexerState.stream, LEASE_MEMO_DEPLOYMENTS_STREAM));
+      return result;
+    });
+
+    await job.run(new AbortController().signal);
+    resetAfterFirstBatch.mockRestore();
+
+    expect(await readFolded()).toEqual([]);
+    expect(await readFoldedHeight()).toBeUndefined();
+    expect(logger.info).toHaveBeenCalledWith({
+      event: "LEASE_MEMO_DEPLOYMENTS_RESET_DURING_RUN",
+      fromHeight: 0,
+      stoppedAtHeight: FOLD_BATCH_BLOCKS,
+      rows: 1
+    });
+  });
+
   async function setup(input: { aggregatedHeight: number | null; leases: { dseq: string; height: number; memo: string | null; type?: string }[] }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(LeaseMemoDeployments);
@@ -169,6 +210,7 @@ describe(LeaseMemoDeploymentsJob.name, () => {
 
     return {
       job: new LeaseMemoDeploymentsJob(db, logger),
+      db,
       logger,
       aggregateUpTo,
       readFolded: async () =>
