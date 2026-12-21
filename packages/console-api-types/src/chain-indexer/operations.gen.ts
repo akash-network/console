@@ -138,6 +138,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    listAddressBalanceHistory: {
+      path: "/v1/addresses/{address}/balance-history",
+      method: "get",
+      operationId: "listAddressBalanceHistory",
+      pathParams: ["address"],
+      queryParams: ["denom", "from", "to", "limit", "before"],
+      hasBody: false
+    },
     listSearchResults: { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
     listValidators: { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
     getValidator: {

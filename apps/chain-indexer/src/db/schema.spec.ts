@@ -61,6 +61,18 @@ describe("cosmos genesis schema", () => {
     expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "event_index"]);
   });
 
+  it("indexes the ledger by account and denom for the running balance, and by account and height for an address's history", () => {
+    const indexes = getTableConfig(BalanceChanges).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined))
+    }));
+
+    expect(indexes).toEqual([
+      { name: "balance_changes_account_denom_height_idx", columns: ["account_id", "denom", "height"] },
+      { name: "balance_changes_account_height_idx", columns: ["account_id", "height", "event_index"] }
+    ]);
+  });
+
   it("keys the address activity log by account, height and tx", () => {
     const config = getTableConfig(AccountTxs);
 

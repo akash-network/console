@@ -452,6 +452,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/balance-history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the changes to an address's balances */
+    get: operations["listAddressBalanceHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/search": {
     parameters: {
       query?: never;
@@ -1857,6 +1874,77 @@ export interface operations {
                 /** @description What is left to release, in uakt, once a slash during the unbonding period is taken off */
                 balance: string;
               }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressBalanceHistory: {
+    parameters: {
+      query?: {
+        /** @description Only this denom */
+        denom?: string;
+        /** @description Block time the window starts at, inclusive */
+        from?: string;
+        /** @description Block time the window ends at, exclusive */
+        to?: string;
+        /** @description Balance changes to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page: lists the changes older than it */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the address's balance changes, newest first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The address's balance changes, newest first */
+              changes: {
+                height: number;
+                datetime: string;
+                /** @description The transaction that moved the balance; null for a movement of the block itself, such as a reward */
+                txHash: string | null;
+                denom: string;
+                /** @description The change, negative when the balance went down */
+                amount: string;
+                balanceAfter: string;
+                /**
+                 * @description Why the balance moved: `transfer`, `fee`, `reward`, `commission`, `staking`, `escrow` and so on, as the ledger classified it
+                 * @enum {string}
+                 */
+                reason:
+                  | "genesis"
+                  | "transfer"
+                  | "fee"
+                  | "reward"
+                  | "commission"
+                  | "slash"
+                  | "gov"
+                  | "ibc"
+                  | "escrow"
+                  | "bme"
+                  | "mint"
+                  | "burn"
+                  | "staking"
+                  | "unrecorded_history";
+                /** @description The account on the other side of the movement, when it has one */
+                counterparty: string | null;
+              }[];
+              /** @description Pass as `before` to read older changes; null once no older change follows */
+              nextCursor: string | null;
             };
           };
         };

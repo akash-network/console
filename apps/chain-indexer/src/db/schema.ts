@@ -225,7 +225,11 @@ export const BalanceChanges = cosmosSchema.table(
     eventIndex: integer("event_index").notNull(),
     counterpartyAccountId: integer("counterparty_account_id").references(() => Accounts.id)
   },
-  t => [primaryKey({ columns: [t.height, t.eventIndex] }), index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)]
+  t => [
+    primaryKey({ columns: [t.height, t.eventIndex] }),
+    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height),
+    index("balance_changes_account_height_idx").on(t.accountId, t.height, t.eventIndex)
+  ]
 );
 
 /** Consensus bond status, mirroring cosmos `BondStatus` minus the never-valid `UNSPECIFIED`. Written by the staking snapshot. */

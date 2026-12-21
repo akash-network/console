@@ -2,6 +2,7 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
+import { firstHeightAtOrAfter } from "@src/db/first-height-at-or-after";
 import { Accounts, Blocks, DailyPrices, DeploymentEvents, Deployments, IndexerState, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { DeploymentDeposit, DeploymentDepositsTip, ListDeploymentDepositsResponse } from "@src/http-schemas/deployment-deposits.schema";
 import { replayStream } from "@src/pipeline/modules";
