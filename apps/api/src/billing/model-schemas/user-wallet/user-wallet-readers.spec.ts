@@ -17,7 +17,8 @@ const READERS_CHECKED_FOR_RESERVATION_WALLETS = [
   "template-marketplace/repositories/template-usage-event/template-usage-event.repository.ts",
   "user/model-schemas/user/user.schema.ts",
   "user/repositories/user/user.repository.ts",
-  "workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository.ts"
+  "workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository.ts",
+  "year-recap/repositories/year-recap-audience/year-recap-audience.repository.ts"
 ];
 
 describe("user_wallets readers", () => {

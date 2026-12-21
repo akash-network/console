@@ -59,6 +59,32 @@ describe("Notification jobs (internal)", () => {
     expect(response.status).toBe(400);
   });
 
+  it("queues a pre-rendered promotional notification", async () => {
+    const { app, userId } = await setup();
+
+    const response = await request(app.getHttpServer())
+      .post("/internal/v1/jobs/notification")
+      .set("x-user-id", userId)
+      .send({ ...preRenderedJob(), unsubscribe: UNSUBSCRIBE, recipient: "owner@example.com" });
+
+    expect(response.status).toBe(204);
+  });
+
+  it("rejects a pre-rendered notification that comes without unsubscribe links", async () => {
+    const { app, userId } = await setup();
+
+    const response = await request(app.getHttpServer()).post("/internal/v1/jobs/notification").set("x-user-id", userId).send(preRenderedJob());
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: "PRE_RENDERED_EMAIL_WITHOUT_UNSUBSCRIBE" });
+  });
+
+  function preRenderedJob() {
+    const job = notificationJob();
+
+    return { ...job, payload: { ...job.payload, html: '<!DOCTYPE html><a href="{{unsubscribeUrl}}">Unsubscribe</a>' } };
+  }
+
   function notificationJob() {
     return {
       notificationId: `firstPurchaseBonusWindowOpened.${faker.string.uuid()}`,
