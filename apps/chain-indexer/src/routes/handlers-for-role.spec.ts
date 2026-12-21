@@ -5,6 +5,7 @@ import {
   addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
+  deploymentBidsRouter,
   deploymentDepositsRouter,
   deploymentMessagesRouter,
   gpuDeploymentBidsRouter,
@@ -46,7 +47,8 @@ describe(handlersForRole.name, () => {
       searchRouter,
       validatorsRouter,
       proposalsRouter,
-      validatorUptimeRouter
+      validatorUptimeRouter,
+      deploymentBidsRouter
     ]);
   });
 

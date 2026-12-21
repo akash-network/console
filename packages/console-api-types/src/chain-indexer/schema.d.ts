@@ -554,6 +554,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/deployments/{owner}/{dseq}/bids": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List every bid placed on a deployment's orders, losing and closed bids included */
+    get: operations["listDeploymentBids"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2153,6 +2170,77 @@ export interface operations {
         };
       };
       /** @description No indexed validator or commit signature has that address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentBids: {
+    parameters: {
+      query?: {
+        /** @description Bids to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        after?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Deployment owner */
+        owner: string;
+        /** @description Deployment sequence */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the deployment's bids by group, order and provider, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              bids: {
+                gseq: number;
+                oseq: number;
+                bseq: number;
+                provider: string;
+                /**
+                 * @description The bid's state on chain; `active` means it was accepted and is now a lease
+                 * @enum {string}
+                 */
+                state: "open" | "active" | "closed";
+                /**
+                 * @description `won` when the bid became a lease, even one closed since; `lost` when it closed without one
+                 * @enum {string}
+                 */
+                outcome: "open" | "won" | "lost";
+                /** @description The price per block the provider bid, in a micro denom */
+                price: {
+                  denom: string;
+                  amount: string;
+                };
+                /** @description The price in millionths of a dollar per block: uakt at the AKT close of the day the bid was placed, uusdc and uact at par; null without that day's close */
+                microUsdPerBlock: number | null;
+                createdHeight: number;
+                createdAt: string | null;
+                closedHeight: number | null;
+                closedAt: string | null;
+                /** @description Whether the bid closed because its lease ran out of escrow at a settlement */
+                closedBySettlement: boolean;
+              }[];
+              /** @description Pass as `after` to read the bids that follow; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed deployment has that owner and dseq */
       404: {
         headers: {
           [name: string]: unknown;
