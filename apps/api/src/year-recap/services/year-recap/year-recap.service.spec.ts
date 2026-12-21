@@ -99,6 +99,15 @@ describe(YearRecapService.name, () => {
       expect(recap?.gpus?.models.sort()).toEqual(["A100", "H100"]);
     });
 
+    it("names a gpu by its model alone when the request also asked for memory or an interface", async () => {
+      const { activityRepository, view } = setup();
+      activityRepository.findLeases.mockResolvedValue([lease({ gpuUnits: 1, gpuModels: ["h100/ram/80Gi", "h100", "a100/interface/sxm", "rtx4090"] })]);
+
+      const recap = await view();
+
+      expect(recap?.gpus?.models.sort()).toEqual(["A100", "H100", "RTX 4090"]);
+    });
+
     it("builds a recap without cards for a builder who never leased", async () => {
       const { activityRepository, view } = setup();
       activityRepository.findLeases.mockResolvedValue([]);
