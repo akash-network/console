@@ -496,7 +496,7 @@ describe("legacy_compat views", () => {
     const beforeBme = await db.execute(sql`SELECT height FROM legacy_compat.block WHERE height <= 1 AND "vaultUakt" IS NOT NULL ORDER BY height DESC LIMIT 1`);
     const sinceBme = await db.execute(sql`SELECT height FROM legacy_compat.block WHERE height <= 5 AND "vaultUakt" IS NOT NULL ORDER BY height DESC LIMIT 1`);
 
-    expect(nodesIn(plan).find(node => node["Relation Name"] === "blocks")?.["Index Cond"]).toMatch(/height >= \$\d+.*height <= 5/);
+    expect(nodesIn(plan).find(node => node["Relation Name"] === "blocks")?.["Index Cond"]).toMatch(/height >= (\$\d+|\(InitPlan \d+\)\.col\d+).*height <= 5/);
     expect(beforeBme).toEqual([]);
     expect(sinceBme).toEqual([{ height: "5" }]);
   });

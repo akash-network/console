@@ -395,7 +395,19 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "leases_provider_created_covering_idx" O
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "leases_closed_height_idx" ON "akash"."leases" USING btree ("closed_height");
 ```
 
-The migration itself fills `leases_closed_height`, and only touches open deployments whose leases have all closed.
+The migration itself fills `leases_closed_height`, and only rewrites open deployments whose stored value disagrees with their leases. A `sync` pod still running the previous image after the migration commits writes deployments without the column, so the sync role runs the same statement (`LeasesClosedHeightReconciler`) at every boot before it commits a block, and logs `LEASES_CLOSED_HEIGHT_REPAIRED` with the count when it fixed any. Recreating `sync` therefore heals whatever the old pod left behind. The statement is idempotent; to run it by hand:
+
+```sql
+UPDATE akash.deployments d
+SET leases_closed_height = derived.leases_closed_height
+FROM (
+  SELECT open.id,
+         (SELECT max(l.closed_height) FROM akash.leases l WHERE l.deployment_id = open.id HAVING bool_and(l.closed_height IS NOT NULL)) AS leases_closed_height
+  FROM akash.deployments open
+  WHERE open.closed_height IS NULL
+) derived
+WHERE d.id = derived.id AND d.leases_closed_height IS DISTINCT FROM derived.leases_closed_height;
+```
 
 ## Schema changes
 

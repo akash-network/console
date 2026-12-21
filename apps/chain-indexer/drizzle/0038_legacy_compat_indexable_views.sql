@@ -1,14 +1,13 @@
 ALTER TABLE "akash"."deployments" ADD COLUMN IF NOT EXISTS "leases_closed_height" bigint;--> statement-breakpoint
 UPDATE akash.deployments d
-SET leases_closed_height = stranded.closed_height
+SET leases_closed_height = derived.leases_closed_height
 FROM (
-  SELECT l.deployment_id, max(l.closed_height) AS closed_height
-  FROM akash.leases l
-  JOIN akash.deployments open ON open.id = l.deployment_id AND open.closed_height IS NULL
-  GROUP BY l.deployment_id
-  HAVING bool_and(l.closed_height IS NOT NULL)
-) stranded
-WHERE d.id = stranded.deployment_id;--> statement-breakpoint
+  SELECT open.id,
+         (SELECT max(l.closed_height) FROM akash.leases l WHERE l.deployment_id = open.id HAVING bool_and(l.closed_height IS NOT NULL)) AS leases_closed_height
+  FROM akash.deployments open
+  WHERE open.closed_height IS NULL
+) derived
+WHERE d.id = derived.id AND d.leases_closed_height IS DISTINCT FROM derived.leases_closed_height;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "deployments_dseq_text_owner_idx" ON "akash"."deployments" USING btree (("dseq"::text),"owner_account_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "deployments_owner_legacy_open_idx" ON "akash"."deployments" USING btree ("owner_account_id","created_height") WHERE (COALESCE("akash"."deployments"."closed_height", "akash"."deployments"."leases_closed_height"))::integer IS NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "leases_provider_created_covering_idx" ON "akash"."leases" USING btree ("provider_account_id","created_height","closed_height","predicted_closed_height","deployment_id","gseq","oseq","bseq");--> statement-breakpoint

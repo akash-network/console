@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { LeasesClosedHeightReconciler } from "@src/akash/leases-closed-height-reconciler.service";
 import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import { envSchema } from "@src/config/env.config";
 import type { DeferredIndexService } from "@src/db/deferred-index.service";
@@ -74,6 +75,14 @@ describe(SyncRunnerService.name, () => {
     await runner.start();
 
     expect(deferredIndexes.restore.mock.invocationCallOrder[0]).toBeLessThan(committer.commit.mock.invocationCallOrder[0]);
+  });
+
+  it("repairs the legacy lease close a writer without the column left behind before committing any block", async () => {
+    const { runner, committer, leasesClosedHeight } = setup({ tipHeight: 1 });
+
+    await runner.start();
+
+    expect(leasesClosedHeight.reconcile.mock.invocationCallOrder[0]).toBeLessThan(committer.commit.mock.invocationCallOrder[0]);
   });
 
   it("rejects after exhausting retries when the archive stays unavailable and never commits", async () => {
@@ -415,6 +424,8 @@ describe(SyncRunnerService.name, () => {
     const stakingSnapshot = mock<StakingSnapshotService>();
     const deferredIndexes = mock<DeferredIndexService>();
     deferredIndexes.restore.mockResolvedValue([]);
+    const leasesClosedHeight = mock<LeasesClosedHeightReconciler>();
+    leasesClosedHeight.reconcile.mockResolvedValue(0);
     const logger = mock<LoggerService>();
     const lag = mock<SyncLagMetrics>();
     const runner = new SyncRunnerService(
@@ -426,6 +437,7 @@ describe(SyncRunnerService.name, () => {
       genesisImport,
       stakingSnapshot,
       deferredIndexes,
+      leasesClosedHeight,
       lag,
       config,
       logger
@@ -443,7 +455,7 @@ describe(SyncRunnerService.name, () => {
       });
     }
 
-    return { runner, archive, committer, genesisImport, stakingSnapshot, deferredIndexes, logger, pool, lag };
+    return { runner, archive, committer, genesisImport, stakingSnapshot, deferredIndexes, leasesClosedHeight, logger, pool, lag };
   }
 
   function buildDecodedBlock(height: number, brokenParent = false): DecodedBlock {
