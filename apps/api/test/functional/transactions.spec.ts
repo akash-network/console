@@ -24,7 +24,7 @@ describe("Transactions", () => {
   });
 
   describe("GET /v1/transactions/{hash}", () => {
-    it("lets shared caches keep a transaction far enough behind the processed tip forever", async () => {
+    it("lets shared caches keep a transaction far enough behind the processed tip for an hour", async () => {
       const { settled } = await setup();
 
       const response = await app.request(`/v1/transactions/${settled.hash}`);

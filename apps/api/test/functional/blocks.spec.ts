@@ -102,7 +102,7 @@ describe("Blocks", () => {
       expectBlocks(blocks?.slice(0, 1), [blockFound]);
     });
 
-    it("lets shared caches keep a block far enough behind the processed tip forever", async () => {
+    it("lets shared caches keep a block far enough behind the processed tip for an hour", async () => {
       await setup();
 
       const response = await app.request(`/v1/blocks/${101 - SETTLED_BLOCK_MARGIN}`);

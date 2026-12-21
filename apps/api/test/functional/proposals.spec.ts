@@ -175,7 +175,7 @@ describe("Proposals", () => {
       { id: 1, status: "PROPOSAL_STATUS_FAILED" },
       { id: 3, status: "PROPOSAL_STATUS_PASSED" },
       { id: 5, status: "PROPOSAL_STATUS_REJECTED" }
-    ])("lets shared caches keep a proposal in $status forever", async ({ id }) => {
+    ])("lets shared caches keep a proposal in $status for an hour", async ({ id }) => {
       setup();
 
       const response = await app.request(`/v1/proposals/${id}`);
