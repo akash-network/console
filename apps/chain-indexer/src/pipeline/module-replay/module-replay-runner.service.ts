@@ -22,7 +22,7 @@ import { runRangePipeline } from "@src/pipeline/range-pipeline";
 import { RunnerInterruptedError } from "@src/pipeline/runner-interrupted-error";
 import { retryTransient } from "@src/pipeline/transient-retry";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
@@ -175,6 +175,7 @@ export class ModuleReplayRunnerService {
   async #begin(stream: string, module: ReplayableModule, fromHeight: number): Promise<void> {
     await this.#db.transaction(async tx => {
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
+      await this.#assertSyncReachedStart(tx, module, fromHeight);
       await tx
         .insert(IndexerState)
         .values({ stream, lastHeight: fromHeight - 1, updatedAt: new Date() })
@@ -184,6 +185,17 @@ export class ModuleReplayRunnerService {
       }
     });
     this.#logger.info({ event: "REPLAY_STARTED", module, stream, fromHeight, reset: this.#config.BACKFILL_RESET_MODULE });
+  }
+
+  /** Sync skips the module once the marker exists, so a replay starting past the block after the sync checkpoint would leave the blocks in between without the module for good. */
+  async #assertSyncReachedStart(tx: ChainTransaction, module: ReplayableModule, fromHeight: number): Promise<void> {
+    const [sync] = await tx.select({ lastHeight: IndexerState.lastHeight }).from(IndexerState).where(eq(IndexerState.stream, SYNC_STREAM));
+    if (sync && fromHeight - 1 > sync.lastHeight) {
+      this.#logger.error({ event: "REPLAY_START_ABOVE_SYNC", module, fromHeight, syncCheckpoint: sync.lastHeight });
+      throw new Error(
+        `BACKFILL_FROM_HEIGHT ${fromHeight} is above the block after the sync checkpoint ${sync.lastHeight}; a module replay must start at or below ${sync.lastHeight + 1}`
+      );
+    }
   }
 
   async #replayRange(startHeight: number, endHeight: number, stream: string, module: ReplayableModule): Promise<number> {
