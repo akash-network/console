@@ -564,6 +564,16 @@ describe(BlockCommitterService.name, () => {
       expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), [block], [], { providerCountFrozen: false, providersChanged: true });
     });
 
+    it("tells the network stats writer about a provider change in any block of the batch", async () => {
+      const { committer, networkStatsWriter } = setup({ selectResults: [[{ id: 8, type: MSG_DELETE_PROVIDER }]] });
+      const changed = buildBlock([MSG_DELETE_PROVIDER], 11);
+      changed.transactions[0].messages[0].body = { owner: "akash1provider" };
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10), changed], { stream: "sync" });
+
+      expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), expect.anything(), [], { providerCountFrozen: false, providersChanged: true });
+    });
+
     it("writes the providers before the network stats count them", async () => {
       const { committer, providerWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
 
