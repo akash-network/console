@@ -43,10 +43,19 @@ describe(OwnerFreezeRepository.name, () => {
     expect(await repository.countBetweenHeights(HEIGHTS)).toBe(2);
   });
 
-  function setup(input: { delegated: boolean }) {
+  it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+    const { repository, chainDb, chainIndexerOwnerWalletFreezes } = setup({ delegated: true, chainIndexerOnly: true });
+    chainIndexerOwnerWalletFreezes.countBetweenHeights.mockRejectedValue(new Error("chain-indexer is down"));
+
+    await expect(repository.countBetweenHeights(HEIGHTS)).rejects.toThrow("chain-indexer is down");
+    expect(chainDb.query).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const chainDb = mock<Sequelize>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => input.delegated && endpoint === "ownerWalletFreezes");
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => !!input.chainIndexerOnly && endpoint === "ownerWalletFreezes");
     const chainIndexerOwnerWalletFreezes = mock<ChainIndexerOwnerWalletFreezesService>();
     const repository = new OwnerFreezeRepository(chainDb, chainIndexerDelegation, chainIndexerOwnerWalletFreezes);
 

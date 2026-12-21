@@ -26,6 +26,7 @@ export class AkashBlockService {
         return await this.chainIndexerBlocks.getBlocks(limit);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "blocks", error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("blocks")) throw error;
       }
     }
     return await this.akashBlockRepository.getBlocks(limit);
@@ -38,6 +39,7 @@ export class AkashBlockService {
         return await this.chainIndexerBlocks.getBlockWithTransactionsByHeight(height);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "blocks", height, error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("blocks")) throw error;
       }
     }
     return await this.akashBlockRepository.getBlockWithTransactionsByHeight(height);

@@ -87,6 +87,7 @@ export class FinancialStatsService {
         return await this.#chainIndexerProviderLeaseRevenues.findRevenues({ memo: MANAGED_WALLET_TX_MEMO, afterHeight: TRIAL_LAUNCH_HEIGHT });
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "providerLeaseRevenues", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("providerLeaseRevenues")) throw error;
       }
     }
 

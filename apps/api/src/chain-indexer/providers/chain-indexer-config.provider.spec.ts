@@ -26,6 +26,32 @@ describe(createChainIndexerConfigInitializer.name, () => {
     expect(config()).toEqual({ CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal", CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000 });
   });
 
+  it("fails at start-up when the chain database is chain-indexer's but no chain-indexer url is set", async () => {
+    const { startUp } = setup({ CHAIN_DB_SOURCE: "chain-indexer" });
+
+    await expect(startUp()).rejects.toThrow(/CHAIN_INDEXER_API_BASE_URL is required when CHAIN_DB_SOURCE is chain-indexer/);
+  });
+
+  it("starts with the chain database on chain-indexer once its url is set", async () => {
+    const { startUp, config } = setup({ CHAIN_DB_SOURCE: "chain-indexer", CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal" });
+
+    await expect(startUp()).resolves.toBeUndefined();
+    expect(config().CHAIN_DB_SOURCE).toBe("chain-indexer");
+  });
+
+  it("treats an empty chain database source as the legacy indexer's", async () => {
+    const { startUp, config } = setup({ CHAIN_DB_SOURCE: "" });
+
+    await expect(startUp()).resolves.toBeUndefined();
+    expect(config().CHAIN_DB_SOURCE).toBeUndefined();
+  });
+
+  it("fails at start-up on an unknown chain database source", async () => {
+    const { startUp } = setup({ CHAIN_DB_SOURCE: "akash-indexer", CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.internal" });
+
+    await expect(startUp()).rejects.toThrow(/CHAIN_DB_SOURCE/);
+  });
+
   function setup(env: Record<string, string>) {
     const child = container.createChildContainer();
     child.register(RAW_APP_CONFIG, { useValue: env });

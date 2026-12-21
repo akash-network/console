@@ -46,8 +46,52 @@ describe(ChainIndexerDelegationService.name, () => {
     expect(featureFlags.isEnabled).toHaveBeenCalledWith(flag);
   });
 
-  function setup(input: { baseUrl: string | undefined; flagsOn: boolean }) {
-    const config: ChainIndexerConfig = { CHAIN_INDEXER_API_BASE_URL: input.baseUrl, CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000 };
+  describe("when the chain database is chain-indexer's", () => {
+    it.each([
+      "addressTransactions",
+      "blocks",
+      "transactions",
+      "deploymentMessages",
+      "deploymentDeposits",
+      "grantChanges",
+      "grantMessages",
+      "gpuDeploymentBids",
+      "providerLeaseRevenues",
+      "ownerWalletFreezes"
+    ] as const)("serves the %s endpoint from chain-indexer alone, whatever its flag says", endpoint => {
+      const { service, featureFlags } = setup({ baseUrl: "https://chain-indexer.test", flagsOn: false, chainDbSource: "chain-indexer" });
+
+      expect(service.isEnabled(endpoint)).toBe(true);
+      expect(service.isChainIndexerOnly(endpoint)).toBe(true);
+      expect(featureFlags.isEnabled).not.toHaveBeenCalled();
+    });
+
+    it("keeps the dashboard stats on their flag, since the compatibility views serve their legacy read", () => {
+      const { service } = setup({ baseUrl: "https://chain-indexer.test", flagsOn: false, chainDbSource: "chain-indexer" });
+
+      expect(service.isEnabled("dashboardStats")).toBe(false);
+      expect(service.isChainIndexerOnly("dashboardStats")).toBe(false);
+    });
+
+    it("never delegates without a chain-indexer url", () => {
+      const { service } = setup({ baseUrl: undefined, flagsOn: true, chainDbSource: "chain-indexer" });
+
+      expect(service.isEnabled("transactions")).toBe(false);
+    });
+  });
+
+  it.each([undefined, "legacy-indexer"] as const)("leaves every endpoint a legacy fallback while the chain database source is %s", chainDbSource => {
+    const { service } = setup({ baseUrl: "https://chain-indexer.test", flagsOn: true, chainDbSource });
+
+    expect(service.isChainIndexerOnly("transactions")).toBe(false);
+  });
+
+  function setup(input: { baseUrl: string | undefined; flagsOn: boolean; chainDbSource?: ChainIndexerConfig["CHAIN_DB_SOURCE"] }) {
+    const config: ChainIndexerConfig = {
+      CHAIN_INDEXER_API_BASE_URL: input.baseUrl,
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+      CHAIN_DB_SOURCE: input.chainDbSource
+    };
     const featureFlags = mock<FeatureFlagsService>({ isEnabled: vi.fn(() => input.flagsOn) });
     const service = new ChainIndexerDelegationService(config, featureFlags);
     return { service, featureFlags };

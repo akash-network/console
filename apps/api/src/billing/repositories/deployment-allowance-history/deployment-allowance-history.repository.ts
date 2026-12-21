@@ -73,6 +73,7 @@ export class DeploymentAllowanceHistoryRepository {
         return await this.#chainIndexerGrantChanges.findTx(hash);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "grantChanges", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("grantChanges")) throw error;
       }
     }
 
@@ -96,6 +97,7 @@ export class DeploymentAllowanceHistoryRepository {
       return await this.#chainIndexerGrantChanges.findChanges(query);
     } catch (error) {
       logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "grantChanges", error });
+      if (this.#chainIndexerDelegation.isChainIndexerOnly("grantChanges")) throw error;
       if (!(await this.#hasLegacyBlock(query.before.height))) throw error;
 
       return await this.#findLegacyChanges(query);

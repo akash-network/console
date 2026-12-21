@@ -47,7 +47,15 @@ describe(MessageService.name, () => {
     expect(messageRepository.getDeploymentRelatedMessages).toHaveBeenCalledWith("deployment-id");
   });
 
-  function setup(input: { delegated: boolean; deploymentExists?: boolean; chainIndexerFails?: boolean }) {
+  it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+    const { service, messageRepository, deploymentRepository } = setup({ delegated: true, chainIndexerFails: true, chainIndexerOnly: true });
+
+    await expect(service.getDeploymentRelatedMessages("akash1owner", "42")).rejects.toThrow("chain-indexer is down");
+    expect(deploymentRepository.findByOwnerAndDseq).not.toHaveBeenCalled();
+    expect(messageRepository.getDeploymentRelatedMessages).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { delegated: boolean; deploymentExists?: boolean; chainIndexerFails?: boolean; chainIndexerOnly?: boolean }) {
     const deploymentRepository = mock<DeploymentRepository>();
     deploymentRepository.findByOwnerAndDseq.mockResolvedValue(input.deploymentExists === false ? null : mock<FoundDeployment>({ id: "deployment-id" }));
     const messageRepository = mock<MessageRepository>();
@@ -55,6 +63,7 @@ describe(MessageService.name, () => {
 
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockReturnValue(input.delegated);
+    chainIndexerDelegation.isChainIndexerOnly.calledWith("deploymentMessages").mockReturnValue(input.chainIndexerOnly ?? false);
     const chainIndexerDeploymentMessages = mock<ChainIndexerDeploymentMessagesService>();
     if (input.chainIndexerFails) {
       chainIndexerDeploymentMessages.getDeploymentRelatedMessages.mockRejectedValue(new Error("chain-indexer is down"));

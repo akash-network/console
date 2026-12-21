@@ -41,6 +41,14 @@ describe(TransactionService.name, () => {
 
       expect(await service.getTransactions(5)).toBe(legacy);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"], chainIndexerOnly: ["transactions"] });
+      chainIndexerTransactions.getTransactions.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(service.getTransactions(5)).rejects.toThrow("chain-indexer is down");
+      expect(transactionRepository.getTransactions).not.toHaveBeenCalled();
+    });
   });
 
   describe("getTransactionByHash", () => {
@@ -71,6 +79,14 @@ describe(TransactionService.name, () => {
       chainIndexerTransactions.getTransactionByHash.mockRejectedValue(new Error("chain-indexer is down"));
 
       expect(await service.getTransactionByHash("AB12")).toBe(legacy);
+    });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"], chainIndexerOnly: ["transactions"] });
+      chainIndexerTransactions.getTransactionByHash.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(service.getTransactionByHash("AB12")).rejects.toThrow("chain-indexer is down");
+      expect(transactionRepository.getTransactionByHash).not.toHaveBeenCalled();
     });
   });
 
@@ -130,6 +146,17 @@ describe(TransactionService.name, () => {
 
       expect(await service.getLatestTransactionsByAddress("akash1test123", 5)).toEqual(transactions);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, transactionRepository, chainIndexerAddressTransactions } = setup({
+        delegated: ["addressTransactions"],
+        chainIndexerOnly: ["addressTransactions"]
+      });
+      chainIndexerAddressTransactions.getTransactionsByAddress.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(service.getLatestTransactionsByAddress("akash1test123", 5)).rejects.toThrow("chain-indexer is down");
+      expect(transactionRepository.findTransactionsByAddress).not.toHaveBeenCalled();
+    });
   });
 
   function createAddressTransaction(): GetAddressTransactionsResponse["results"][number] {
@@ -148,12 +175,13 @@ describe(TransactionService.name, () => {
     };
   }
 
-  function setup(input: { delegated?: DelegatedEndpoint[] } = {}) {
+  function setup(input: { delegated?: DelegatedEndpoint[]; chainIndexerOnly?: DelegatedEndpoint[] } = {}) {
     MemoryCacheEngine.clearAllCaches();
 
     const transactionRepository = mock<TransactionRepository>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => (input.delegated ?? []).includes(endpoint));
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => (input.chainIndexerOnly ?? []).includes(endpoint));
     const chainIndexerTransactions = mock<ChainIndexerTransactionsService>();
     const chainIndexerAddressTransactions = mock<ChainIndexerAddressTransactionsService>();
     const service = new TransactionService(transactionRepository, chainIndexerDelegation, chainIndexerTransactions, chainIndexerAddressTransactions);

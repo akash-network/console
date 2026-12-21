@@ -24,6 +24,7 @@ export class MessageService {
         return await this.chainIndexerDeploymentMessages.getDeploymentRelatedMessages(owner, dseq);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentMessages", owner, dseq, error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("deploymentMessages")) throw error;
       }
     }
 

@@ -30,6 +30,14 @@ describe(AddressController.name, () => {
       expect(transactionService.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 10, 5);
     });
 
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { controller, chainIndexerTransactions, transactionService } = setup({ delegated: true, chainIndexerOnly: true });
+      chainIndexerTransactions.getTransactionsByAddress.mockRejectedValue(new Error("chain-indexer unavailable"));
+
+      await expect(controller.getTransactions({ address: "akash1a", skip: 10, limit: 5 })).rejects.toThrow("chain-indexer unavailable");
+      expect(transactionService.getTransactionsByAddress).not.toHaveBeenCalled();
+    });
+
     it("serves the page from the legacy indexer when the endpoint is not delegated", async () => {
       const { controller, chainIndexerTransactions, transactionService, legacy } = setup({ delegated: false });
 
@@ -41,7 +49,7 @@ describe(AddressController.name, () => {
     });
   });
 
-  function setup(input: { delegated: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const legacy: GetAddressTransactionsResponse = { results: [], hasMore: false };
     const delegated: GetAddressTransactionsResponse = { results: [], hasMore: true };
     const addressService = mock<AddressService>();
@@ -51,6 +59,7 @@ describe(AddressController.name, () => {
     chainIndexerTransactions.getTransactionsByAddress.mockResolvedValue(delegated);
     const delegation = mock<ChainIndexerDelegationService>();
     delegation.isEnabled.mockReturnValue(input.delegated);
+    delegation.isChainIndexerOnly.calledWith("addressTransactions").mockReturnValue(input.chainIndexerOnly ?? false);
     const controller = new AddressController(addressService, transactionService, delegation, chainIndexerTransactions);
     return { controller, transactionService, chainIndexerTransactions, legacy, delegated };
   }

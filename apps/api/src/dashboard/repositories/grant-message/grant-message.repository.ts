@@ -80,6 +80,7 @@ export class GrantMessageRepository {
         return await readChainIndexer();
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "grantMessages", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("grantMessages")) throw error;
       }
     }
 

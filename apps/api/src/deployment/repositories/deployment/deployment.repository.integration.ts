@@ -107,16 +107,30 @@ describe(DeploymentRepository.name, () => {
       await expect(collect(repository.findAllWithGpuResources({ minHeight: 42 }))).rejects.toBe(failure);
     });
 
-    function delegateTo(pages: IndexedGpuDeployment[][], options: { failure?: Error } = {}) {
+    it("passes chain-indexer's failure before its first page on when the chain database has no legacy table to fall back on", async () => {
+      const { repository, base } = setup();
+      await createAkashBlock({ height: base });
+      await seedGpuDeployment({ createdHeight: base, bidHeight: base });
+      const failure = new Error("chain-indexer is down");
+      delegateTo([], { failure, chainIndexerOnly: true });
+
+      await expect(collect(repository.findAllWithGpuResources({ minHeight: base }))).rejects.toBe(failure);
+    });
+
+    function delegateTo(pages: IndexedGpuDeployment[][], options: { failure?: Error; chainIndexerOnly?: boolean } = {}) {
       const isEnabled = vi
         .spyOn(container.resolve(ChainIndexerDelegationService), "isEnabled")
         .mockImplementation(endpoint => endpoint === "gpuDeploymentBids");
+      const isChainIndexerOnly = vi
+        .spyOn(container.resolve(ChainIndexerDelegationService), "isChainIndexerOnly")
+        .mockImplementation(endpoint => !!options.chainIndexerOnly && endpoint === "gpuDeploymentBids");
       const listPages = vi.spyOn(container.resolve(ChainIndexerGpuDeploymentBidsService), "listPages").mockImplementation(async function* () {
         yield* pages;
         if (options.failure) throw options.failure;
       });
       onTestFinished(() => {
         isEnabled.mockRestore();
+        isChainIndexerOnly.mockRestore();
         listPages.mockRestore();
       });
 

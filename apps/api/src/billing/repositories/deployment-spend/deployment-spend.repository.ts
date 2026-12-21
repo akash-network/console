@@ -358,6 +358,7 @@ export class DeploymentSpendRepository {
         return await readChainIndexer();
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentDeposits", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("deploymentDeposits")) throw error;
       }
     }
 

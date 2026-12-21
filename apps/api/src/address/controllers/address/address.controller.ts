@@ -29,6 +29,7 @@ export class AddressController {
         return await this.chainIndexerTransactions.getTransactionsByAddress(address, query.skip, query.limit);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "addressTransactions", address, error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("addressTransactions")) throw error;
       }
     }
     return this.transactionService.getTransactionsByAddress(address, query.skip, query.limit);
