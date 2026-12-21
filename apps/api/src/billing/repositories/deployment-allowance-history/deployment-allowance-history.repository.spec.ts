@@ -101,6 +101,17 @@ describe(DeploymentAllowanceHistoryRepository.name, () => {
       expect(chainDb.query).toHaveBeenCalledTimes(1);
     });
 
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { repository, chainDb, chainIndexerGrantChanges } = setup({ delegated: true, chainIndexerOnly: true });
+      const failure = new Error("chain-indexer is down");
+      chainIndexerGrantChanges.findTx.mockRejectedValue(failure);
+      chainIndexerGrantChanges.findChanges.mockRejectedValue(failure);
+
+      await expect(repository.findTx("AB12")).rejects.toBe(failure);
+      await expect(repository.findChanges(QUERY)).rejects.toBe(failure);
+      expect(chainDb.query).not.toHaveBeenCalled();
+    });
+
     it("returns the earlier of the two tips, whichever source is behind", async () => {
       const { repository, chainDb, chainIndexerGrantChanges } = setup({ delegated: true });
 
@@ -134,10 +145,11 @@ describe(DeploymentAllowanceHistoryRepository.name, () => {
     });
   });
 
-  function setup(input: { delegated: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const chainDb = mock<Sequelize>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => input.delegated && endpoint === "grantChanges");
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => !!input.chainIndexerOnly && endpoint === "grantChanges");
     const chainIndexerGrantChanges = mock<ChainIndexerGrantChangesService>();
     const repository = new DeploymentAllowanceHistoryRepository(chainDb, chainIndexerDelegation, chainIndexerGrantChanges);
 

@@ -340,6 +340,7 @@ export class DeploymentRepository {
       firstPage = await pages.next();
     } catch (error) {
       logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "gpuDeploymentBids", error });
+      if (this.#chainIndexerDelegation.isChainIndexerOnly("gpuDeploymentBids")) throw error;
       yield* this.#findAllLegacyWithGpuResources(options);
       return;
     }

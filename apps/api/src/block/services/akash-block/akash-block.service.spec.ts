@@ -33,6 +33,13 @@ describe(AkashBlockService.name, () => {
       expect(await service.getBlocks(5)).toBe(legacyBlocks);
       expect(akashBlockRepository.getBlocks).toHaveBeenCalledWith(5);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, akashBlockRepository } = setup({ delegated: true, chainIndexerFails: true, chainIndexerOnly: true });
+
+      await expect(service.getBlocks(5)).rejects.toThrow("chain-indexer is down");
+      expect(akashBlockRepository.getBlocks).not.toHaveBeenCalled();
+    });
   });
 
   describe("getBlockWithTransactionsByHeight", () => {
@@ -59,9 +66,16 @@ describe(AkashBlockService.name, () => {
       expect(await service.getBlockWithTransactionsByHeight(42)).toBe(legacyBlock);
       expect(akashBlockRepository.getBlockWithTransactionsByHeight).toHaveBeenCalledWith(42);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, akashBlockRepository } = setup({ delegated: true, chainIndexerFails: true, chainIndexerOnly: true });
+
+      await expect(service.getBlockWithTransactionsByHeight(42)).rejects.toThrow("chain-indexer is down");
+      expect(akashBlockRepository.getBlockWithTransactionsByHeight).not.toHaveBeenCalled();
+    });
   });
 
-  function setup(input: { delegated: boolean; chainIndexerFails?: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerFails?: boolean; chainIndexerOnly?: boolean }) {
     MemoryCacheEngine.clearAllCaches();
 
     const legacyBlocks = mock<ListBlocksResponse>();
@@ -75,6 +89,7 @@ describe(AkashBlockService.name, () => {
 
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockReturnValue(input.delegated);
+    chainIndexerDelegation.isChainIndexerOnly.calledWith("blocks").mockReturnValue(input.chainIndexerOnly ?? false);
 
     const chainIndexerBlocks = mock<ChainIndexerBlocksService>();
     if (input.chainIndexerFails) {

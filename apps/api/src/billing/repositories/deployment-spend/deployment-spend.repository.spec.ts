@@ -73,6 +73,18 @@ describe(DeploymentSpendRepository.name, () => {
       chainDb.query.mockResolvedValueOnce(LEGACY_DEPOSITS as never);
       expect(await repository.findDeposits(WINDOW)).toBe(LEGACY_DEPOSITS);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { repository, chainDb, chainIndexerDeposits } = setup({ delegated: true, chainIndexerOnly: true });
+      chainIndexerDeposits.findTopUpTxHashes.mockRejectedValue(new Error("chain-indexer is down"));
+      chainIndexerDeposits.findTxResult.mockRejectedValue(new Error("chain-indexer is down"));
+      chainIndexerDeposits.findDeposits.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(repository.findTopUpTxHashes(TOP_UP)).rejects.toThrow("chain-indexer is down");
+      await expect(repository.findTxResult("AB12")).rejects.toThrow("chain-indexer is down");
+      await expect(repository.findDeposits(WINDOW)).rejects.toThrow("chain-indexer is down");
+      expect(chainDb.query).not.toHaveBeenCalled();
+    });
   });
 
   describe("findDepositIndexTip", () => {
@@ -129,10 +141,11 @@ describe(DeploymentSpendRepository.name, () => {
     });
   });
 
-  function setup(input: { delegated: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const chainDb = mock<Sequelize>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => input.delegated && endpoint === "deploymentDeposits");
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => !!input.chainIndexerOnly && endpoint === "deploymentDeposits");
     const chainIndexerDeposits = mock<ChainIndexerDeploymentDepositsService>();
     const repository = new DeploymentSpendRepository(chainDb, chainIndexerDelegation, chainIndexerDeposits);
 

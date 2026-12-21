@@ -32,7 +32,21 @@ const FLAG_BY_ENDPOINT: Record<DelegatedEndpoint, FeatureFlagValue> = {
   ownerWalletFreezes: FeatureFlags.CHAIN_INDEXER_OWNER_WALLET_FREEZES
 };
 
-/** One flag per endpoint so a cutover is a flag flip and a rollback is the same flip back, with the legacy path always available. */
+/** Their legacy reads need the `transaction`, `message`, `addressReference` or `transaction_event` tables, which the chain-indexer database does not serve. */
+const ENDPOINTS_WITHOUT_LEGACY_COMPAT_VIEW: ReadonlySet<DelegatedEndpoint> = new Set<DelegatedEndpoint>([
+  "addressTransactions",
+  "blocks",
+  "transactions",
+  "deploymentMessages",
+  "deploymentDeposits",
+  "grantChanges",
+  "grantMessages",
+  "gpuDeploymentBids",
+  "providerLeaseRevenues",
+  "ownerWalletFreezes"
+]);
+
+/** One flag per endpoint makes a cutover a flag flip and a rollback the flip back while the chain database is the legacy indexer's; under `CHAIN_DB_SOURCE=chain-indexer` the rollback is `CHAIN_DB_SOURCE`. */
 @singleton()
 export class ChainIndexerDelegationService {
   readonly #config: ChainIndexerConfig;
@@ -45,6 +59,12 @@ export class ChainIndexerDelegationService {
 
   isEnabled(endpoint: DelegatedEndpoint): boolean {
     if (!this.#config.CHAIN_INDEXER_API_BASE_URL) return false;
+    if (this.isChainIndexerOnly(endpoint)) return true;
     return this.#featureFlags.isEnabled(FLAG_BY_ENDPOINT[endpoint]);
+  }
+
+  /** Once the chain database is chain-indexer's, these reads have no legacy table left to fall back on, so a failed delegated read has to fail the caller. */
+  isChainIndexerOnly(endpoint: DelegatedEndpoint): boolean {
+    return this.#config.CHAIN_DB_SOURCE === "chain-indexer" && ENDPOINTS_WITHOUT_LEGACY_COMPAT_VIEW.has(endpoint);
   }
 }

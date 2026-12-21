@@ -286,11 +286,11 @@ The table belongs to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RES
 | Provider revenue (`GET /internal/financial`)                      | `chain_indexer_provider_lease_revenues` | `GET /v1/provider-lease-revenues`                                   |
 | Wallets frozen by their owner (frozen-wallet dashboard snapshot)  | `chain_indexer_owner_wallet_freezes`    | `GET /v1/wallet-freezes/owner-count`                                |
 
-Apart from the dashboard, these are every read `apps/api` makes of the legacy `transaction`, `message`, `addressReference` and `transaction_event` tables, which this database has no equivalent of. The rest of its chain reads go through the compatibility views below. The dashboard runs on the views too, and more exactly: there `compare` is the first block 24 hours before the newest one, as in the legacy database, while `chain_indexer_dashboard_stats` answers it from the nearest day close. Leave that flag off once `apps/api` reads the views.
+Apart from the dashboard, these are every read `apps/api` makes of the legacy `transaction`, `message`, `addressReference` and `transaction_event` tables, which this database has no equivalent of. The rest of its chain reads go through the compatibility views below. `src/chain/providers/chain-db-reads.spec.ts` in `apps/api` keeps it that way: it fails when a chain model or raw chain query reads a table that no `legacy_compat` view in `drizzle/` serves, unless the read is one of these delegated legacy reads or a provider snapshot table, which `apps/provider-inventory` takes over (CON-829). The dashboard runs on the views too, and more exactly: there `compare` is the first block 24 hours before the newest one, as in the legacy database, while `chain_indexer_dashboard_stats` answers it from the nearest day close. Leave that flag off once `apps/api` reads the views.
 
 Flip a flag only while the api role is at the chain's newest block. A flag is read on every call, so do not flip one under a job that is paging through history (the two reconcile jobs, `backfill-trial-credit-spend`). The deposit reconcile job also trusts the indexer's own tip (`GET /v1/deployment-deposits/tip`), and an `akash` module replay moves that tip back to where the replay has got: the tip reports `rebuilding`, and with `chain_indexer_deployment_deposits` on, a deposit made during the replay stays pending until the replay has handed off and is settled then. Turn that flag off before an `akash` replay only when deposits must not wait for it.
 
-The fallback needs the legacy tables. Once `apps/api` reads the views they are gone, so a failed delegated request fails the read instead of degrading; from then on the api role is a hard dependency of these endpoints.
+The fallback needs the legacy tables. Once `apps/api` reads the views they are gone, so set `CHAIN_DB_SOURCE=chain-indexer` along with the new connection: every read above except the dashboard's is then served by chain-indexer whatever its flag says, and a failed delegated request fails the read instead of falling back to a table that is not there. From then on the api role is a hard dependency of these endpoints. `apps/api` refuses to boot with `CHAIN_DB_SOURCE=chain-indexer` and no `CHAIN_INDEXER_API_BASE_URL`.
 
 The adapters in `apps/api/src/chain-indexer` reduce this indexer's responses to the legacy shapes. Three things differ in content, not shape, and have to be accepted before a flag is flipped: address history lists transactions where the address only received coins (the legacy endpoint did not); `isReceiver` is set per transaction rather than per message, since this indexer records an address's roles per transaction; and the memo, error log and per-message amounts are not stored here yet and come back empty (see CON-835). The dashboard's `compare` block is the day close nearest to 24 hours before the latest block rather than the first block after that instant.
 
@@ -364,6 +364,7 @@ The `legacy_compat` schema serves the legacy indexer's chain tables as read-only
 
 ```
 CHAIN_INDEXER_POSTGRES_DB_URI=postgres://<api role>@<host>/<database>?options=-c%20search_path%3Dlegacy_compat
+CHAIN_DB_SOURCE=chain-indexer
 ```
 
 The views are a bridge for the cutover, not an API: new code reads the tables or the routes above. Four things differ from the legacy tables.
@@ -371,7 +372,7 @@ The views are a bridge for the cutover, not an API: new code reads the tables or
 - Ids are not the legacy ones. A deployment's `id` is this database's own, a lease's, a bid's and an attribute signature's are built from their chain key, and a day's `id` is its UTC date. They join the views to each other, and must never be compared with an id read from the legacy database.
 - `block` carries the network totals (active leases and resources, spend) on the block that closes a day, on the last aggregated block and on every block of the last three days, which is as far back as the dashboard compares; on any older block they are null. `totalTxCount` and the BME supply totals are served for every block.
 - `provider` has no off-chain data: `isOnline`, the uptime, the IP location, the versions and the snapshot ids are null, and there are no `providerSnapshot*` views. That data belongs to `apps/provider-inventory` (CON-829).
-- There is no `transaction`, `message`, `addressReference` or `transaction_event` view. Those reads are the delegated ones in the table above, so their flags have to be on before `apps/api` is pointed at this database.
+- There is no `transaction`, `message`, `addressReference` or `transaction_event` view: the messages here are decoded JSON rather than protobuf bytes, the events are stored compressed per block, and the hashes are bytes rather than hex, so no view could serve the legacy shape through an index. Those reads are the delegated ones in the table above, and `CHAIN_DB_SOURCE=chain-indexer` serves them from chain-indexer alone.
 
 A view pins the columns it reads, so a migration that drops or retypes one of them has to drop and recreate the view in the same migration. `src/db/legacy-compat-views.integration.ts` fails when a view loses a legacy column.
 

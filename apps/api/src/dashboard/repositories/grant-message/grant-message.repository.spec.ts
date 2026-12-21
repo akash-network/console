@@ -68,12 +68,23 @@ describe(GrantMessageRepository.name, () => {
       chainDb.query.mockResolvedValueOnce(LEGACY_GRANTS as never);
       expect(await repository.findBetweenHeights(HEIGHTS)).toBe(LEGACY_GRANTS);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { repository, chainDb, chainIndexerGrantMessages } = setup({ delegated: true, chainIndexerOnly: true });
+      chainIndexerGrantMessages.findFirstHeightOf.mockRejectedValue(new Error("chain-indexer is down"));
+      chainIndexerGrantMessages.findBetweenHeights.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(repository.findFirstHeightOf("akash1granter")).rejects.toThrow("chain-indexer is down");
+      await expect(repository.findBetweenHeights(HEIGHTS)).rejects.toThrow("chain-indexer is down");
+      expect(chainDb.query).not.toHaveBeenCalled();
+    });
   });
 
-  function setup(input: { delegated: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const chainDb = mock<Sequelize>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => input.delegated && endpoint === "grantMessages");
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => !!input.chainIndexerOnly && endpoint === "grantMessages");
     const chainIndexerGrantMessages = mock<ChainIndexerGrantMessagesService>();
     const repository = new GrantMessageRepository(chainDb, chainIndexerDelegation, chainIndexerGrantMessages);
 

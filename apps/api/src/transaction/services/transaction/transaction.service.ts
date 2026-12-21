@@ -12,7 +12,7 @@ import { averageBlockTime } from "@src/utils/constants";
 
 const logger = createOtelLogger({ context: "TransactionService" });
 
-/** The legacy repository stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of a 500. */
+/** On the legacy chain database a chain-indexer outage falls back to the legacy repository instead of a 500; under `CHAIN_DB_SOURCE=chain-indexer` it fails. */
 @singleton()
 export class TransactionService {
   constructor(
@@ -29,6 +29,7 @@ export class TransactionService {
         return await this.chainIndexerTransactions.getTransactions(limit);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "transactions", error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("transactions")) throw error;
       }
     }
     return await this.transactionRepository.getTransactions(limit);
@@ -41,6 +42,7 @@ export class TransactionService {
         return await this.chainIndexerTransactions.getTransactionByHash(hash);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "transactions", hash, error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("transactions")) throw error;
       }
     }
     return await this.transactionRepository.getTransactionByHash(hash);
@@ -59,6 +61,7 @@ export class TransactionService {
         return (await this.chainIndexerAddressTransactions.getTransactionsByAddress(address, 0, limit)).results;
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "addressTransactions", address, error });
+        if (this.chainIndexerDelegation.isChainIndexerOnly("addressTransactions")) throw error;
       }
     }
     return await this.transactionRepository.findTransactionsByAddress(address, 0, limit);

@@ -73,13 +73,14 @@ export class GrantMessageRepository {
     );
   }
 
-  /** The legacy database stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of failing the backfill. */
+  /** On the legacy chain database a chain-indexer outage falls back to it instead of failing the backfill; under `CHAIN_DB_SOURCE=chain-indexer` it fails the backfill. */
   async #fromChainIndexerOr<T>(readChainIndexer: () => Promise<T>, readLegacy: () => Promise<T>): Promise<T> {
     if (this.#chainIndexerDelegation.isEnabled("grantMessages")) {
       try {
         return await readChainIndexer();
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "grantMessages", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("grantMessages")) throw error;
       }
     }
 

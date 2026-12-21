@@ -46,12 +46,21 @@ describe(FinancialStatsService.name, () => {
 
       expect(await service.getProviderRevenues()).toEqual(LEGACY_REVENUES);
     });
+
+    it("passes chain-indexer's failure on when the chain database has no legacy table to fall back on", async () => {
+      const { service, chainDb, chainIndexerProviderLeaseRevenues } = setup({ delegated: true, chainIndexerOnly: true });
+      chainIndexerProviderLeaseRevenues.findRevenues.mockRejectedValue(new Error("chain-indexer is down"));
+
+      await expect(service.getProviderRevenues()).rejects.toThrow("chain-indexer is down");
+      expect(chainDb.query).not.toHaveBeenCalled();
+    });
   });
 
-  function setup(input: { delegated: boolean }) {
+  function setup(input: { delegated: boolean; chainIndexerOnly?: boolean }) {
     const chainDb = mock<Sequelize>();
     const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
     chainIndexerDelegation.isEnabled.mockImplementation(endpoint => input.delegated && endpoint === "providerLeaseRevenues");
+    chainIndexerDelegation.isChainIndexerOnly.mockImplementation(endpoint => !!input.chainIndexerOnly && endpoint === "providerLeaseRevenues");
     const chainIndexerProviderLeaseRevenues = mock<ChainIndexerProviderLeaseRevenuesService>();
     const service = new FinancialStatsService(
       chainDb,

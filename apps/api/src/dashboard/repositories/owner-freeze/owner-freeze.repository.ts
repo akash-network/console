@@ -36,6 +36,7 @@ export class OwnerFreezeRepository {
         return await this.#chainIndexerOwnerWalletFreezes.countBetweenHeights(heights);
       } catch (error) {
         logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "ownerWalletFreezes", error });
+        if (this.#chainIndexerDelegation.isChainIndexerOnly("ownerWalletFreezes")) throw error;
       }
     }
 
