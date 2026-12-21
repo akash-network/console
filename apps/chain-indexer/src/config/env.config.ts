@@ -26,6 +26,8 @@ const rawEnvSchema = z.object({
   RPC_NODE_ENDPOINTS: z.string().optional(),
   RPC_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
   RPC_NODE_COOLDOWN_MS: z.coerce.number().int().positive().default(30_000),
+  /** Wait before asking a node again for a height at the chain tip that it does not have yet. */
+  RPC_TIP_RACE_RETRY_MS: z.coerce.number().int().positive().default(1_000),
   /** First height to sync when the database has no checkpoint yet. Defaults to the current chain tip. */
   SYNC_START_HEIGHT: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().positive().optional()),
   SYNC_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(3_000),
