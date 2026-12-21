@@ -181,7 +181,7 @@ describe("Proposals", () => {
       const response = await app.request(`/v1/proposals/${id}`);
 
       expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
     });
 
     it.each([

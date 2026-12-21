@@ -6,13 +6,12 @@ import { AuthService } from "@src/auth/services/auth.service";
 export interface CacheConfig {
   maxAge: number;
   staleWhileRevalidate?: number;
-  immutable?: boolean;
 }
 
 export type CacheControlOptions = Partial<CacheConfig>;
 
-/** A year is the longest max-age caches are expected to honour. */
-export const IMMUTABLE_CACHE: CacheConfig = { maxAge: 31_536_000, immutable: true };
+/** Settled chain data can still be corrected by a stats rebuild or an indexer replay, so caches must re-check it within the hour. */
+export const SETTLED_CACHE: CacheConfig = { maxAge: 3_600 };
 
 export const NO_STORE_CACHE: CacheConfig = { maxAge: 0 };
 
@@ -45,8 +44,7 @@ export function setCacheControl(c: Context, options?: CacheControlOptions): void
     const directives = [
       cacheScope,
       `max-age=${options.maxAge}`,
-      options.staleWhileRevalidate ? `stale-while-revalidate=${options.staleWhileRevalidate}` : null,
-      options.immutable ? "immutable" : null
+      options.staleWhileRevalidate ? `stale-while-revalidate=${options.staleWhileRevalidate}` : null
     ].filter(Boolean);
 
     c.header("Cache-Control", directives.join(", "));

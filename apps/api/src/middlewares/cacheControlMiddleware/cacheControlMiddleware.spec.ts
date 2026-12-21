@@ -5,7 +5,7 @@ import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import type { CacheControlOptions } from "./cacheControlMiddleware";
-import { cacheControlMiddleware, IMMUTABLE_CACHE, NO_STORE_CACHE, setCacheControl } from "./cacheControlMiddleware";
+import { cacheControlMiddleware, NO_STORE_CACHE, setCacheControl, SETTLED_CACHE } from "./cacheControlMiddleware";
 
 describe("cacheControlMiddleware", () => {
   it("serves the route's lifetime publicly to anonymous callers", async () => {
@@ -33,19 +33,19 @@ describe("cacheControlMiddleware", () => {
   });
 
   it("keeps the policy the handler picked for the response over the route's", async () => {
-    const { request } = setup({ routeCache: { maxAge: 15 }, handlerCache: IMMUTABLE_CACHE });
+    const { request } = setup({ routeCache: { maxAge: 15 }, handlerCache: SETTLED_CACHE });
 
     const response = await request();
 
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
   });
 
-  it("marks a handler's immutable response private for a signed-in caller", async () => {
-    const { request } = setup({ handlerCache: IMMUTABLE_CACHE, userId: "user-1" });
+  it("marks a handler's settled response private for a signed-in caller", async () => {
+    const { request } = setup({ handlerCache: SETTLED_CACHE, userId: "user-1" });
 
     const response = await request();
 
-    expect(response.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=3600");
   });
 
   it("leaves a response that is not a 200 without a header unless the handler sets one", async () => {

@@ -4,7 +4,7 @@ import { BlockSettlementService } from "@src/block/services/block-settlement/blo
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";
-import { type CacheConfig, IMMUTABLE_CACHE, NO_STORE_CACHE, setCacheControl } from "@src/middlewares/cacheControlMiddleware/cacheControlMiddleware";
+import { type CacheConfig, NO_STORE_CACHE, setCacheControl, SETTLED_CACHE } from "@src/middlewares/cacheControlMiddleware/cacheControlMiddleware";
 import { TransactionController } from "@src/transaction/controllers/transaction/transaction.controller";
 import {
   GetTransactionByHashParamsSchema,
@@ -78,7 +78,7 @@ transactionsRouter.openapi(getTransactionByHashRoute, async function routeGetTra
   }
 
   if (await container.resolve(BlockSettlementService).isSettled(transaction.height)) {
-    setCacheControl(c, IMMUTABLE_CACHE);
+    setCacheControl(c, SETTLED_CACHE);
   }
   return c.json(transaction);
 });

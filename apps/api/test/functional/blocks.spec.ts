@@ -108,7 +108,7 @@ describe("Blocks", () => {
       const response = await app.request(`/v1/blocks/${101 - SETTLED_BLOCK_MARGIN}`);
 
       expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
     });
 
     it("stores nothing for a block close to the processed tip", async () => {

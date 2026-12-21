@@ -3,7 +3,7 @@ import { container } from "tsyringe";
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";
-import { IMMUTABLE_CACHE, NO_STORE_CACHE, setCacheControl } from "@src/middlewares/cacheControlMiddleware/cacheControlMiddleware";
+import { NO_STORE_CACHE, setCacheControl, SETTLED_CACHE } from "@src/middlewares/cacheControlMiddleware/cacheControlMiddleware";
 import { ProposalController } from "@src/proposal/controllers/proposal/proposal.controller";
 import { GetProposalByIdParamsSchema, GetProposalByIdResponseSchema, GetProposalListResponseSchema } from "@src/proposal/http-schemas/proposal.schema";
 
@@ -70,7 +70,7 @@ proposalsRouter.openapi(getProposalByIdRoute, async function routeGetProposalByI
   }
 
   if (FINAL_PROPOSAL_STATUSES.has(proposal.status)) {
-    setCacheControl(c, IMMUTABLE_CACHE);
+    setCacheControl(c, SETTLED_CACHE);
   }
   return c.json(proposal);
 });
