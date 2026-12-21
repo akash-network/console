@@ -89,6 +89,14 @@ export const operations = {
       hasBody: false
     },
     getNetworkStats: { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
+    listIntradayNetworkStats: {
+      path: "/v1/network-stats/intraday",
+      method: "get",
+      operationId: "listIntradayNetworkStats",
+      pathParams: [],
+      queryParams: ["hours", "bucketMinutes"],
+      hasBody: false
+    },
     getNetworkInfo: { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",

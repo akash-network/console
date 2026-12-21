@@ -333,6 +333,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/network-stats/intraday": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the network totals of the last hours, one point per bucket of minutes */
+    get: operations["listIntradayNetworkStats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/network-info": {
     parameters: {
       query?: never;
@@ -1464,6 +1481,57 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listIntradayNetworkStats: {
+    parameters: {
+      query?: {
+        /** @description Hours before the newest block to cover; per-block totals are kept for the last three days */
+        hours?: number;
+        /** @description Minutes each point covers; `hours` over the bucket can make at most 500 points */
+        bucketMinutes?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The totals as of the last block of each bucket, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Oldest first; a bucket without a block has no point */
+              points: {
+                /** @description The start of the bucket, aligned to whole multiples of the bucket since 2000-01-01 UTC */
+                time: string;
+                /** @description The last block in the bucket, whose totals the point carries */
+                height: number;
+                datetime: string;
+                activeLeaseCount: number;
+                totalLeaseCount: number;
+                totalTransactionCount: number;
+                active: {
+                  cpuUnits: number;
+                  gpuUnits: number;
+                  memoryBytes: number;
+                  ephemeralStorageBytes: number;
+                  persistentStorageBytes: number;
+                };
+                totalSpent: {
+                  uakt: string;
+                  uusdc: string;
+                  uact: string;
+                };
+              }[];
+            };
+          };
+        };
       };
     };
   };

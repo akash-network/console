@@ -2394,6 +2394,155 @@
         }
       }
     },
+    "/v1/network-stats/intraday": {
+      "get": {
+        "operationId": "listIntradayNetworkStats",
+        "summary": "List the network totals of the last hours, one point per bucket of minutes",
+        "tags": [
+          "Network"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72,
+              "default": 24,
+              "description": "Hours before the newest block to cover; per-block totals are kept for the last three days",
+              "example": 24
+            },
+            "required": false,
+            "description": "Hours before the newest block to cover; per-block totals are kept for the last three days",
+            "name": "hours",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 10,
+              "description": "Minutes each point covers; `hours` over the bucket can make at most 500 points",
+              "example": 10
+            },
+            "required": false,
+            "description": "Minutes each point covers; `hours` over the bucket can make at most 500 points",
+            "name": "bucketMinutes",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals as of the last block of each bucket, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string",
+                                "description": "The start of the bucket, aligned to whole multiples of the bucket since 2000-01-01 UTC"
+                              },
+                              "height": {
+                                "type": "number",
+                                "description": "The last block in the bucket, whose totals the point carries"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "activeLeaseCount": {
+                                "type": "number"
+                              },
+                              "totalLeaseCount": {
+                                "type": "number"
+                              },
+                              "totalTransactionCount": {
+                                "type": "number"
+                              },
+                              "active": {
+                                "type": "object",
+                                "properties": {
+                                  "cpuUnits": {
+                                    "type": "number"
+                                  },
+                                  "gpuUnits": {
+                                    "type": "number"
+                                  },
+                                  "memoryBytes": {
+                                    "type": "number"
+                                  },
+                                  "ephemeralStorageBytes": {
+                                    "type": "number"
+                                  },
+                                  "persistentStorageBytes": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "cpuUnits",
+                                  "gpuUnits",
+                                  "memoryBytes",
+                                  "ephemeralStorageBytes",
+                                  "persistentStorageBytes"
+                                ]
+                              },
+                              "totalSpent": {
+                                "type": "object",
+                                "properties": {
+                                  "uakt": {
+                                    "type": "string"
+                                  },
+                                  "uusdc": {
+                                    "type": "string"
+                                  },
+                                  "uact": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "uakt",
+                                  "uusdc",
+                                  "uact"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "height",
+                              "datetime",
+                              "activeLeaseCount",
+                              "totalLeaseCount",
+                              "totalTransactionCount",
+                              "active",
+                              "totalSpent"
+                            ]
+                          },
+                          "description": "Oldest first; a bucket without a block has no point"
+                        }
+                      },
+                      "required": [
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/network-info": {
       "get": {
         "operationId": "getNetworkInfo",

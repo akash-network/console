@@ -1,9 +1,9 @@
-import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { decFromInt, decFromString, decMul, decQuo, decToFixedString } from "@src/akash/dec";
-import { DailyPrices, NetworkRollups, NetworkState } from "@src/db/schema";
-import type { GetNetworkStatsResponse, NetworkDay } from "@src/http-schemas/network-stats.schema";
+import { DailyPrices, NetworkBlockTotals, NetworkRollups, NetworkState } from "@src/db/schema";
+import type { GetNetworkStatsResponse, IntradayNetworkPoint, ListIntradayNetworkStatsQuery, NetworkDay } from "@src/http-schemas/network-stats.schema";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
@@ -61,6 +61,42 @@ export class NetworkStatsService {
       },
       { isolationLevel: "repeatable read", accessMode: "read only" }
     );
+  }
+
+  /** `network_block_totals` holds only the last few days of blocks, so the window is a scan of a few tens of thousands of rows, each bucket keeping its last block. */
+  async listIntraday({ hours, bucketMinutes }: ListIntradayNetworkStatsQuery): Promise<IntradayNetworkPoint[]> {
+    const bucketStart = sql`date_bin(make_interval(mins => ${bucketMinutes}::integer), ${NetworkBlockTotals.datetime}, timestamptz '2000-01-01T00:00:00Z')`;
+    const newestBlockTime = sql`(SELECT ${NetworkBlockTotals.datetime} FROM ${NetworkBlockTotals} ORDER BY ${NetworkBlockTotals.height} DESC LIMIT 1)`;
+    const lastBlocks = this.#db.$with("last_blocks").as(
+      this.#db
+        .select({ height: sql<number>`max(${NetworkBlockTotals.height})`.as("last_height") })
+        .from(NetworkBlockTotals)
+        .where(gte(NetworkBlockTotals.datetime, sql`${newestBlockTime} - make_interval(hours => ${hours}::integer)`))
+        .groupBy(bucketStart)
+    );
+    const rows = await this.#db
+      .with(lastBlocks)
+      .select({ bucket: bucketStart.mapWith(NetworkBlockTotals.datetime), ...getTableColumns(NetworkBlockTotals) })
+      .from(NetworkBlockTotals)
+      .innerJoin(lastBlocks, eq(NetworkBlockTotals.height, lastBlocks.height))
+      .orderBy(asc(NetworkBlockTotals.height));
+
+    return rows.map(({ bucket, ...totals }) => ({
+      time: bucket.toISOString(),
+      height: totals.height,
+      datetime: totals.datetime.toISOString(),
+      activeLeaseCount: totals.activeLeaseCount,
+      totalLeaseCount: totals.totalLeaseCount,
+      totalTransactionCount: totals.totalTxCount,
+      active: {
+        cpuUnits: totals.activeCpuUnits,
+        gpuUnits: totals.activeGpuUnits,
+        memoryBytes: totals.activeMemoryBytes,
+        ephemeralStorageBytes: totals.activeEphemeralStorageBytes,
+        persistentStorageBytes: totals.activePersistentStorageBytes
+      },
+      totalSpent: { uakt: totals.totalUaktSpent, uusdc: totals.totalUusdcSpent, uact: totals.totalUactSpent }
+    }));
   }
 
   async #readRecentRollups(tx: ChainTransaction, limit: number): Promise<RollupWithUsd[]> {
