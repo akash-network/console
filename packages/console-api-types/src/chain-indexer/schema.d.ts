@@ -35,6 +35,22 @@ export interface paths {
             };
           };
         };
+        /** @description The sync role has neither committed a block nor confirmed it is at the chain tip within SYNC_LIVENESS_WINDOW_MS */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              data: {
+                /** @enum {string} */
+                status: "stalled";
+                lastProgressAt: string;
+                stalledForSeconds: number;
+              };
+            };
+          };
+        };
       };
     };
     put?: never;

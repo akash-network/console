@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
-import { chunkKey, chunkRangeFor, heightOfStagedBlockKey, heightsIn, isRangeContained, stagedBlockKey, stagedBlockPrefix } from "@src/archive/archive-layout";
+import {
+  chunkKey,
+  chunkRangeFor,
+  fetchSourcedRawBlock,
+  heightOfStagedBlockKey,
+  heightsIn,
+  isRangeContained,
+  stagedBlockKey,
+  stagedBlockPrefix
+} from "@src/archive/archive-layout";
+import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
+
+import { buildRawBlockRecord } from "@test/fakes/build-raw-block-record";
 
 describe(chunkRangeFor.name, () => {
   it("starts the first chunk range at height 1, since no block has height 0", () => {
@@ -75,5 +88,30 @@ describe(heightOfStagedBlockKey.name, () => {
 describe(heightsIn.name, () => {
   it("lists every height of a range, both ends included", () => {
     expect(heightsIn({ start: 1, end: 4 })).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe(fetchSourcedRawBlock.name, () => {
+  it("pairs the block and its results and names the node the block came from", async () => {
+    const pool = mock<RpcClientPool>();
+    const expected = buildRawBlockRecord(7);
+    pool.getSourcedBlock.mockResolvedValue({ result: expected.block, node: "node-b" });
+    pool.getBlockResults.mockResolvedValue(expected.block_results);
+
+    const sourced = await fetchSourcedRawBlock(pool, 7, { excludeNode: "node-a" });
+
+    expect(sourced).toEqual({ record: expected, node: "node-b" });
+    expect(pool.getSourcedBlock).toHaveBeenCalledWith(7, { excludeNode: "node-a" });
+    expect(pool.getBlockResults).toHaveBeenCalledWith(7, { excludeNode: "node-a" });
+  });
+
+  it("asks any node when no node is excluded", async () => {
+    const pool = mock<RpcClientPool>();
+    pool.getSourcedBlock.mockResolvedValue({ result: buildRawBlockRecord(7).block, node: "node-a" });
+    pool.getBlockResults.mockResolvedValue(buildRawBlockRecord(7).block_results);
+
+    await fetchSourcedRawBlock(pool, 7);
+
+    expect(pool.getSourcedBlock).toHaveBeenCalledWith(7, {});
   });
 });

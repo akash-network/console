@@ -3,7 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import { envSchema } from "@src/config/env.config";
 import type { LoggerService } from "@src/providers/logging.provider";
-import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
+import { NoOtherRpcNodeError, RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 
 describe(RpcClientPool.name, () => {
   afterEach(() => {
@@ -222,6 +222,73 @@ describe(RpcClientPool.name, () => {
     expect(error).toBeInstanceOf(AggregateError);
     expect(error.errors[0].message).toContain("height not available");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe("sourced requests", () => {
+    it("names the node that served a block by its host", async () => {
+      const { pool, fetchMock } = setup({ endpoints: "https://rpc.example.com:8443/secret-token/,http://node-b" });
+      fetchMock.mockResolvedValue(jsonResponse({ result: { block_id: { hash: "AA" } } }));
+
+      const sourced = await pool.getSourcedBlock(7);
+
+      expect(sourced).toEqual({ result: { block_id: { hash: "AA" } }, node: "rpc.example.com:8443" });
+      expect(fetchMock.mock.calls[0][0]).toBe("https://rpc.example.com:8443/secret-token/block?height=7");
+    });
+
+    it("asks a node other than the excluded one for the block and its results", async () => {
+      const { pool, fetchMock } = setup();
+      fetchMock.mockResolvedValue(jsonResponse({ result: { height: "7" } }));
+
+      const sourced = await pool.getSourcedBlock(7, { excludeNode: "node-a" });
+      await pool.getBlockResults(7, { excludeNode: "node-a" });
+
+      expect(sourced.node).toBe("node-b");
+      expect(fetchMock.mock.calls.map(call => call[0])).toEqual(["http://node-b/block?height=7", "http://node-b/block_results?height=7"]);
+    });
+
+    it("falls back to a benched node rather than the excluded one", async () => {
+      const { pool, fetchMock } = setup({ endpoints: "http://node-b,http://node-a" });
+      fetchMock.mockImplementation(async (url: string) => (url.startsWith("http://node-b") ? jsonResponse({}, 502) : statusResponse("50")));
+      await pool.getStatus();
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue(jsonResponse({ result: { height: "7" } }));
+
+      const sourced = await pool.getSourcedBlock(7, { excludeNode: "node-a" });
+
+      expect(sourced.node).toBe("node-b");
+      expect(fetchMock.mock.calls.map(call => call[0])).toEqual(["http://node-b/block?height=7"]);
+    });
+
+    it("refuses with a dedicated error when the excluded node is the only one", async () => {
+      const { pool, fetchMock } = setup({ endpoints: "http://node-a" });
+
+      const refusal = pool.getSourcedBlock(7, { excludeNode: "node-a" });
+
+      await expect(refusal).rejects.toBeInstanceOf(NoOtherRpcNodeError);
+      await expect(refusal).rejects.toThrow("No RPC node other than node-a is configured for /block?height=7");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("tells apart two endpoints on the same host so excluding one keeps the other", async () => {
+      const { pool, fetchMock } = setup({ endpoints: "http://shared/a,http://shared/b,http://node-c" });
+      fetchMock.mockResolvedValue(jsonResponse({ result: { height: "7" } }));
+
+      const first = await pool.getSourcedBlock(7);
+      const second = await pool.getSourcedBlock(7, { excludeNode: first.node });
+
+      expect(first.node).toBe("shared#0");
+      expect(second.node).toBe("shared#1");
+      expect(fetchMock.mock.calls.map(call => call[0])).toEqual(["http://shared/a/block?height=7", "http://shared/b/block?height=7"]);
+    });
+
+    it.each(["node-a:26657", "not a url"])("names an endpoint %s that has no host by its position", async endpoint => {
+      const { pool, fetchMock } = setup({ endpoints: `http://node-b,${endpoint}` });
+      fetchMock.mockResolvedValue(jsonResponse({ result: { height: "7" } }));
+
+      const sourced = await pool.getSourcedBlock(7, { excludeNode: "node-b" });
+
+      expect(sourced.node).toBe("node-1");
+    });
   });
 
   function setup(input: { cooldownMs?: number; endpoints?: string } = {}) {

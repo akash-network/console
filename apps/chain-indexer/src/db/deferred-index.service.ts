@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
+import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { IndexerDeferredIndexes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -67,6 +68,7 @@ export class DeferredIndexService {
     }
 
     await this.#db.transaction(async tx => {
+      await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       await tx
         .insert(IndexerDeferredIndexes)
@@ -84,6 +86,7 @@ export class DeferredIndexService {
 
   async restore(): Promise<string[]> {
     return this.#db.transaction(async tx => {
+      await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       const deferred = await tx.select().from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
 

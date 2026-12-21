@@ -1,4 +1,4 @@
-import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
+import type { RpcClientPool, RpcRequestOptions } from "@src/rpc/rpc-client-pool.service";
 import type { RpcBlockResult, RpcBlockResultsResult } from "@src/rpc/rpc-types";
 
 export const CHUNK_SIZE = 1_000;
@@ -16,10 +16,22 @@ export interface RawBlockRecord {
   block_results: RpcBlockResultsResult;
 }
 
+/** A raw block record and the name of the node whose /block it came from. */
+export interface SourcedRawBlockRecord {
+  record: RawBlockRecord;
+  node: string;
+}
+
 /** Fetches the raw /block and /block_results payloads for a height in parallel and pairs them into one record. */
 export async function fetchRawBlock(pool: RpcClientPool, height: number): Promise<RawBlockRecord> {
   const [block, blockResults] = await Promise.all([pool.getBlock(height), pool.getBlockResults(height)]);
   return { height, block, block_results: blockResults };
+}
+
+/** Like fetchRawBlock, also naming the node the /block came from, and both payloads honor the node exclusion. */
+export async function fetchSourcedRawBlock(pool: RpcClientPool, height: number, options: RpcRequestOptions = {}): Promise<SourcedRawBlockRecord> {
+  const [block, blockResults] = await Promise.all([pool.getSourcedBlock(height, options), pool.getBlockResults(height, options)]);
+  return { record: { height, block: block.result, block_results: blockResults }, node: block.node };
 }
 
 export interface ChunkRange {

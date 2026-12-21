@@ -26,6 +26,32 @@ const rawEnvSchema = z.object({
   /** First height to sync when the database has no checkpoint yet. Defaults to the current chain tip. */
   SYNC_START_HEIGHT: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().positive().optional()),
   SYNC_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(3_000),
+  /** How often sync re-reads the chain tip beside block sync, so the block lag stays current through a long catch-up or a block stuck in retries. */
+  SYNC_TIP_REFRESH_INTERVAL_MS: z.coerce.number().int().positive().default(15_000),
+  /** `/v1/healthz` on the sync role fails once sync has neither committed a block nor confirmed it is at the tip for this long. */
+  SYNC_LIVENESS_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10 * 60 * 1_000),
+  /** Per-statement bound on the writer roles' sessions (sync, backfill, jobs and the CLI scripts); 0 disables it. */
+  WRITER_STATEMENT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(10 * 60 * 1_000),
+  /** Longest a writer statement waits for a lock; must stay above the longest writer transaction another writer can queue behind (a backfill batch). 0 disables it. */
+  WRITER_LOCK_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(2 * 60 * 1_000),
+  /** Terminates a writer session left idle inside an open transaction for this long; 0 disables it. */
+  WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(5 * 60 * 1_000),
   /**
    * Reconciles the validator set, delegations and unbonding against the chain once sync catches up to the tip
    * and this many blocks have passed since the last snapshot. Delegation shares can't be derived exactly from

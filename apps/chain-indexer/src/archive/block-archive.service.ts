@@ -86,6 +86,33 @@ export class BlockArchiveService {
     await this.#saveIfAbsent(stagedBlockKey(await this.#resolveChainId(), record.height), encodeRecords([record]));
   }
 
+  /**
+   * Stages a block that already passed the continuity check. A different block already staged at the height (one an
+   * earlier run archived before verifying it) is replaced rather than kept, so unverified data never stays pinned.
+   */
+  async putVerifiedStagedBlock(record: RawBlockRecord): Promise<void> {
+    const key = stagedBlockKey(await this.#resolveChainId(), record.height);
+    const data = encodeRecords([record]);
+    if (await this.#saveIfAbsent(key, data)) {
+      return;
+    }
+
+    const staged = await this.#download(key);
+    const stagedRecord = staged ? decodeStagedRecord(staged) : null;
+    if (stagedRecord && isSameBlock(stagedRecord, record)) {
+      return;
+    }
+
+    this.#logger.warn({
+      event: "ARCHIVE_STAGED_BLOCK_REPLACED",
+      height: record.height,
+      stagedHash: stagedRecord?.block.block_id.hash ?? null,
+      verifiedHash: record.block.block_id.hash
+    });
+    await this.#file(key).delete({ ignoreNotFound: true });
+    await this.#file(key).save(data, SAVE_OPTIONS);
+  }
+
   async deleteStagedBlocks(heights: number[], signal?: AbortSignal): Promise<void> {
     if (!this.isEnabled() || heights.length === 0) {
       return;
@@ -114,14 +141,17 @@ export class BlockArchiveService {
     }
   }
 
-  async #saveIfAbsent(key: string, data: Buffer): Promise<void> {
+  /** Returns whether the object was written; false means one already existed under the key. */
+  async #saveIfAbsent(key: string, data: Buffer): Promise<boolean> {
     try {
       await this.#file(key).save(data, SAVE_OPTIONS);
+      return true;
     } catch (error) {
       if (statusCodeOf(error) !== 412) {
         throw error;
       }
       this.#logger.debug({ event: "ARCHIVE_OBJECT_EXISTS", key });
+      return false;
     }
   }
 
@@ -163,6 +193,26 @@ export class BlockArchiveService {
       });
     return this.#chainId;
   }
+}
+
+/** An object that no longer decodes is as untrustworthy as a different block, so it is replaced too. */
+function decodeStagedRecord(buffer: Buffer): RawBlockRecord | null {
+  try {
+    return decodeRecords(buffer)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isSameBlock(staged: RawBlockRecord, verified: RawBlockRecord): boolean {
+  return (
+    sameHash(staged.block.block_id.hash, verified.block.block_id.hash) &&
+    sameHash(staged.block.block.header.last_block_id?.hash, verified.block.block.header.last_block_id?.hash)
+  );
+}
+
+function sameHash(left: string | undefined, right: string | undefined): boolean {
+  return left?.toLowerCase() === right?.toLowerCase();
 }
 
 function statusCodeOf(error: unknown): number | null {

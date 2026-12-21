@@ -3,7 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { inject, singleton } from "tsyringe";
 
 import { LeasesClosedHeightReconciler } from "@src/akash/leases-closed-height-reconciler.service";
-import { fetchRawBlock } from "@src/archive/archive-layout";
+import type { RawBlockRecord, SourcedRawBlockRecord } from "@src/archive/archive-layout";
+import { fetchSourcedRawBlock } from "@src/archive/archive-layout";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
 import { DeferredIndexService } from "@src/db/deferred-index.service";
@@ -12,14 +13,14 @@ import { GenesisImportService } from "@src/genesis/genesis-import.service";
 import { BlockCommitterService, SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { BlockDecoderService } from "@src/pipeline/block-decoder.service";
 import { ChainContinuityError } from "@src/pipeline/chain-continuity-error";
-import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import { SyncLagMetrics } from "@src/pipeline/sync-lag-metrics";
+import { SyncLiveness } from "@src/pipeline/sync-liveness";
 import { retryTransient } from "@src/pipeline/transient-retry";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
-import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
+import { NoOtherRpcNodeError, RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 import { StakingSnapshotService } from "@src/staking/staking-snapshot.service";
 
 const PROGRESS_LOG_EVERY_BLOCKS = 100;
@@ -36,6 +37,7 @@ export class SyncRunnerService {
   readonly #deferredIndexes: DeferredIndexService;
   readonly #leasesClosedHeight: LeasesClosedHeightReconciler;
   readonly #lag: SyncLagMetrics;
+  readonly #liveness: SyncLiveness;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
 
@@ -43,6 +45,8 @@ export class SyncRunnerService {
   #lastHash: Buffer | null = null;
   #lastSnapshotHeight: number | null = null;
   #stakingSnapshotInFlight: Promise<void> | null = null;
+  #tipRefreshTimer: NodeJS.Timeout | null = null;
+  #tipRefreshInFlight = false;
 
   constructor(
     @inject(CHAIN_DB) db: ChainDatabase,
@@ -55,6 +59,7 @@ export class SyncRunnerService {
     @inject(DeferredIndexService) deferredIndexes: DeferredIndexService,
     @inject(LeasesClosedHeightReconciler) leasesClosedHeight: LeasesClosedHeightReconciler,
     @inject(SyncLagMetrics) lag: SyncLagMetrics,
+    @inject(SyncLiveness) liveness: SyncLiveness,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
   ) {
@@ -68,6 +73,7 @@ export class SyncRunnerService {
     this.#deferredIndexes = deferredIndexes;
     this.#leasesClosedHeight = leasesClosedHeight;
     this.#lag = lag;
+    this.#liveness = liveness;
     this.#config = config;
     this.#logger = logger;
     this.#logger.setContext("SYNC");
@@ -83,6 +89,7 @@ export class SyncRunnerService {
       }
       throw error;
     } finally {
+      this.#stopTipRefresh();
       await this.#stopStakingSnapshot();
     }
   }
@@ -103,6 +110,8 @@ export class SyncRunnerService {
     let nextHeight = height;
     this.#logger.info({ event: "SYNC_STARTED", network: this.#config.NETWORK, nextHeight });
     this.#archive.logState();
+    this.#liveness.recordProgress();
+    this.#startTipRefresh();
 
     while (!this.#stopped) {
       const tipHeight = await this.#retryTransient(() => this.#pool.getTipHeight(), { event: "SYNC_TIP_FETCH_RETRY" });
@@ -121,6 +130,7 @@ export class SyncRunnerService {
         continue;
       }
 
+      this.#liveness.recordProgress();
       this.#maybeSnapshotStaking(nextHeight - 1);
       if (this.#stopped) {
         return;
@@ -142,6 +152,29 @@ export class SyncRunnerService {
 
     if (!(await this.#genesisImport.hasSeeded())) {
       this.#logger.warn({ event: "GENESIS_IMPORT_SKIPPED_RESUMED_WITHOUT_MARKER", height });
+    }
+  }
+
+  /** The loop reads the tip only between catch-up passes, so without this the block lag would freeze through a long catch-up or a block stuck in retries. */
+  #startTipRefresh(): void {
+    this.#tipRefreshTimer = setInterval(() => void this.#refreshTip(), this.#config.SYNC_TIP_REFRESH_INTERVAL_MS);
+  }
+
+  #stopTipRefresh(): void {
+    clearInterval(this.#tipRefreshTimer ?? undefined);
+  }
+
+  async #refreshTip(): Promise<void> {
+    if (this.#tipRefreshInFlight) {
+      return;
+    }
+    this.#tipRefreshInFlight = true;
+    try {
+      this.#lag.recordTip(await this.#pool.getTipHeight());
+    } catch (error) {
+      this.#logger.debug({ event: "SYNC_TIP_REFRESH_FAILED", error });
+    } finally {
+      this.#tipRefreshInFlight = false;
     }
   }
 
@@ -184,20 +217,20 @@ export class SyncRunnerService {
     await this.#stakingSnapshotInFlight;
   }
 
-  /** The raw payloads are archived before decode and commit, so no block is ever committed without being archived and raw blocks survive even decoder bugs. */
+  /** The raw block is archived once it chains onto the last committed one and before decode and commit, so no block is committed unarchived, no unverified block is archived, and raw blocks survive even decoder bugs. */
   async #syncBlock(height: number): Promise<void> {
-    const record = await fetchRawBlock(this.#pool, height);
+    const record = await this.#fetchVerifiedBlock(height);
 
     if (this.#archive.isEnabled()) {
-      await this.#archive.putStagedBlockIfAbsent(record);
+      await this.#archive.putVerifiedStagedBlock(record);
     }
 
     const decoded = this.#decoder.decode(record.block, record.block_results);
 
-    this.#verifyContinuity(decoded);
     await this.#committer.commit(decoded);
     this.#lastHash = decoded.hash;
     this.#lag.recordCommitted(decoded.height, decoded.datetime);
+    this.#liveness.recordProgress();
 
     if (height % PROGRESS_LOG_EVERY_BLOCKS === 0) {
       this.#logger.info({ event: "SYNC_PROGRESS", height, txCount: decoded.transactions.length });
@@ -206,16 +239,64 @@ export class SyncRunnerService {
     }
   }
 
-  #verifyContinuity(block: DecodedBlock): void {
-    if (this.#lastHash && block.parentHash && !block.parentHash.equals(this.#lastHash)) {
-      this.#logger.error({
-        event: "CHAIN_CONTINUITY_BROKEN",
-        height: block.height,
-        expectedParentHash: this.#lastHash.toString("hex"),
-        actualParentHash: block.parentHash.toString("hex")
-      });
-      throw new ChainContinuityError(`Parent hash mismatch at height ${block.height}; halting sync`);
+  /**
+   * One node answering with a block that does not chain onto the last committed one is not enough to halt: the height
+   * is fetched again from another node, and sync halts only when that node serves the same conflicting parent.
+   */
+  async #fetchVerifiedBlock(height: number): Promise<RawBlockRecord> {
+    const first = await fetchSourcedRawBlock(this.#pool, height);
+    if (this.#chainsOnLastCommitted(first.record)) {
+      return first.record;
     }
+
+    const second = await this.#refetchFromAnotherNode(first);
+    if (this.#chainsOnLastCommitted(second.record)) {
+      this.#logger.error({
+        event: "CHAIN_CONTINUITY_NODE_DISAGREED",
+        height,
+        node: first.node,
+        confirmingNode: second.node,
+        rejectedParentHash: parentHashOf(first.record),
+        expectedParentHash: this.#lastHashHex()
+      });
+      return second.record;
+    }
+
+    if (parentHashOf(first.record) !== parentHashOf(second.record)) {
+      throw new Error(`RPC nodes ${first.node} and ${second.node} disagree on the parent of height ${height}; refetching`);
+    }
+    this.#haltOnBrokenContinuity([first.node, second.node], first.record);
+  }
+
+  async #refetchFromAnotherNode(first: SourcedRawBlockRecord): Promise<SourcedRawBlockRecord> {
+    try {
+      return await fetchSourcedRawBlock(this.#pool, first.record.height, { excludeNode: first.node });
+    } catch (error) {
+      if (error instanceof NoOtherRpcNodeError) {
+        this.#haltOnBrokenContinuity([first.node], first.record);
+      }
+      throw error;
+    }
+  }
+
+  #haltOnBrokenContinuity(nodes: string[], record: RawBlockRecord): never {
+    this.#logger.error({
+      event: "CHAIN_CONTINUITY_BROKEN",
+      height: record.height,
+      nodes,
+      expectedParentHash: this.#lastHashHex(),
+      actualParentHash: parentHashOf(record)
+    });
+    throw new ChainContinuityError(`Parent hash mismatch at height ${record.height}; halting sync`);
+  }
+
+  #chainsOnLastCommitted(record: RawBlockRecord): boolean {
+    const parentHash = parentHashOf(record);
+    return !this.#lastHash || !parentHash || parentHash === this.#lastHashHex();
+  }
+
+  #lastHashHex(): string | null {
+    return this.#lastHash?.toString("hex") ?? null;
   }
 
   /**
@@ -239,4 +320,9 @@ export class SyncRunnerService {
 
     return { height, resumed: state !== undefined };
   }
+}
+
+/** The RPC renders hashes as upper-case hex and a committed hash renders lower-case, so both sides compare lower-cased. */
+function parentHashOf(record: RawBlockRecord): string | null {
+  return record.block.block.header.last_block_id?.hash.toLowerCase() || null;
 }
