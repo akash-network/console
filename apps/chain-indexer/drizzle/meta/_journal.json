@@ -267,6 +267,13 @@
       "when": 1797801440553,
       "tag": "0037_validator_block_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797812821238,
+      "tag": "0038_legacy_compat_indexable_views",
+      "breakpoints": true
     }
   ]
 }

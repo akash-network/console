@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
@@ -145,7 +146,7 @@ describe("akash deployment schema", () => {
     );
   });
 
-  it("indexes deployments by owner, by owner while open, and by the block that created them", () => {
+  it("indexes deployments by owner, by owner while open, by the block that created them, and as the legacy views read them", () => {
     const indexes = getTableConfig(Deployments).indexes.map(index => ({
       name: index.config.name,
       columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
@@ -156,14 +157,31 @@ describe("akash deployment schema", () => {
       { name: "deployments_owner_dseq_idx", columns: ["owner_account_id", "dseq"], isPartial: false },
       { name: "deployments_owner_created_idx", columns: ["owner_account_id", "created_height"], isPartial: false },
       { name: "deployments_owner_open_idx", columns: ["owner_account_id", "created_height"], isPartial: true },
-      { name: "deployments_created_height_idx", columns: ["created_height"], isPartial: false }
+      { name: "deployments_created_height_idx", columns: ["created_height"], isPartial: false },
+      { name: "deployments_dseq_text_owner_idx", columns: [undefined, "owner_account_id"], isPartial: false },
+      { name: "deployments_owner_legacy_open_idx", columns: ["owner_account_id", "created_height"], isPartial: true }
     ]);
+  });
+
+  it("keeps the legacy open-deployments index to the rows the legacy deployment view reports without a close height", () => {
+    const openIndex = getTableConfig(Deployments).indexes.find(index => index.config.name === "deployments_owner_legacy_open_idx");
+
+    expect(new PgDialect().sqlToQuery(openIndex!.config.where!).sql).toBe(
+      '(COALESCE("akash"."deployments"."closed_height", "akash"."deployments"."leases_closed_height"))::integer IS NULL'
+    );
   });
 
   it("keeps the open-deployments index to rows without a close height", () => {
     const openIndex = getTableConfig(Deployments).indexes.find(index => index.config.name === "deployments_owner_open_idx");
 
     expect(new PgDialect().sqlToQuery(openIndex!.config.where!).sql).toBe('"akash"."deployments"."closed_height" IS NULL');
+  });
+
+  it("indexes deployments by dseq as the legacy views compare it, as text", () => {
+    const dseqIndex = getTableConfig(Deployments).indexes.find(index => index.config.name === "deployments_dseq_text_owner_idx");
+    const [dseqColumn] = dseqIndex!.config.columns;
+
+    expect(new PgDialect().sqlToQuery(dseqColumn as SQL).sql).toBe('("akash"."deployments"."dseq"::text)');
   });
 
   it("tracks escrow state and the replay watermark on the deployment row", () => {
@@ -201,6 +219,23 @@ describe("akash deployment schema", () => {
     expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["deployment_id", "gseq", "oseq", "bseq", "provider_account_id"]);
     expect(config.columns.map(column => column.name)).toEqual(
       expect.arrayContaining(["predicted_closed_height", "withdrawn_amount", "cpu_units", "gpu_units", "memory_bytes"])
+    );
+  });
+
+  it("indexes leases by provider and creation with every column the legacy provider graph reads, and by close height", () => {
+    const indexes = getTableConfig(Leases).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined))
+    }));
+
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        {
+          name: "leases_provider_created_covering_idx",
+          columns: ["provider_account_id", "created_height", "closed_height", "predicted_closed_height", "deployment_id", "gseq", "oseq", "bseq"]
+        },
+        { name: "leases_closed_height_idx", columns: ["closed_height"] }
+      ])
     );
   });
 

@@ -484,7 +484,8 @@ export const deploymentEventType = akashSchema.enum("deployment_event_type", [
  * `last_withdraw_height` is the on-chain settlement checkpoint. `last_processed_height` is the
  * indexer's replay watermark: blocks at or below it are duplicates and must not be re-applied, which
  * — like the balance ledger — makes correctness depend on indexing a deployment's messages in height
- * order from its creation (backfill from genesis, then sync).
+ * order from its creation (backfill from genesis, then sync). `leases_closed_height` is set while a
+ * deployment stays open after all of its leases closed, to the last lease's close, which the legacy views report as its close.
  */
 export const Deployments = akashSchema.table(
   "deployments",
@@ -506,6 +507,7 @@ export const Deployments = akashSchema.table(
     closedHeight: bigint("closed_height", { mode: "number" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     closeReason: deploymentCloseReason("close_reason"),
+    leasesClosedHeight: bigint("leases_closed_height", { mode: "number" }),
     cpuUnits: bigint("cpu_units", { mode: "number" }).notNull(),
     gpuUnits: bigint("gpu_units", { mode: "number" }).notNull(),
     memoryBytes: bigint("memory_bytes", { mode: "number" }).notNull(),
@@ -518,7 +520,11 @@ export const Deployments = akashSchema.table(
     index("deployments_owner_open_idx")
       .on(t.ownerAccountId, t.createdHeight)
       .where(sql`${t.closedHeight} IS NULL`),
-    index("deployments_created_height_idx").on(t.createdHeight)
+    index("deployments_created_height_idx").on(t.createdHeight),
+    index("deployments_dseq_text_owner_idx").on(sql`(${t.dseq}::text)`, t.ownerAccountId),
+    index("deployments_owner_legacy_open_idx")
+      .on(t.ownerAccountId, t.createdHeight)
+      .where(sql`(COALESCE(${t.closedHeight}, ${t.leasesClosedHeight}))::integer IS NULL`)
   ]
 );
 
@@ -629,7 +635,18 @@ export const Leases = akashSchema.table(
       .where(sql`${t.closedHeight} IS NULL`),
     index("leases_closed_by_settlement_idx")
       .on(t.deploymentId)
-      .where(sql`${t.closedBySettlement}`)
+      .where(sql`${t.closedBySettlement}`),
+    index("leases_provider_created_covering_idx").on(
+      t.providerAccountId,
+      t.createdHeight,
+      t.closedHeight,
+      t.predictedClosedHeight,
+      t.deploymentId,
+      t.gseq,
+      t.oseq,
+      t.bseq
+    ),
+    index("leases_closed_height_idx").on(t.closedHeight)
   ]
 );
 

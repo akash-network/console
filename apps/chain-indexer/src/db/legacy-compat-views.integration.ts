@@ -1,9 +1,11 @@
+import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import {
   Accounts,
+  Bids,
   Blocks,
   BmeSupplyTotals,
   DailyPrices,
@@ -19,6 +21,16 @@ import {
 } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+
+type PlanNode = {
+  "Node Type": string;
+  "Relation Name"?: string;
+  "Index Name"?: string;
+  "Index Cond"?: string;
+  Alias?: string;
+  "Actual Loops"?: number;
+  Plans?: PlanNode[];
+};
 
 const LEGACY_COLUMNS = {
   bid: ["bseq", "createdHeight", "dseq", "gseq", "id", "oseq", "owner", "price", "provider"],
@@ -371,6 +383,142 @@ describe("legacy_compat views", () => {
     ]);
   });
 
+  it("keeps every row of the tables behind the views that follow a foreign key to their owner, deployment or provider", async () => {
+    const { db } = await setup();
+
+    const [counts] = await db.execute<Record<string, number>>(sql`
+      SELECT
+        (SELECT count(*) FROM legacy_compat.deployment WHERE owner IS NOT NULL)::int AS deployments,
+        (SELECT count(*) FROM akash.deployments)::int AS "deploymentRows",
+        (SELECT count(*) FROM legacy_compat."deploymentGroup" WHERE owner IS NOT NULL AND dseq IS NOT NULL)::int AS groups,
+        (SELECT count(*) FROM akash.deployment_groups)::int AS "groupRows",
+        (SELECT count(*) FROM legacy_compat.lease WHERE owner IS NOT NULL AND dseq IS NOT NULL AND "providerAddress" IS NOT NULL)::int AS leases,
+        (SELECT count(*) FROM akash.leases)::int AS "leaseRows",
+        (SELECT count(*) FROM legacy_compat.bid WHERE owner IS NOT NULL AND dseq IS NOT NULL AND provider IS NOT NULL)::int AS bids,
+        (SELECT count(*) FROM akash.bids)::int AS "bidRows",
+        (SELECT count(*) FROM legacy_compat."providerAttributeSignature" WHERE provider IS NOT NULL AND auditor IS NOT NULL)::int AS signatures,
+        (SELECT count(*) FROM akash.provider_audit_signatures)::int AS "signatureRows"
+    `);
+
+    expect(counts).toEqual({
+      deployments: 4,
+      deploymentRows: 4,
+      groups: 4,
+      groupRows: 4,
+      leases: 4,
+      leaseRows: 4,
+      bids: 1,
+      bidRows: 1,
+      signatures: 2,
+      signatureRows: 2
+    });
+  });
+
+  it.each([
+    { view: "deployment", columns: `id, dseq, "closedHeight"`, relations: ["deployments"] },
+    { view: "deploymentGroup", columns: `id, "deploymentId", gseq`, relations: ["deployment_groups"] },
+    { view: "lease", columns: `"deploymentId", "createdHeight", "closedHeight", price`, relations: ["leases"] },
+    { view: "bid", columns: `id, price, "createdHeight"`, relations: ["bids"] },
+    { view: "providerAttributeSignature", columns: `id, key, value`, relations: ["provider_audit_signatures"] }
+  ])("reads only the table behind the $view view when its query asks for none of the joined names", async ({ view, columns, relations }) => {
+    const { db } = await setup();
+
+    const plan = await planOf(db, sql.raw(`SELECT ${columns} FROM legacy_compat."${view}"`));
+
+    expect(relationNamesIn(plan)).toEqual(relations);
+  });
+
+  it("finds a deployment and its leases by owner and dseq through the dseq index", async () => {
+    const { db } = await setup();
+
+    const deploymentPlan = await planOf(db, sql`SELECT * FROM legacy_compat.deployment WHERE owner = 'akash1owner' AND dseq = '102'`);
+    const pairsPlan = await planOf(
+      db,
+      sql`SELECT id FROM legacy_compat.deployment WHERE (owner = 'akash1owner' AND dseq = '101') OR (owner = 'akash1provider' AND dseq = '102')`
+    );
+    const leasePlan = await planOf(
+      db,
+      sql`SELECT "providerAddress" FROM legacy_compat.lease WHERE owner = 'akash1owner' AND dseq = '102' AND "closedHeight" IS NULL`
+    );
+
+    expect(indexNamesIn(deploymentPlan)).toContain("deployments_dseq_text_owner_idx");
+    expect(indexNamesIn(pairsPlan)).toContain("deployments_dseq_text_owner_idx");
+    expect(indexNamesIn(leasePlan)).toContain("deployments_dseq_text_owner_idx");
+  });
+
+  it("counts an owner's open deployments from the legacy open-deployments index", async () => {
+    const { db } = await setup();
+
+    const plan = await planOf(db, sql`SELECT count(*) FROM legacy_compat.deployment WHERE owner = 'akash1owner' AND "closedHeight" IS NULL`);
+    const [{ count }] = await db.execute<{ count: number }>(
+      sql`SELECT count(*)::int AS count FROM legacy_compat.deployment WHERE owner = 'akash1owner' AND "closedHeight" IS NULL`
+    );
+
+    expect(indexNamesIn(plan)).toContain("deployments_owner_legacy_open_idx");
+    expect(count).toBe(2);
+  });
+
+  it("scans the leases of a height window from the open and close-height indexes", async () => {
+    const { db } = await setup();
+
+    const plan = await planOf(
+      db,
+      sql`SELECT owner, price FROM legacy_compat.lease WHERE "createdHeight" <= 4 AND ("closedHeight" IS NULL OR "closedHeight" > 3)`
+    );
+
+    expect(indexNamesIn(plan)).toEqual(expect.arrayContaining(["leases_open_idx", "leases_closed_height_idx"]));
+  });
+
+  it("scans a provider's leases created by each day from the covering provider index", async () => {
+    const { db } = await setup();
+
+    const plan = await planOf(
+      db,
+      sql`SELECT d.date, count(l.id) AS count
+        FROM legacy_compat.day d
+        LEFT JOIN legacy_compat.lease l
+          ON l."providerAddress" = 'akash1provider'
+          AND l."createdHeight" <= d."lastBlockHeightYet"
+          AND COALESCE(l."closedHeight", l."predictedClosedHeight") > d."lastBlockHeightYet"
+          AND (l."predictedClosedHeight" IS NULL OR l."predictedClosedHeight" > d."lastBlockHeightYet")
+        INNER JOIN legacy_compat.provider p ON p.owner = 'akash1provider'
+        WHERE d."lastBlockHeightYet" >= p."createdHeight"
+        GROUP BY d.date`
+    );
+
+    expect(indexNamesIn(plan)).toContain("leases_provider_created_covering_idx");
+  });
+
+  it("bounds the block scan at the first BME height when looking for the last block with BME totals", async () => {
+    const { db } = await setup();
+
+    const plan = await planOf(db, sql`SELECT height FROM legacy_compat.block WHERE height <= 5 AND "vaultUakt" IS NOT NULL ORDER BY height DESC LIMIT 1`);
+    const beforeBme = await db.execute(sql`SELECT height FROM legacy_compat.block WHERE height <= 1 AND "vaultUakt" IS NOT NULL ORDER BY height DESC LIMIT 1`);
+    const sinceBme = await db.execute(sql`SELECT height FROM legacy_compat.block WHERE height <= 5 AND "vaultUakt" IS NOT NULL ORDER BY height DESC LIMIT 1`);
+
+    expect(nodesIn(plan).find(node => node["Relation Name"] === "blocks")?.["Index Cond"]).toMatch(/height >= \$\d+.*height <= 5/);
+    expect(beforeBme).toEqual([]);
+    expect(sinceBme).toEqual([{ height: "5" }]);
+  });
+
+  it("sums the closed days' USD spend once per query rather than once per block", async () => {
+    const { db } = await setup();
+
+    const [
+      {
+        "QUERY PLAN": [explained]
+      }
+    ] = await db.execute<{ "QUERY PLAN": [{ Plan: PlanNode }] }>(sql`
+      EXPLAIN (ANALYZE, FORMAT JSON)
+      SELECT d.date, b."totalUUsdSpent" FROM legacy_compat.day d JOIN legacy_compat.block b ON b.height = d."lastBlockHeight"
+    `);
+
+    const rollupScanLoops = nodesIn(explained.Plan)
+      .filter(node => node["Relation Name"] === "network_rollups" && node.Alias === "closed")
+      .map(node => node["Actual Loops"] ?? 0);
+    expect(Math.max(...rollupScanLoops)).toBe(1);
+  });
+
   function block(overrides: Record<string, unknown>) {
     return {
       isProcessed: true,
@@ -381,6 +529,30 @@ describe("legacy_compat views", () => {
       totalUUsdSpent: null,
       ...overrides
     };
+  }
+
+  async function planOf(db: ChainDatabase, query: SQL): Promise<PlanNode> {
+    return db.transaction(async tx => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      const [
+        {
+          "QUERY PLAN": [explained]
+        }
+      ] = await tx.execute<{ "QUERY PLAN": [{ Plan: PlanNode }] }>(sql`EXPLAIN (FORMAT JSON) ${query}`);
+      return explained.Plan;
+    });
+  }
+
+  function nodesIn(node: PlanNode): PlanNode[] {
+    return [node, ...(node.Plans ?? []).flatMap(nodesIn)];
+  }
+
+  function indexNamesIn(plan: PlanNode): string[] {
+    return nodesIn(plan).flatMap(node => (node["Index Name"] ? [node["Index Name"]] : []));
+  }
+
+  function relationNamesIn(plan: PlanNode): string[] {
+    return [...new Set(nodesIn(plan).flatMap(node => (node["Relation Name"] ? [node["Relation Name"]] : [])))];
   }
 
   async function setup() {
@@ -417,7 +589,7 @@ describe("legacy_compat views", () => {
       .insert(Deployments)
       .values([
         buildDeployment(owner.id, "101", null),
-        buildDeployment(owner.id, "102", null),
+        buildDeployment(owner.id, "102", null, 4),
         buildDeployment(owner.id, "103", 2),
         buildDeployment(owner.id, "104", null)
       ])
@@ -450,6 +622,15 @@ describe("legacy_compat views", () => {
     await db
       .insert(Leases)
       .values([lease("101", 1, null, "50"), lease("102", 1, 3, "50"), lease("102", 2, 4, "99999999999999999999"), lease("103", 1, 2, "50")]);
+    await db.insert(Bids).values({
+      deploymentId: deployments.find(deployment => deployment.dseq === "102")!.id,
+      gseq: 1,
+      oseq: 1,
+      providerAccountId: provider.id,
+      price: "2.5",
+      denom: "uact",
+      createdHeight: 1
+    });
 
     await db.insert(Blocks).values(
       [
@@ -497,26 +678,24 @@ describe("legacy_compat views", () => {
       })
     ]);
     await db.insert(NetworkState).values({ id: 1, lastAggregatedHeight: 5, lastAggregatedAt: new Date("2026-08-13T00:00:03Z") });
-    await db
-      .insert(NetworkBlockTotals)
-      .values([
-        buildBlockTotals({
-          height: 3,
-          datetime: new Date("2026-08-12T00:00:04Z"),
-          totalTxCount: 6,
-          activeLeaseCount: 4,
-          totalUaktSpent: "2400000",
-          totalUactSpent: "600000"
-        }),
-        buildBlockTotals({
-          height: 5,
-          datetime: new Date("2026-08-13T00:00:03Z"),
-          totalTxCount: 10,
-          activeLeaseCount: 6,
-          totalUaktSpent: "3500000",
-          totalUactSpent: "800000"
-        })
-      ]);
+    await db.insert(NetworkBlockTotals).values([
+      buildBlockTotals({
+        height: 3,
+        datetime: new Date("2026-08-12T00:00:04Z"),
+        totalTxCount: 6,
+        activeLeaseCount: 4,
+        totalUaktSpent: "2400000",
+        totalUactSpent: "600000"
+      }),
+      buildBlockTotals({
+        height: 5,
+        datetime: new Date("2026-08-13T00:00:03Z"),
+        totalTxCount: 10,
+        activeLeaseCount: 6,
+        totalUaktSpent: "3500000",
+        totalUactSpent: "800000"
+      })
+    ]);
     await db
       .insert(BmeSupplyTotals)
       .values({ height: 2, vaultUakt: "100", totalUaktBurnedForUact: "70", totalUactMinted: "50", totalUactBurnedForUakt: "20", totalUaktReminted: "10" });
@@ -524,10 +703,11 @@ describe("legacy_compat views", () => {
     return { db };
   }
 
-  function buildDeployment(ownerAccountId: number, dseq: string, closedHeight: number | null) {
+  function buildDeployment(ownerAccountId: number, dseq: string, closedHeight: number | null, leasesClosedHeight: number | null = null) {
     return {
       ownerAccountId,
       dseq,
+      leasesClosedHeight,
       denom: "uact",
       deposit: "0",
       balance: "0",
