@@ -20,6 +20,7 @@ export const DEFERRABLE_INDEXES: ReadonlyArray<{ schema: string; name: string }>
   { schema: "cosmos", name: "blocks_hash_idx" },
   { schema: "cosmos", name: "transactions_hash_idx" },
   { schema: "cosmos", name: "transactions_memo_height_idx" },
+  { schema: "cosmos", name: "transactions_failed_height_idx" },
   { schema: "cosmos", name: "messages_type_id_height_idx" },
   { schema: "cosmos", name: "message_dead_letters_type_id_idx" },
   { schema: "cosmos", name: "block_events_type_ids_idx" },

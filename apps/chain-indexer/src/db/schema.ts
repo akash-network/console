@@ -71,7 +71,10 @@ export const Transactions = cosmosSchema.table(
     index("transactions_hash_idx").using("hash", t.hash),
     index("transactions_memo_height_idx")
       .on(t.memo, t.height, t.index)
-      .where(sql`length(${t.memo}) <= ${sql.raw(String(MAX_INDEXED_MEMO_LENGTH))}`)
+      .where(sql`length(${t.memo}) <= ${sql.raw(String(MAX_INDEXED_MEMO_LENGTH))}`),
+    index("transactions_failed_height_idx")
+      .on(t.height, t.index, t.code, t.codespace)
+      .where(sql`${t.code} <> 0`)
   ]
 );
 

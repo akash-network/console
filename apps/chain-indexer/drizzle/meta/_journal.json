@@ -281,6 +281,13 @@
       "when": 1797863738406,
       "tag": "0039_lease_memo_deployments",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797867985213,
+      "tag": "0040_transactions_failed_height_index",
+      "breakpoints": true
     }
   ]
 }

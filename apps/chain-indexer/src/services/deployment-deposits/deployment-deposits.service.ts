@@ -7,6 +7,7 @@ import type { DeploymentDeposit, DeploymentDepositsTip, ListDeploymentDepositsRe
 import { replayStream } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-or-after";
 import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
 
 export interface DeploymentDepositsFilter {
@@ -136,15 +137,6 @@ export class DeploymentDepositsService {
 
     return row ? { height: Number(row.height), datetime: new Date(row.datetime).toISOString(), rebuilding: row.rebuilding } : null;
   }
-}
-
-const NO_SUCH_HEIGHT = sql`9223372036854775807`;
-
-/** Block times only grow with height, so a window of block time is a range of heights. */
-function firstHeightAtOrAfter(time: Date): SQL {
-  return sql`COALESCE((
-    SELECT ${Blocks.height} FROM ${Blocks} WHERE ${Blocks.datetime} >= ${time.toISOString()}::timestamptz ORDER BY ${Blocks.datetime} LIMIT 1
-  ), ${NO_SUCH_HEIGHT})`;
 }
 
 function isSentByDepositMessage(event: SQL): SQL {
