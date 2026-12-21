@@ -47,11 +47,10 @@ describe(PgClientService.name, () => {
       logContext: { event: "SYNC_BLOCK_RETRY", height: 43 },
       indexRestore: { isRunning: () => isIndexMaintenanceRunning(db), onWait: () => lockWaits++ }
     });
-    await delay(2_500);
+    await expect.poll(() => lockWaits, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     await restore.release();
     await committed;
 
-    expect(lockWaits).toBeGreaterThanOrEqual(2);
     expect(logger.warn.mock.calls).toEqual([[{ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 43 }]]);
     expect(logger.error).not.toHaveBeenCalled();
     expect(await db.select().from(IndexerState).where(eq(IndexerState.stream, "sync"))).toEqual([expect.objectContaining({ lastHeight: 43 })]);
@@ -66,6 +65,16 @@ describe(PgClientService.name, () => {
     await maintenance.release();
 
     expect([before, during, await isIndexMaintenanceRunning(db)]).toEqual([false, true, false]);
+  });
+
+  it("ignores the deferral lock a session of another database on the same server holds", async () => {
+    const { db, holdLockIn, otherDatabaseUri } = setup({});
+    const otherDatabaseMaintenance = await holdLockIn(otherDatabaseUri, `SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`);
+
+    const running = await isIndexMaintenanceRunning(db);
+    await otherDatabaseMaintenance.release();
+
+    expect(running).toBe(false);
   });
 
   it("cancels a writer statement that runs past the statement timeout", async () => {
@@ -133,8 +142,10 @@ describe(PgClientService.name, () => {
     const db = drizzle(client, { schema });
     const logger = mock<LoggerService>();
 
-    const holdLock = async (...statements: string[]) => {
-      const holder = postgres(config.POSTGRES_DB_URI, { max: 1 });
+    const otherDatabaseUri = Object.assign(new URL(config.POSTGRES_DB_URI), { pathname: "/postgres" }).toString();
+
+    const holdLockIn = async (databaseUri: string, ...statements: string[]) => {
+      const holder = postgres(databaseUri, { max: 1 });
       clients.push(holder);
       let release: () => void = () => undefined;
       const released = new Promise<void>(resolve => (release = resolve));
@@ -155,7 +166,8 @@ describe(PgClientService.name, () => {
         }
       };
     };
+    const holdLock = (...statements: string[]) => holdLockIn(config.POSTGRES_DB_URI, ...statements);
 
-    return { db, client, holdLock, logger };
+    return { db, client, holdLock, holdLockIn, otherDatabaseUri, logger };
   }
 });
