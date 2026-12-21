@@ -301,7 +301,7 @@ describe("akash provider schema", () => {
     const hashIndex = config.indexes.find(index => index.config.name === "transactions_hash_idx")!;
 
     expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "index"]);
-    expect(config.indexes).toHaveLength(2);
+    expect(config.indexes).toHaveLength(3);
     expect(hashIndex.config.method).toBe("hash");
     expect(hashIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["hash"]);
   });
@@ -311,6 +311,13 @@ describe("akash provider schema", () => {
 
     expect(memoIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["memo", "height", "index"]);
     expect(new PgDialect().sqlToQuery(memoIndex.config.where!).sql).toBe('length("cosmos"."transactions"."memo") <= 256');
+  });
+
+  it("orders the failed transactions by height and position, holding their code and codespace for an index-only count", () => {
+    const failedIndex = getTableConfig(Transactions).indexes.find(index => index.config.name === "transactions_failed_height_idx")!;
+
+    expect(failedIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["height", "index", "code", "codespace"]);
+    expect(new PgDialect().sqlToQuery(failedIndex.config.where!).sql).toBe('"cosmos"."transactions"."code" <> 0');
   });
 
   it("answers which deployment a lease-creating message belongs to from the lease-created index alone", () => {

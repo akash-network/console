@@ -112,6 +112,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/transactions/failure-stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Count the failed transactions in a window of block time by codespace, code and first message type */
+    get: operations["listTransactionFailureStats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/transactions": {
     parameters: {
       query?: never;
@@ -806,6 +823,53 @@ export interface operations {
       };
       /** @description The height is not indexed */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listTransactionFailureStats: {
+    parameters: {
+      query?: {
+        /** @description Block time the window starts at, inclusive; 7 days before `to` when omitted */
+        from?: string;
+        /** @description Block time the window ends at, exclusive; now when omitted. The window spans at most 31 days */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The window counted and its failed transactions per codespace, code and message type, most frequent first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              from: string;
+              to: string;
+              total: number;
+              /** @description Most frequent first */
+              failures: {
+                /** @description The module that rejected the transaction, null when the chain reported none */
+                codespace: string | null;
+                code: number;
+                /** @description The type of the transaction's first message, null for a transaction without one */
+                messageType: string | null;
+                count: number;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The window ends before it starts or spans more than 31 days */
+      400: {
         headers: {
           [name: string]: unknown;
         };

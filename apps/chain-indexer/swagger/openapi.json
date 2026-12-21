@@ -545,6 +545,112 @@
         }
       }
     },
+    "/v1/transactions/failure-stats": {
+      "get": {
+        "operationId": "listTransactionFailureStats",
+        "summary": "Count the failed transactions in a window of block time by codespace, code and first message type",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive; 7 days before `to` when omitted",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window starts at, inclusive; 7 days before `to` when omitted",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive; now when omitted. The window spans at most 31 days",
+              "example": "2026-12-08T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window ends at, exclusive; now when omitted. The window spans at most 31 days",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The window counted and its failed transactions per codespace, code and message type, most frequent first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "failures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "codespace": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The module that rejected the transaction, null when the chain reported none"
+                              },
+                              "code": {
+                                "type": "number"
+                              },
+                              "messageType": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The type of the transaction's first message, null for a transaction without one"
+                              },
+                              "count": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "codespace",
+                              "code",
+                              "messageType",
+                              "count"
+                            ]
+                          },
+                          "description": "Most frequent first"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "total",
+                        "failures"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The window ends before it starts or spans more than 31 days"
+          }
+        }
+      }
+    },
     "/v1/transactions": {
       "get": {
         "operationId": "listTransactions",

@@ -6,6 +6,14 @@ export const operations = {
     getStatus: { path: "/v1/status", method: "get", operationId: "getStatus", pathParams: [], queryParams: [], hasBody: false },
     listBlocks: { path: "/v1/blocks", method: "get", operationId: "listBlocks", pathParams: [], queryParams: ["limit"], hasBody: false },
     getBlock: { path: "/v1/blocks/{height}", method: "get", operationId: "getBlock", pathParams: ["height"], queryParams: [], hasBody: false },
+    listTransactionFailureStats: {
+      path: "/v1/transactions/failure-stats",
+      method: "get",
+      operationId: "listTransactionFailureStats",
+      pathParams: [],
+      queryParams: ["from", "to"],
+      hasBody: false
+    },
     listTransactions: { path: "/v1/transactions", method: "get", operationId: "listTransactions", pathParams: [], queryParams: ["limit"], hasBody: false },
     getTransaction: { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
     listMessages: {
