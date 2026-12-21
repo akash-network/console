@@ -697,7 +697,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List a gpu's daily lease and bid prices, in USD per gpu per hour, over a window of UTC days */
+    /**
+     * List a gpu's daily lease and bid prices, in USD per gpu per hour, over a window of UTC days
+     * @description Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.
+     */
     get: operations["listGpuPriceHistory"];
     put?: never;
     post?: never;
@@ -714,7 +717,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List the gpus with a price history, with the prices of the last day each had a lease or a bid */
+    /**
+     * List the gpus with a price history, with the prices of the last day each had a lease or a bid
+     * @description Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.
+     */
     get: operations["listGpuPriceModels"];
     put?: never;
     post?: never;
@@ -2883,7 +2889,7 @@ export interface operations {
         content: {
           "application/json": {
             data: {
-              /** @description Every gpu a single-model order asked for, by key */
+              /** @description Every gpu a bid offered or a single-model order asked for, by key */
               models: {
                 /**
                  * @description The gpu key to ask `GET /v1/gpu-prices/history` for
@@ -2894,12 +2900,12 @@ export interface operations {
                 /** @example h100 */
                 name: string;
                 /**
-                 * @description Null when the orders asked for any memory size
+                 * @description Null when the bids offered, or the orders asked for, any memory size
                  * @example 80Gi
                  */
                 ram: string | null;
                 /**
-                 * @description Null when the orders asked for any interface
+                 * @description Null when the bids offered, or the orders asked for, any interface
                  * @example sxm
                  */
                 interface: string | null;

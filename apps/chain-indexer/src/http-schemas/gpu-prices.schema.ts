@@ -8,6 +8,9 @@ export const MAX_GPU_PRICE_HISTORY_DAYS = 366;
 /** Postgres has no year zero, so a date before this would fail its date cast instead of being refused as a bad request. */
 const EARLIEST_DATE = "1970-01-01";
 
+export const GPU_PRICE_KEY_DESCRIPTION =
+  "Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.";
+
 const DateSchema = z.iso.date().refine(value => value >= EARLIEST_DATE, `Must not be before ${EARLIEST_DATE}`);
 
 export const ListGpuPriceHistoryQuerySchema = z.object({
@@ -15,7 +18,10 @@ export const ListGpuPriceHistoryQuerySchema = z.object({
     .string()
     .min(1)
     .max(256)
-    .openapi({ description: "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`", example: "nvidia/h100/ram/80Gi" }),
+    .openapi({
+      description: "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
+      example: "nvidia/h100/ram/80Gi"
+    }),
   from: DateSchema.optional().openapi({
     description: `First UTC day of the window, inclusive; ${DEFAULT_GPU_PRICE_HISTORY_DAYS} days up to \`to\` when omitted`,
     example: "2026-11-21"
@@ -58,15 +64,15 @@ export const GpuPriceModelSchema = z.object({
   model: z.string().openapi({ description: "The gpu key to ask `GET /v1/gpu-prices/history` for", example: "nvidia/h100/ram/80Gi" }),
   vendor: z.string(),
   name: z.string().openapi({ example: "h100" }),
-  ram: z.string().nullable().openapi({ description: "Null when the orders asked for any memory size", example: "80Gi" }),
-  interface: z.string().nullable().openapi({ description: "Null when the orders asked for any interface", example: "sxm" }),
+  ram: z.string().nullable().openapi({ description: "Null when the bids offered, or the orders asked for, any memory size", example: "80Gi" }),
+  interface: z.string().nullable().openapi({ description: "Null when the bids offered, or the orders asked for, any interface", example: "sxm" }),
   firstDate: z.string().openapi({ description: "The first UTC day the gpu had a lease or a bid" }),
   latest: GpuPriceDaySchema.openapi({ description: "The last UTC day the gpu had a lease or a bid" })
 });
 
 export const ListGpuPriceModelsResponseSchema = z.object({
   data: z.object({
-    models: z.array(GpuPriceModelSchema).openapi({ description: "Every gpu a single-model order asked for, by key" })
+    models: z.array(GpuPriceModelSchema).openapi({ description: "Every gpu a bid offered or a single-model order asked for, by key" })
   })
 });
 
