@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addressHoldingsRouter,
   addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
@@ -41,6 +42,7 @@ describe(handlersForRole.name, () => {
       networkStatsRouter,
       networkInfoRouter,
       addressMessagesRouter,
+      addressHoldingsRouter,
       searchRouter,
       validatorsRouter,
       proposalsRouter,

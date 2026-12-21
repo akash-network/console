@@ -1,3 +1,4 @@
+import { addressHoldingsRouter } from "@src/routes/address-holdings/address-holdings.router";
 import { addressMessagesRouter } from "@src/routes/address-messages/address-messages.router";
 import { addressTransactionsRouter } from "@src/routes/address-transactions/address-transactions.router";
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
@@ -19,6 +20,7 @@ import { validatorsRouter } from "@src/routes/validators/validators.router";
 import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.router";
 
 export {
+  addressHoldingsRouter,
   addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
@@ -57,6 +59,7 @@ export const apiHandlers = [
   networkStatsRouter,
   networkInfoRouter,
   addressMessagesRouter,
+  addressHoldingsRouter,
   searchRouter,
   validatorsRouter,
   proposalsRouter,
