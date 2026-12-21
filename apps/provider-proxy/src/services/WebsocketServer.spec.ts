@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { EventEmitter } from "node:events";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 import WebSocket from "ws";
 import { z } from "zod";
 

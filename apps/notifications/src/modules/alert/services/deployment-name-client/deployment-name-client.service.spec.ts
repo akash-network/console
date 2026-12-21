@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { DeploymentNameClient } from "./deployment-name-client.service";
 

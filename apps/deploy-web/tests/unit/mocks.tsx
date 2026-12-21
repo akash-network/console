@@ -1,5 +1,5 @@
 import { type FC, forwardRef } from "react";
-import { type MockedFunction, vi } from "vitest";
+import { type Mock, vi } from "bun:test";
 
 /**
  * Dump component that just renders children in React.Fragment
@@ -23,5 +23,5 @@ export function MockComponents<T extends Record<string, any>>(components: T, ove
 }
 
 export type Mocked<T extends Record<string, FC>> = {
-  [K in keyof T]: MockedFunction<T[K]>;
+  [K in keyof T]: Mock<T[K]> & T[K];
 };

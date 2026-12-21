@@ -1,5 +1,5 @@
 import { MAINNET_ID } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { UACT_DENOM, UAKT_DENOM, USDC_IBC_DENOMS } from "@src/config/denom.config";
 import { getDenomLabel } from "./denomLabel";

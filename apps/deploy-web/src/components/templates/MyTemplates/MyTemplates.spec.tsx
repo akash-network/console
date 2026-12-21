@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import type { CurrentTemplatePublisher, UserTemplateListItem } from "@src/types/marketplace-template";

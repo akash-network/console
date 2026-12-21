@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Logger } from "@akashnetwork/logging";
 import type { ServerType } from "@hono/node-server";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { shutdownServer } from "./shutdown-server";
 

@@ -1,7 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { providerIncidents } from "@src/model-schemas/provider-incident/provider-incident.schema";
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";

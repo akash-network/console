@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { GeoPermissibleObjects } from "d3-geo";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES } from "./BidCollectingGlobe";
 import { BidCollectingGlobe } from "./BidCollectingGlobe";
@@ -100,7 +100,11 @@ describe(BidCollectingGlobe.name, () => {
     frameAt(0.6);
     frameAt(0.8);
 
-    expect(fills().filter(fill => fill.fillStyle === LAND).map(fill => fill.globalAlpha)).toEqual([0, expect.closeTo(0.5)]);
+    expect(
+      fills()
+        .filter(fill => fill.fillStyle === LAND)
+        .map(fill => fill.globalAlpha)
+    ).toEqual([0, expect.closeTo(0.5)]);
   });
 
   it("draws a still frame four times a second when motion is reduced", () => {
@@ -153,7 +157,11 @@ describe(BidCollectingGlobe.name, () => {
 
     frameAt(1);
 
-    expect(fills().filter(fill => fill.fillStyle === LAND).map(fill => fill.globalAlpha)).toEqual([1]);
+    expect(
+      fills()
+        .filter(fill => fill.fillStyle === LAND)
+        .map(fill => fill.globalAlpha)
+    ).toEqual([1]);
   });
 
   it("starts the animation from its first frame even when the browser stamps that frame before the globe mounted", () => {

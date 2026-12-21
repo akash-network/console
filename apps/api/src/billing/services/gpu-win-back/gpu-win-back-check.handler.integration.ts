@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { addDays, differenceInSeconds, subDays, subMinutes } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { FirstPurchaseBonusWindowOpenedHandler } from "@src/app/services/first-purchase-bonus-window-opened/first-purchase-bonus-window-opened.handler";
 import { FirstPurchaseBonusWindowReminderHandler } from "@src/app/services/first-purchase-bonus-window-reminder/first-purchase-bonus-window-reminder.handler";

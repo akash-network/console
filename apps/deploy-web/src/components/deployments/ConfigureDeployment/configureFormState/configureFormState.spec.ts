@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { SSH_VM_IMAGES } from "@src/utils/sdl/data";
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";

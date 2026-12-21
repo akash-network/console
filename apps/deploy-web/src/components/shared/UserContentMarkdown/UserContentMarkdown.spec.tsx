@@ -1,5 +1,5 @@
 import type { PluggableList } from "react-markdown/lib/react-markdown";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { rehypeHardenUserContent } from "./rehypeHardenUserContent";
 import { DEPENDENCIES, UserContentMarkdown } from "./UserContentMarkdown";

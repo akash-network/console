@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { NetworkStats as NetworkStatsData } from "@src/components/providers/ProvidersExplorer/useProvidersExplorerModel";
 import { NetworkStats } from "./NetworkStats";

@@ -1,10 +1,10 @@
 import type { Bid } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { startJobQueues } from "@src/app/providers/jobs.provider";

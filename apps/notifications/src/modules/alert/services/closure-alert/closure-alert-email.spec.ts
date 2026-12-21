@@ -1,6 +1,6 @@
 import { LeaseClosedReason } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CLOSURE_ALERT_CATEGORY, CLOSURE_DIGEST_CATEGORY, toClosureEmail, toDeploymentClosedFeedEntry } from "./closure-alert-email";
 
@@ -72,7 +72,9 @@ describe(toClosureEmail.name, () => {
     const { summary, description } = toClosureEmail([notice]).payload;
 
     expect(summary).toBe("Deployment “<b>Tom & Jerry</b>” is now closed");
-    expect(description).toContain("Deployment “&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;” was closed after its lease with provider &lt;i&gt;evil&lt;/i&gt; was closed");
+    expect(description).toContain(
+      "Deployment “&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;” was closed after its lease with provider &lt;i&gt;evil&lt;/i&gt; was closed"
+    );
   });
 
   it("lists several closures in one digest, each with its reason and link", () => {

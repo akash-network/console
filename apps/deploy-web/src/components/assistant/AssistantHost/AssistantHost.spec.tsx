@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantPanel } from "../AssistantPanel/AssistantPanel";
 import type { AssistantConversation } from "../useAssistantConversation/useAssistantConversation";

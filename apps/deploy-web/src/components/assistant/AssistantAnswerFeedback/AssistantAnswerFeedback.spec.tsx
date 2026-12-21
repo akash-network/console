@@ -1,5 +1,5 @@
 import type { FC } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantTurnRating } from "@src/types/assistant";
 import type { AssistantRatableMessage } from "../transcriptModel/transcriptModel";

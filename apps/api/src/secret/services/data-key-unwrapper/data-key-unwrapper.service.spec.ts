@@ -1,13 +1,13 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { protos } from "@google-cloud/kms";
 import type { Histogram, Meter } from "@opentelemetry/api";
+import { describe, expect, it } from "bun:test";
 import crc32c from "fast-crc32c";
 import { grpc } from "google-gax";
 import { CompactEncrypt } from "jose";
 import { constants, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
 import { inspect } from "node:util";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { MetricsService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

@@ -1,8 +1,8 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, ForbiddenError, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { TxService } from "@src/core/services";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { OrganizationOutput } from "@src/types/organization";
 import type { InvitationPreviewOutput } from "@src/types/organizationMembership";
@@ -345,7 +345,7 @@ describe(AcceptInvitationPage.name, () => {
       useUser: () =>
         mock<ReturnType<typeof DEPENDENCIES.useUser>>({
           user: isSignedIn
-            ? { id: "user-bob", userId: "auth0|bob", email: input.userEmail === null ? undefined : input.userEmail ?? "robert@home.io" }
+            ? { id: "user-bob", userId: "auth0|bob", email: input.userEmail === null ? undefined : (input.userEmail ?? "robert@home.io") }
             : undefined,
           isLoading: input.isUserLoading ?? false
         }),

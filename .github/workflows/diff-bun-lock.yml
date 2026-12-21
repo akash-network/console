@@ -1,0 +1,97 @@
+name: Diff bun lock
+
+on:
+  # !!! ATTENTION: this workflow shares all secrets be mindful what you do here
+  # It runs the base commit's copy of this file and only reads the PR's bun.lock as text: never run PR code here.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] reads both lockfiles as text through the API, and never checks out or runs pull request code
+    branches:
+      - main
+      - main-sdk-next
+    paths:
+      - "bun.lock"
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout: both lockfiles come from the API as text, so nothing from the PR lands in the workspace
+      - name: Diff bun.lock packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/bun.lock?ref=$BASE_SHA" > base.lock || : > base.lock
+          gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/bun.lock?ref=$HEAD_SHA" > head.lock || : > head.lock
+          # bun.lock is text: each entry under "packages" is `"<install path>": ["<name>@<version>", ...]`; this lists the name@version pairs added and removed
+          node - <<'SCRIPT' > bun-lock.diff
+          const { readFileSync } = require("fs");
+          const read = file => {
+            const text = readFileSync(file, "utf8");
+            if (!text.includes('"packages": {')) return new Set();
+            const packages = text.slice(text.indexOf('"packages": {'));
+            // a version installed at several paths counts once, like diff-package-lock did
+            return new Set(Array.from(packages.matchAll(/^    "[^"]+": \["([^"]+)"/gm), m => m[1]));
+          };
+          const base = read("base.lock");
+          const head = read("head.lock");
+          const lines = [
+            ...[...base].filter(spec => !head.has(spec)).map(spec => `- ${spec}`),
+            ...[...head].filter(spec => !base.has(spec)).map(spec => `+ ${spec}`),
+          ];
+          const name = line => line.slice(2).replace(/@[^@]*$/, "");
+          lines.sort((a, b) => name(a).localeCompare(name(b)) || a.localeCompare(b));
+          process.stdout.write(lines.join("\n"));
+          SCRIPT
+          cat bun-lock.diff
+      - name: Post bun.lock comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            // Read from the file, never through $GITHUB_ENV: the diff is text from the PR's bun.lock, and a line in it
+            // could close a heredoc delimiter and set variables for this privileged job.
+            const diff = require("fs").readFileSync("bun-lock.diff", "utf8").trim();
+            const prNumber = context.payload.pull_request.number;
+            const repo = context.repo;
+
+            const { data: comments } = await github.rest.pulls.listReviewComments({
+              owner: repo.owner,
+              repo: repo.repo,
+              pull_number: prNumber,
+            });
+
+            const existing = comments.find(c => c.user.login === "github-actions[bot]" && c.path === "bun.lock");
+
+            const body = [
+              "## 🔄 Carefully review the bun.lock diff",
+              "Resolve the comment if everything is ok",
+              "",
+              "```diff",
+              diff || "No changes",
+              "```",
+            ].join("\n");
+
+            if (existing) {
+              await github.rest.pulls.updateReviewComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else if (diff) {
+              await github.rest.pulls.createReviewComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                pull_number: prNumber,
+                body,
+                path: "bun.lock",
+                position: 1,
+                commit_id: context.payload.pull_request.head.sha,
+              });
+            }

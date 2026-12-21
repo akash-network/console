@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { REDACTED } from "@src/feedback/lib/redact-secrets/redact-secrets";
 import { parseJsonOutput } from "@src/feedback/services/akashml-client/akashml.client";

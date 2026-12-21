@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { CORE_CONFIG, JOB_NAME } from "@src/core";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";

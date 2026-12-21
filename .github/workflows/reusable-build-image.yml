@@ -133,12 +133,9 @@ jobs:
           # shellcheck disable=SC2016
           node -e '
             const fs = require("fs");
-            const lockfile = JSON.parse(fs.readFileSync("./package-lock.json", "utf-8"));
             const pkgfile = JSON.parse(fs.readFileSync(`./${process.env.APP_PATH}/package.json`, "utf-8"));
-            lockfile.packages[process.env.APP_PATH].version=process.env.APP_VERSION;
             pkgfile.version=process.env.APP_VERSION;
             fs.writeFileSync(`./${process.env.APP_PATH}/package.json`, JSON.stringify(pkgfile, null, 2));
-            fs.writeFileSync("./package-lock.json", JSON.stringify(lockfile, null, 2));
           ';
 
           # shellcheck disable=SC2086

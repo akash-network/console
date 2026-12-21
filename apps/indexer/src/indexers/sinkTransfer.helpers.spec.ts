@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { SinkTransferState, SinkTransferStatus, SinkTransferStatusChange } from "./sinkTransfer.helpers";
 import { applySinkTransferChange, readSinkTransferChanges } from "./sinkTransfer.helpers";

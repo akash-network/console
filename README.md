@@ -42,17 +42,17 @@ To get started with Akash Console, follow these steps:
 
 ```bash
 git clone git@github.com:akash-network/console.git ./akash-console
-cd akash-console && npm install
+cd akash-console && bun install
 cp -n apps/deploy-web/.env.local.sample apps/deploy-web/.env.local
 cp -n apps/api/env/.env.local.sample apps/api/env/.env.local
-npm run dc:up:dev -- deploy-web
+bun run dc:up:dev deploy-web
 ```
 
 This will start the deploy-web service in development mode with all the necessary dependencies (API, indexer, PostgreSQL). It will also import a backup of the sandbox database by default to speed up the process.
 
 ## Architecture
 
-Akash Console is a monorepo (npm workspaces) of two frontends, six backend services, and a set of shared packages. Frontends are Next.js; backend services use Hono or NestJS. Data is served from our own PostgreSQL databases (populated by the indexer) and from the Akash chain and providers. All services are written in TypeScript and shipped as Docker images.
+Akash Console is a monorepo (bun workspaces) of two frontends, six backend services, and a set of shared packages. Frontends are Next.js; backend services use Hono or NestJS. Data is served from our own PostgreSQL databases (populated by the indexer) and from the Akash chain and providers. All services are written in TypeScript and shipped as Docker images.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'fontFamily':'Geist, Inter, system-ui, sans-serif','fontSize':'14px','background':'#171717','primaryColor':'#242422','primaryTextColor':'#e7e3da','primaryBorderColor':'#45423c','lineColor':'#8f8f8f','textColor':'#d9d5cd','clusterBkg':'#1a1a1a','clusterBorder':'#3a3a3a','titleColor':'#f5f2ec','edgeLabelBackground':'#1a1a1a'},'flowchart':{'curve':'basis','nodeSpacing':45,'rankSpacing':60}}}%%
@@ -158,15 +158,15 @@ The compose files live in [`packages/docker`](./packages/docker) and are merged 
 Some commands are added to `package.json` for convenience:
 
 ```shell
-npm run dc:build  # Build the production images
-npm run dc:up:dev # Run the services in development mode
-npm run dc:down   # Stop the services
+bun run dc:build  # Build the production images
+bun run dc:up:dev # Run the services in development mode
+bun run dc:down   # Stop the services
 ```
 
 Note: you may pass any `docker compose` argument to the above commands. For example, to only start the `deploy-web` service (and its dependencies) in development mode:
 
 ```shell
-npm run dc:up:dev -- deploy-web
+bun run dc:up:dev deploy-web
 ```
 
 Pass `--no-db` to drop the bundled PostgreSQL service if you already run Postgres yourself.
@@ -176,17 +176,17 @@ Pass `--no-db` to drop the bundled PostgreSQL service if you already run Postgre
 Another way to run apps in dev mode is the Turbo setup. Some available commands are:
 
 ```shell
-npm run console:dev # run the console UI with its backend (api, provider-proxy, notifications, tx-signer)
-npm run stats:dev   # run stats UI in dev mode with dependencies
-npm run api:dev     # run api in dev mode with dependencies
-npm run indexer:dev # run indexer in dev mode with dependencies
+bun run console:dev # run the console UI with its backend (api, provider-proxy, notifications, tx-signer)
+bun run stats:dev   # run stats UI in dev mode with dependencies
+bun run api:dev     # run api in dev mode with dependencies
+bun run indexer:dev # run indexer in dev mode with dependencies
 ```
 
 The commands above still use Docker to run the PostgreSQL database. To run them without the containerized DB, use the `:no-db` variants:
 
 ```shell
-npm run console:dev:no-db # console UI with dependencies, no PostgreSQL in Docker
-npm run stats:dev:no-db   # stats UI with dependencies, no PostgreSQL in Docker
+bun run console:dev:no-db # console UI with dependencies, no PostgreSQL in Docker
+bun run stats:dev:no-db   # stats UI with dependencies, no PostgreSQL in Docker
 ```
 
 ## Manual Database Restoration

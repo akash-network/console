@@ -1,8 +1,8 @@
 import type { ComponentProps } from "react";
 import { useImperativeHandle } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { GlobeCluster } from "@src/components/providers/ProvidersGlobe/clusterProviders";
 import type { ApiProviderList, ApiProviderLocation, StatsItem } from "@src/types/provider";

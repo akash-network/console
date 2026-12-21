@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { JobQueueService } from "@src/core";

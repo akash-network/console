@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";

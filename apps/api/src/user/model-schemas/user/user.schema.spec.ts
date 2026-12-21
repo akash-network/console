@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
 
 import { Users } from "./user.schema";
 

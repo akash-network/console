@@ -1,5 +1,5 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { Box } from "./placeCoachCard";
 import type { TourStep } from "./SpotlightTour";
@@ -425,7 +425,13 @@ describe(SpotlightTour.name, () => {
         />
       </>
     );
-    const initialState = { isOpen: input.isOpen ?? true, isOtherDialogOpen: false, otherDialogState: "open", otherDialogRole: "dialog", stepCount: steps.length };
+    const initialState = {
+      isOpen: input.isOpen ?? true,
+      isOtherDialogOpen: false,
+      otherDialogState: "open",
+      otherDialogRole: "dialog",
+      stepCount: steps.length
+    };
     const { rerender } = render(page(initialState));
 
     const rerenderWith = (state: Partial<typeof initialState>) => rerender(page({ ...initialState, ...state }));

@@ -1,11 +1,11 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Amplitude, AnalyticsOptions } from "./analytics.service";
 import { AnalyticsService } from "./analytics.service";
 
 type Mocked<T> = {
-  [K in keyof T]?: Mock;
+  [K in keyof T]?: ReturnType<typeof vi.fn>;
 };
 
 type MockedAmplitude = Omit<Mocked<Amplitude>, "Identify"> & { Identify?: Amplitude["Identify"] };

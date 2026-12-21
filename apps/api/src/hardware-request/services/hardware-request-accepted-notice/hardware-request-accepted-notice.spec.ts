@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { HardwareRequestOfferOutput } from "@src/hardware-request/repositories/hardware-request-offer/hardware-request-offer.repository";
 import { hardwareRequestAcceptedNotice } from "./hardware-request-accepted-notice";

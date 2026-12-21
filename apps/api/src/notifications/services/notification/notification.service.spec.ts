@@ -1,6 +1,6 @@
+import { type DeepMockProxy, mock, mockDeep, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { type DeepMockProxy, mock, mockDeep, type MockProxy } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

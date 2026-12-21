@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_THEME_TITLE_LENGTH } from "@src/feedback/model-schemas";
 import { parseJsonOutput } from "@src/feedback/services/akashml-client/akashml.client";

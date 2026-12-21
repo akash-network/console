@@ -1,9 +1,9 @@
 import type { AkashMessage as Message } from "@akashnetwork/database/dbSchemas/akash";
 import { Validator } from "@akashnetwork/database/dbSchemas/base";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { toBase64, toBech32 } from "@cosmjs/encoding";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Transaction as DbTransaction } from "sequelize";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { IGenesis, IGenesisValidator, IGentxCreateValidator } from "@src/chain/genesisTypes";
 import { sequelize } from "@src/db/dbConnection";

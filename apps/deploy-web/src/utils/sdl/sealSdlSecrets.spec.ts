@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { base64url } from "jose";
-import { describe, expect, it } from "vitest";
 
 import type { SdlSecretValues } from "./sdlSecrets";
 import { SDL_SECRETS_SEAL_LIFETIME_SECONDS, sealSdlSecrets } from "./sealSdlSecrets";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { formatTimezoneName, listTimezoneOptions } from "./timezoneOptions";
 
@@ -9,7 +9,7 @@ describe(listTimezoneOptions.name, () => {
   it("lists UTC first, then every zone the browser knows in its order", () => {
     const options = listTimezoneOptions("Europe/Paris", JULY);
 
-    expect(options.map(option => option.value)).toEqual(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+    expect(options.map(option => option.value)).toEqual([...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])]);
   });
 
   it("names each zone readably and hints its offset from UTC at the given time", () => {
@@ -26,10 +26,11 @@ describe(listTimezoneOptions.name, () => {
   });
 
   it("lists the current zone right after UTC when the browser knows it under another name", () => {
-    const options = listTimezoneOptions("Asia/Kolkata", JULY);
+    const aliasedZone = findZoneListedUnderAnotherName();
+    const options = listTimezoneOptions(aliasedZone, JULY);
 
-    expect(options.slice(0, 2).map(option => option.value)).toEqual(["UTC", "Asia/Kolkata"]);
-    expect(options.filter(option => option.value === "Asia/Kolkata")).toHaveLength(1);
+    expect(options.slice(0, 2).map(option => option.value)).toEqual(["UTC", aliasedZone]);
+    expect(options.filter(option => option.value === aliasedZone)).toHaveLength(1);
   });
 
   it("lists a current zone this browser has no data for by name alone", () => {
@@ -44,3 +45,21 @@ describe(formatTimezoneName.name, () => {
     expect(formatTimezoneName("America/Argentina/Buenos_Aires")).toBe("America/Argentina/Buenos Aires");
   });
 });
+
+/** Engines list different names for the same zone (ICU data differs between Node, bun and each OS), so pick one this engine resolves but does not list. */
+function findZoneListedUnderAnotherName(): string {
+  const listed = Intl.supportedValuesOf("timeZone");
+  const aliases = ["Asia/Kolkata", "Asia/Calcutta", "Europe/Kyiv", "Europe/Kiev", "Asia/Ho_Chi_Minh", "Asia/Saigon", "America/Nuuk", "America/Godthab"];
+  const zone = aliases.find(name => !listed.includes(name) && isKnownZone(name));
+  if (!zone) throw new Error("this engine lists every alias it knows");
+  return zone;
+}
+
+function isKnownZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}

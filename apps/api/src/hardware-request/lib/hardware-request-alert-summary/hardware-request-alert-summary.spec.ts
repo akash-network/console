@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { describeAccount, describeLane, type HardwareRequestAlertContext, salesOwnerOf } from "./hardware-request-alert-summary";
 

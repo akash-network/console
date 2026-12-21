@@ -1,9 +1,9 @@
+import { type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { millisecondsInMinute } from "date-fns/constants";
 import { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type MockProxy } from "vitest-mock-extended";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { StateService } from "@src/infrastructure/broker/services/state/state.service";

@@ -1,5 +1,5 @@
 import type { QueryInput as DeepPartial } from "@akashnetwork/chain-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DeploymentGroup } from "@src/types/deployment";
 import { formatGpuInterconnectFabricLabel, getDeclaredGpuInterconnect, getGroupGpuInterconnect } from "./gpuInterconnect";

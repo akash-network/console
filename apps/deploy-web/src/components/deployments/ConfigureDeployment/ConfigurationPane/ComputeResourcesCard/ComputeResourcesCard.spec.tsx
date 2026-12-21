@@ -2,8 +2,8 @@ import type { PropsWithChildren } from "react";
 import { useEffect } from "react";
 import type { Resolver } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

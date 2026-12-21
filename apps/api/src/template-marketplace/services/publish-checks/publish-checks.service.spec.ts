@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { AskedValue } from "@src/template-marketplace/lib/asked-values/asked-values.schema";
 import type { PublishCheckKey } from "@src/template-marketplace/lib/publish-checks/publish-check-results";

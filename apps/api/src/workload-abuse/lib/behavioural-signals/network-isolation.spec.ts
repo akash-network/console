@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProbeEvidenceNetShape } from "@src/workload-abuse/model-schemas";
 import { evaluateNetworkIsolation } from "./network-isolation";

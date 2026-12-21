@@ -58,7 +58,7 @@ runs:
     - name: Install Playwright Browsers
       shell: bash
       working-directory: apps/deploy-web
-      run: npx playwright install --no-shell chromium
+      run: bunx playwright install --no-shell chromium
     - name: Run e2e tests
       id: e2e-tests
       env:
@@ -76,7 +76,7 @@ runs:
         USER_DATA_DIR: ${{ runner.temp }}/chrome-profile-${{ github.run_id }}-${{ github.run_attempt }}
         CI: "true"
       shell: bash
-      run: npm run test:e2e --workspace=apps/deploy-web
+      run: bun run --cwd apps/deploy-web test:e2e
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       id: playwright-report
       if: ${{ !cancelled() }}

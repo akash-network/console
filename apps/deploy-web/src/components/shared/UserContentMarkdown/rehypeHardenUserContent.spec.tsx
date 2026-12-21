@@ -1,6 +1,6 @@
 import ReactMarkdown from "react-markdown";
+import { describe, expect, it } from "bun:test";
 import remarkGfm from "remark-gfm";
-import { describe, expect, it } from "vitest";
 
 import { LEAVES_CONSOLE_MARK, rehypeHardenUserContent, USER_CONTENT_LINK_REL } from "./rehypeHardenUserContent";
 
@@ -250,7 +250,7 @@ describe(rehypeHardenUserContent.name, () => {
       expect(tree.children?.[0].properties?.rel).not.toBe(USER_CONTENT_LINK_REL);
     });
 
-    it.each([undefined, 42, ["https://example.com/"]])("unlinks a link whose address is %j rather than text", href => {
+    it.each([[undefined], [42], [["https://example.com/"]]])("unlinks a link whose address is %j rather than text", href => {
       const tree = transform([element("a", { href }, [{ type: "text", value: "Docs" }])]);
 
       expect(tree.children).toEqual([{ type: "text", value: "Docs" }]);

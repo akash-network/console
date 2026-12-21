@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { RequestedHardware } from "@src/hardware-request/repositories/hardware-request/hardware-request.repository";
 import { buildUnmetDemandReport, type GpuVariantSupply, type MarketPrice, type UnmetDemandSummary } from "./unmet-demand-report";

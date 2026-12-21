@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import { ReferralRepository } from "@src/affiliate/repositories/referral/referral.repository";
@@ -129,7 +129,7 @@ describe("GET /v1/referral", () => {
       : undefined;
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
-      header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
+      header.replace(/^Bearer +/i, "") === token ? user.userId! : ((await otherTokens?.(header)) ?? null)
     );
 
     return { user, token };

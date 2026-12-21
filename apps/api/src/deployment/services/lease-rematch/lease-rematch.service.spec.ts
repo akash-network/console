@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentInfo } from "@akashnetwork/http-sdk";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import type { ManagedSignerService } from "@src/billing/services";

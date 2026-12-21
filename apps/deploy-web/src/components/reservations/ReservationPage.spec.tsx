@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { DEPENDENCIES } from "./ReservationPage";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantConversationClient } from "@src/services/assistant-conversation/assistant-conversation-client";
 import type { AssistantClientToolRequest, AssistantContext, AssistantStreamEvent } from "@src/types/assistant";

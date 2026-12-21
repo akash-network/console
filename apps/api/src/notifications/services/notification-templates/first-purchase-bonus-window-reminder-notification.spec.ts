@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { firstPurchaseBonusWindowReminderNotification } from "./first-purchase-bonus-window-reminder-notification";
 

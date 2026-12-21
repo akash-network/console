@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import { INTERNAL_TOKEN_HEADER } from "@src/middlewares/internal-token/internal-token.middleware";

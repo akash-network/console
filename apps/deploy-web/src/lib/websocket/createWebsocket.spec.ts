@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
+import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 
 import { wait } from "@src/utils/timer";
 import { createWebsocket, waitForEvent } from "./createWebsocket";
@@ -64,7 +64,7 @@ describe(createWebsocket.name, () => {
       await vi.advanceTimersByTimeAsync(30_000);
       expect(websocket.send).toHaveBeenCalledTimes(3);
 
-      expect((websocket.send as Mock).mock.calls).toEqual(Array.from({ length: 3 }, () => [JSON.stringify({ type: "ping" })]));
+      expect((websocket.send as ReturnType<typeof vi.fn>).mock.calls).toEqual(Array.from({ length: 3 }, () => [JSON.stringify({ type: "ping" })]));
     });
 
     it("stops sending pings after close", async () => {
@@ -127,7 +127,7 @@ describe(createWebsocket.name, () => {
       abortController.abort();
 
       expect(websocketFactory).toHaveBeenCalled();
-      const websocket = websocketFactory.mock.results[0].value;
+      const websocket = returnedValue(websocketFactory, 0);
       expect(websocket.close).not.toHaveBeenCalled();
     });
 
@@ -267,7 +267,7 @@ describe(createWebsocket.name, () => {
         wsEvents.addEventListener("error", onError);
 
         for (let i = 0; i < 7; i++) {
-          const ws = websocketFactory.mock.results.at(-1)!.value;
+          const ws = returnedValue(websocketFactory, -1);
           const errorPromise = new Promise(resolve => wsEvents.addEventListener("attempt-error", resolve));
           await Promise.all([dispatchWsEvent(ws, new Event("error")), vi.runOnlyPendingTimersAsync()]);
           await vi.runOnlyPendingTimersAsync();
@@ -284,7 +284,7 @@ describe(createWebsocket.name, () => {
         const websocketFactory = vi.fn(() => createWebsocketMock());
 
         createWebsocket({ websocketFactory });
-        const ws = websocketFactory.mock.results.at(-1)!.value;
+        const ws = returnedValue(websocketFactory, -1);
 
         await dispatchWsEvent(ws, new Event("open"));
         await dispatchWsEvent(ws, new CloseEvent("close"));
@@ -302,9 +302,9 @@ describe(createWebsocket.name, () => {
 
         createWebsocket({ websocketFactory, shouldRetry });
 
-        await Promise.all([dispatchWsEvent(websocketFactory.mock.results.at(-1)!.value, new Event("error")), vi.runOnlyPendingTimersAsync()]);
+        await Promise.all([dispatchWsEvent(returnedValue(websocketFactory, -1), new Event("error")), vi.runOnlyPendingTimersAsync()]);
         const closeEvent = new CloseEvent("close", { reason: "fatal", code: 22 });
-        await Promise.all([dispatchWsEvent(websocketFactory.mock.results.at(-1)!.value, closeEvent), vi.runOnlyPendingTimersAsync()]);
+        await Promise.all([dispatchWsEvent(returnedValue(websocketFactory, -1), closeEvent), vi.runOnlyPendingTimersAsync()]);
 
         await vi.runOnlyPendingTimersAsync();
 
@@ -328,7 +328,7 @@ describe(createWebsocket.name, () => {
 
         createWebsocket({ websocketFactory, signal: abortController.signal });
 
-        await Promise.all([dispatchWsEvent(websocketFactory.mock.results.at(-1)!.value, new Event("error")), vi.runOnlyPendingTimersAsync()]);
+        await Promise.all([dispatchWsEvent(returnedValue(websocketFactory, -1), new Event("error")), vi.runOnlyPendingTimersAsync()]);
         expect(websocketFactory).toHaveBeenCalledTimes(1);
 
         abortController.abort();
@@ -349,7 +349,7 @@ describe(createWebsocket.name, () => {
 
         abortController.abort();
 
-        const ws = websocketFactory.mock.results.at(-1)!.value;
+        const ws = returnedValue(websocketFactory, -1);
         await Promise.all([dispatchWsEvent(ws, new CloseEvent("close")), vi.runOnlyPendingTimersAsync()]);
 
         expect(onError).not.toHaveBeenCalled();
@@ -440,3 +440,10 @@ describe(createWebsocket.name, () => {
     return { websocket, websocketFactory };
   }
 });
+
+/** The value the mock returned on call `index` (negative counts from the end); fails the test if that call threw or is still running. */
+function returnedValue<T extends () => unknown>(fn: Mock<T>, index: number): ReturnType<T> {
+  const result = fn.mock.results.at(index);
+  if (result?.type !== "return") throw new Error(`call ${index} did not return`);
+  return result.value;
+}

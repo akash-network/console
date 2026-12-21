@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { parseGPUAttributes } from "@src/mappers/gpu-attribute-parser/gpu-attribute-parser";
 import type { GroupSpecJSON } from "@src/mappers/groupspec-mapper/groupspec-mapper";

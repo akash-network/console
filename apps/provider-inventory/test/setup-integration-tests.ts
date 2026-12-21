@@ -4,7 +4,7 @@
  */
 import "reflect-metadata";
 
-import { beforeEach } from "vitest";
+import { beforeEach } from "bun:test";
 
 import { createTestDb } from "./setup-db";
 

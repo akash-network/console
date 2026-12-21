@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { ABUSE_LOCK_REASON } from "@src/workload-abuse/lib/abuse-lock-reason/abuse-lock-reason";
 import { DeletedAccountAbuseLockRepository } from "./deleted-account-abuse-lock.repository";

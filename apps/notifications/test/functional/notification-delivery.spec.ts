@@ -1,11 +1,11 @@
 import { faker } from "@faker-js/faker";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addHours, addMinutes } from "date-fns";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Err } from "ts-results";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config";
 import { NotificationHandler } from "@src/interfaces/notifications-events/handlers/notification/notification.handler";

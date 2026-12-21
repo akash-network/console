@@ -1,6 +1,6 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import type { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { groupSpecsRequestGpuInterconnect, INTERCONNECT_GROUP_ATTRIBUTE_KEY, sdlRequestsGpuInterconnect } from "./gpu-interconnect";
 

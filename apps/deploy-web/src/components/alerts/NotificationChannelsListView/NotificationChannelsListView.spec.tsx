@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { RemoveNotificationChannelResult } from "@src/components/alerts/NotificationChannelsListContainer/NotificationChannelsListContainer";
 import type { NotificationChannelsListViewProps } from "./NotificationChannelsListView";

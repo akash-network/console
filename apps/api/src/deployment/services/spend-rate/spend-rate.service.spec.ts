@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { organizationRules } from "@src/auth/services/ability/ability-rules";
 import type { AuthService } from "@src/auth/services/auth.service";

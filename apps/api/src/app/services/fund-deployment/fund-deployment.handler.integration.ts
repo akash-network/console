@@ -1,8 +1,8 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addHours } from "date-fns";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FundDeploymentCommand } from "@src/billing/commands/fund-deployment.command";
 import { WalletCreditsLowCheck } from "@src/billing/events/wallet-credits-low-check";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { DEFAULT_GPU_REQUEST_ROUTING_POLICY, gpuRequestRoutingPolicySchema, isDataCenterGpu, isSameGpuModel } from "./gpu-request-routing-policy";
 

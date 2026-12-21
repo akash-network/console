@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { subHours, subMinutes } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { BID_SCREENING_CONFIG, type BidScreeningConfig } from "@src/bid-screening/providers/config.provider";
 import { LOGGER_FACTORY } from "@src/core/providers/logging.provider";

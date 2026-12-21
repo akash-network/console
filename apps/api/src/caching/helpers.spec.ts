@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { cacheRegistry, NOMINAL_ENTRY_BYTES } from "./cache-registry";
 import { cacheEngine, cacheResponse, Memoize, memoizeAsync } from "./helpers";

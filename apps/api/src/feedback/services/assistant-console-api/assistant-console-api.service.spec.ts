@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type { OpenAPIObject } from "openapi3-ts/oas30";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";

@@ -1,10 +1,9 @@
 import type { Deployment, DeploymentGroup, Lease, Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { Block, Day } from "@akashnetwork/database/dbSchemas/base";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { CreationAttributes } from "sequelize";
 import { Op } from "sequelize";
 import { container } from "tsyringe";
-import type { Mock } from "vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
@@ -278,12 +277,12 @@ describe(UsageRepository.name, () => {
       const startDate = "2023-01-01";
       const endDate = "2023-01-01";
 
-      (userWalletRepository.findOneByAddress as Mock).mockResolvedValue({
+      (userWalletRepository.findOneByAddress as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 1,
         address: testAddress,
         createdAt: new Date("2024-11-01")
       });
-      (txManagerService.getDerivedWalletAddress as Mock).mockResolvedValue(oldAddress);
+      (txManagerService.getDerivedWalletAddress as ReturnType<typeof vi.fn>).mockResolvedValue(oldAddress);
 
       await createTestDay({
         date: new Date("2023-01-01"),
@@ -326,7 +325,7 @@ describe(UsageRepository.name, () => {
       const startDate = "2023-01-01";
       const endDate = "2023-01-01";
 
-      (userWalletRepository.findOneByAddress as Mock).mockResolvedValue({
+      (userWalletRepository.findOneByAddress as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 1,
         address: testAddress,
         createdAt: new Date("2025-12-01")

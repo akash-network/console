@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { AKASH_SKILL_KNOWLEDGE_DOCUMENTS, AKASH_SKILL_KNOWLEDGE_SOURCE } from "./akash-skill-knowledge.gen";
 import { ASSISTANT_KNOWLEDGE_VERSION, assistantKnowledge, chunkDocument, KnowledgeIndex, tokenize } from "./assistant-knowledge";

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";
 import type { EventPayload } from "@src/core";

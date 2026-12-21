@@ -1,6 +1,6 @@
 import React from "react";
 import type { TemplateHardware } from "@akashnetwork/http-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import { TemplateCard } from "./TemplateCard";

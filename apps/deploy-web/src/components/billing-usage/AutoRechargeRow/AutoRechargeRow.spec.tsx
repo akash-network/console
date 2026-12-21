@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import { UrlService } from "@src/utils/urlUtils";
 import { AutoRechargeRow, DEPENDENCIES } from "./AutoRechargeRow";
@@ -377,7 +377,7 @@ describe(AutoRechargeRow.name, () => {
           isLoading: input.isWalletSettingsLoading ?? false
         }),
       useWeeklyDeploymentCostQuery: vi.fn(() =>
-        mock<ReturnType<typeof DEPENDENCIES.useWeeklyDeploymentCostQuery>>({ data: input.isWeeklyCostLoading ? undefined : input.weeklyCost ?? 5 })
+        mock<ReturnType<typeof DEPENDENCIES.useWeeklyDeploymentCostQuery>>({ data: input.isWeeklyCostLoading ? undefined : (input.weeklyCost ?? 5) })
       ),
       useWalletSettingsMutations: () =>
         mock<ReturnType<typeof DEPENDENCIES.useWalletSettingsMutations>>({

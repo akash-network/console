@@ -1,9 +1,9 @@
+import { describe, expect, it, onTestFinished } from "bun:test";
 import dns from "node:dns";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { BlockList } from "node:net";
 import { gzipSync } from "node:zlib";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { createProviderFetch } from "./fetch";
 import { createForbidPrivateNetworkLookup } from "./private-network";

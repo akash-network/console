@@ -38,6 +38,11 @@ jobs:
         with:
           node-version-file: "package.json"
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: "package.json"
+
       - name: Restore Dependencies Cache
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         id: deps-cache
@@ -45,12 +50,12 @@ jobs:
           path: |
             node_modules
             packages/releaser/node_modules
-          key: deps-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: deps-bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
       - name: Install Dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
         run: |
-          npm run safe-install -- -w packages/releaser
+          bun install --frozen-lockfile --filter "./packages/releaser"
 
       - name: Get Version and Changelog Updates
         id: bumps

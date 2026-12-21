@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { ViewPanel } from "./ViewPanel";
 

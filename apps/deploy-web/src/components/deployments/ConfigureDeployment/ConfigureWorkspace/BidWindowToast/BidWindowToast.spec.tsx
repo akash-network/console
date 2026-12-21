@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PlacementType } from "@src/types";
 import type { DeploymentFlowPhase } from "../../useDeploymentFlow/useDeploymentFlow";
@@ -120,7 +120,7 @@ describe(BidWindowToast.name, () => {
         dseq="42"
         sdl="the-sdl"
         placements={placements}
-        expiry={overrides.expiry === undefined ? input.expiry ?? null : overrides.expiry}
+        expiry={overrides.expiry === undefined ? (input.expiry ?? null) : overrides.expiry}
         noBidsReceived={input.noBidsReceived ?? false}
         dependencies={dependencies}
       />

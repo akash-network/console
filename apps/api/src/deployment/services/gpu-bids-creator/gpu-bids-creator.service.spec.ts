@@ -1,10 +1,10 @@
 import { Source } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import type { GroupSpec, MsgCloseDeployment, MsgCreateDeployment, QueryDeploymentResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { Bid, QueryBidResponse, QueryBidsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import type { DeliverTxResponse, SigningStargateClient } from "@cosmjs/stargate";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
@@ -380,7 +380,9 @@ describe(GpuBidsCreatorService.name, () => {
     await expect(service.createGpuBids()).rejects.toThrow("1 of 2 gpu check deployments failed");
 
     expect(closedDseqs(signingClient)).toHaveLength(2);
-    expect(gpuBidCheckRepository.insertMany).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ provider: "akash1bidder", model: "model10", bid: true })]);
+    expect(gpuBidCheckRepository.insertMany).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ provider: "akash1bidder", model: "model10", bid: true })
+    ]);
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ event: "GPU_CHECK_BATCH_FAILED", models: expect.arrayContaining(["model0"]), error: new Error("rpc unavailable") })
     );

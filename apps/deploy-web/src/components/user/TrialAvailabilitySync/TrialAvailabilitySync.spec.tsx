@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiManagedWalletOutput } from "@akashnetwork/http-sdk";
 import type { LoggerService } from "@akashnetwork/logging";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { CustomUserProfile } from "@src/types/user";
 import { type DEPENDENCIES, MAX_PROFILE_RECHECKS, PROFILE_RECHECK_DELAY_MS, TrialAvailabilitySync } from "./TrialAvailabilitySync";

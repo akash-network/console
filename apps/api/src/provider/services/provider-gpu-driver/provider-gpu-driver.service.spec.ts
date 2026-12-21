@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { differenceInDays } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import type { DeploymentSettingRepository, RecentNvidiaDriver } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";

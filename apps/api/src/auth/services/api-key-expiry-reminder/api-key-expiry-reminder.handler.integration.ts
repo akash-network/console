@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import { addDays, subMinutes } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { JOB_NAME } from "@src/core";

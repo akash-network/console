@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import type { Mock } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Context, Next } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { container } from "tsyringe";
-import type { Mock } from "vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "../../../auth/services/auth.service";
 import type { FeatureFlagValue } from "../../services/feature-flags/feature-flags";

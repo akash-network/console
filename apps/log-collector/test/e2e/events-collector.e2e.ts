@@ -7,7 +7,7 @@
  *   3. k8s/.env.local with at least: DD_SITE, DD_API_KEY, STDOUT=true, POD_LABEL_SELECTOR=app=log-target
  *
  * Run:
- *   npm run test:e2e
+ *   bun run test:e2e
  *
  * Optional env vars (via k8s/.env.local or exported):
  *   DD_APP_KEY  — Datadog application key. When set, the Datadog delivery test runs.
@@ -15,10 +15,10 @@
  */
 import { config } from "@dotenvx/dotenvx";
 import { AppsV1Api, CoreV1Api, Exec, KubeConfig, RbacAuthorizationV1Api } from "@kubernetes/client-node";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { beforeAll, describe, expect, it } from "vitest";
 
 config({ path: path.resolve(__dirname, "../../k8s/.env.local"), quiet: true });
 

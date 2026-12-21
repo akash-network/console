@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { deploymentCloseDedupeKeyOf } from "@src/activity/lib/dedupe-key/dedupe-key";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";

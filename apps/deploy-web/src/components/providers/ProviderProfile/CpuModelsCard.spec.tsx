@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProviderCpuModel } from "@src/types/provider";
 import { CpuModelsCard, formatBaseFrequency, formatCpuDetails, formatCpuGeneration, formatUnreportedNodesNote } from "./CpuModelsCard";

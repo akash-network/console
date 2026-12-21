@@ -1,7 +1,7 @@
 import type { FC } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { dehydrateVisitorQueries } from "@src/components/templates/visitorPages/dehydrateVisitorQueries";
 import type { DEPENDENCIES } from "./AppQueryClientProvider";

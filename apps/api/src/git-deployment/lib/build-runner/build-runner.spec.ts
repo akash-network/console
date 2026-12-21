@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, setDefaultTimeout } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -6,7 +7,6 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { BUILD_RUNNER_SCRIPT, buildRunnerEnv, type BuildRunnerInput } from "./build-runner";
 
@@ -105,7 +105,9 @@ const REPORT_TOKEN = "report-token_0123-abcd";
 const REGISTRY_CREDENTIALS = { host: "registry.example.com", username: "builder", password: "s3cret" };
 const PUSHED_DIGEST = `sha256:${"c0ffee".repeat(10)}abcd`;
 
-describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
+setDefaultTimeout(20_000);
+
+describe("BUILD_RUNNER_SCRIPT", () => {
   it("sends the report token and the content type to Console in curl's config on stdin, off curl's command line", async () => {
     const { requests, commands, exitCode } = await setup({});
 

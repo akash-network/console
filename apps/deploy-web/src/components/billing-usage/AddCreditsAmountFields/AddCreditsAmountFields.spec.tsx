@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AddCreditsAmountValue } from "./AddCreditsAmountFields";
 import { AddCreditsAmountFields } from "./AddCreditsAmountFields";

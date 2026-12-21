@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { GlobeProvider } from "./clusterProviders";
 import { clusterProviders, clusterRadiusForZoom, UNKNOWN_LOCATION_LABEL } from "./clusterProviders";

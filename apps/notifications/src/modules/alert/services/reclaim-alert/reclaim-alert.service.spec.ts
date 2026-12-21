@@ -1,9 +1,9 @@
 import { LeaseClosedReason } from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import moduleConfig, { type AlertConfig } from "@src/modules/alert/config";

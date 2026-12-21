@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { DeploymentRepository, type GpuDeploymentOwner } from "./deployment.repository";

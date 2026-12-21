@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addHours } from "date-fns";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { AssistantProblemReportRepository } from "@src/feedback/repositories/assistant-problem-report/assistant-problem-report.repository";

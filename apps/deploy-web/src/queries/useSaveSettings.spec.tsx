@@ -1,11 +1,11 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import { CustomSnackbarProvider } from "@akashnetwork/ui/context";
 import type { UserProviderProps } from "@auth0/nextjs-auth0/client";
 import { UserProvider } from "@auth0/nextjs-auth0/client";
 import { QueryClient } from "@tanstack/react-query";
 import type { AxiosInstance } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Props as ServicesProviderProps } from "@src/context/ServicesProvider";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";

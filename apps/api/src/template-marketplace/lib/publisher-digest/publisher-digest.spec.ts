@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { InsightTotals, TemplateInsights } from "@src/template-marketplace/lib/template-insights/template-insights";
 import { crossedMilestone, digestEntryOf, digestWeekEndingBefore, nextDigestRunAt } from "./publisher-digest";

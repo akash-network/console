@@ -1,8 +1,8 @@
+import type { Mock } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { hoursToMilliseconds } from "date-fns";
 import { and, eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import type { MockInstance } from "vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { POSTGRES_DB, resolveTable } from "@src/core";
@@ -168,7 +168,7 @@ describe(ExpiringDeploymentsNotifierService.name, () => {
   }
 
   /** The sweep is account-wide and the suite shares one database, so every count is scoped to one deployment. */
-  function countNotificationsFor(createNotification: MockInstance<NotificationService["createNotification"]>, dseq: string) {
+  function countNotificationsFor(createNotification: Mock<NotificationService["createNotification"]>, dseq: string) {
     return createNotification.mock.calls.filter(([notification]) => notification.payload.description.includes(`<strong>${dseq}</strong>`)).length;
   }
 

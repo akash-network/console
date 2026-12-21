@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { OFFICIAL_TEMPLATE_HOLD_REASON } from "./version-hold-reasons";
 import { createVersionReviewRequiredError, TEMPLATE_VERSION_REVIEW_REQUIRED_ERROR_CODE } from "./version-review-required-error";

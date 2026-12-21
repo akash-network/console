@@ -1,9 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import { AxiosError } from "axios";
+import { describe, expect, it, vi } from "bun:test";
 import { HTTPException } from "hono/http-exception";
 import createHttpError from "http-errors";
 import { PostgresError } from "postgres";
-import { describe, expect, it, vi } from "vitest";
 
 import type { AppContext } from "../../types/app-context";
 import { HonoErrorHandlerService } from "./hono-error-handler.service";

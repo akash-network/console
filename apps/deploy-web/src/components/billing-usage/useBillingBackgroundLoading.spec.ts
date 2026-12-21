@@ -1,5 +1,5 @@
 import type { useIsFetching } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { QueryKeys } from "@src/queries/queryKeys";
 import type { DEPENDENCIES } from "./useBillingBackgroundLoading";

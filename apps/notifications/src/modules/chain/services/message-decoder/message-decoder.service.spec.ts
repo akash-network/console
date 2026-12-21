@@ -2,7 +2,7 @@ import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { RegistryProvider } from "@src/modules/chain/providers/registry.provider";
 import { MessageDecoderService } from "./message-decoder.service";

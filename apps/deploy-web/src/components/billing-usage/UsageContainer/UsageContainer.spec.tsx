@@ -1,7 +1,7 @@
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { endOfDay, startOfDay } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { UsageHistory, UsageHistoryStats } from "@src/types";
 import type { DeploymentSpendReport } from "@src/types/deployment-spend";

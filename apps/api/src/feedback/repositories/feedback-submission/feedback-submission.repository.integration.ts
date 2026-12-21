@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { FeedbackSubmissionRepository } from "./feedback-submission.repository";
 

@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { CheckIcon } from "lucide-react";
-import { describe, expect, it, vi } from "vitest";
 
 import { ChoiceChips, ChoiceTiles, FieldGroup, MultiChoiceChips, OptionCards } from "./ChoiceControls";
 

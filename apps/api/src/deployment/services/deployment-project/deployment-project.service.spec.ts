@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { organizationRules } from "@src/auth/services/ability/ability-rules";
 import type { AuthService } from "@src/auth/services/auth.service";
@@ -239,7 +239,11 @@ describe(DeploymentProjectService.name, () => {
 
     it("refuses a viewer of a project", async () => {
       const projectId = faker.string.uuid();
-      const { service } = setup({ role: "viewer", withOrganizationRules: true, projectScope: createProjectsScope([projectId], { writableProjectIds: [projectId] }) });
+      const { service } = setup({
+        role: "viewer",
+        withOrganizationRules: true,
+        projectScope: createProjectsScope([projectId], { writableProjectIds: [projectId] })
+      });
 
       await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
     });
@@ -483,7 +487,11 @@ describe(DeploymentProjectService.name, () => {
       ? createMongoAbility<MongoAbility>(organizationRules(user, context, input.apiKeyProjectId ? { projectId: input.apiKeyProjectId } : undefined))
       : createMongoAbility<MongoAbility>([
           { action: "create", subject: "DeploymentSetting", conditions: { organizationId: context.organizationId, userId: user.id, ...projectConditions } },
-          { action: "create", subject: "Template", conditions: { organizationId: context.organizationId, projectId: { $in: input?.templateProjectIds ?? [] } } },
+          {
+            action: "create",
+            subject: "Template",
+            conditions: { organizationId: context.organizationId, projectId: { $in: input?.templateProjectIds ?? [] } }
+          },
           { action: "create", subject: "App", conditions: { organizationId: context.organizationId, ...projectConditions } }
         ]);
     const project = mock<ProjectOutput>({ id: faker.string.uuid(), organizationId: context.organizationId, name: faker.word.noun() });

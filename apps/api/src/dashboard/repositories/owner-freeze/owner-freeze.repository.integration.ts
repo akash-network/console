@@ -1,8 +1,8 @@
 import { MsgExec } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { TransactionEvent } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { OwnerFreezeRepository } from "./owner-freeze.repository";

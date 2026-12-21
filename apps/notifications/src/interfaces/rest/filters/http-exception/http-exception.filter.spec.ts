@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ArgumentsHost } from "@nestjs/common";
+import { describe, expect, it } from "bun:test";
 import type { Response } from "express";
 import { ZodValidationException } from "nestjs-zod";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 import { z } from "zod";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { recallImportProject, rememberImportProject } from "@src/components/apps/importProject/importProject";
 import type { DEPENDENCIES } from "./RepositorySource";
@@ -30,7 +30,11 @@ describe(RepositorySource.name, () => {
 
   it("explains that importing needs write access to a project when the API refuses the GitHub accounts for that reason", () => {
     setup({
-      connectionError: new ApiError(403, { code: "app_import_forbidden", message: "Importing a repository needs write access" }, "GET /v1/github/installations → 403")
+      connectionError: new ApiError(
+        403,
+        { code: "app_import_forbidden", message: "Importing a repository needs write access" },
+        "GET /v1/github/installations → 403"
+      )
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(

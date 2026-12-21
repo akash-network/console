@@ -1,8 +1,8 @@
 import React, { type ComponentPropsWithoutRef, forwardRef, type ReactElement } from "react";
 import { IntlProvider } from "react-intl";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { format, parseISO } from "date-fns";
 import { Bar, type BarProps } from "recharts";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { DailySpend, SpendSeries } from "./DailySpendChart";
 import { DailySpendChart, DailySpendTooltip, DEPENDENCIES } from "./DailySpendChart";

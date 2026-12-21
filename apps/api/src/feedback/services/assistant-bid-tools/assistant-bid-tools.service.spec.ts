@@ -1,6 +1,6 @@
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { BidController } from "@src/bid/controllers/bid/bid.controller";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";

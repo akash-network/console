@@ -1,9 +1,9 @@
 import { forwardRef, useEffect } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { TurnstileInstance } from "@marsidev/react-turnstile";
 import { type TurnstileProps } from "@marsidev/react-turnstile";
+import { describe, expect, it, vi } from "bun:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";

@@ -1,7 +1,7 @@
 import type { GetTxResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { SDKError, SDKErrorCode } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it } from "vitest";
-import { mockDeep } from "vitest-mock-extended";
+import { mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import { TxPresenceService } from "./tx-presence.service";

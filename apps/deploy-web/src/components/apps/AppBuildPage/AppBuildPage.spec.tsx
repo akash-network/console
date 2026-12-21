@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { App } from "../appBuild/appBuild";
 import { AppBuildPage, DEPENDENCIES } from "./AppBuildPage";
@@ -288,13 +288,13 @@ describe(AppBuildPage.name, () => {
     const NextSeo = vi.fn<typeof DEPENDENCIES.NextSeo>(() => <></>);
     const useAppQuery = vi.fn<typeof DEPENDENCIES.useAppQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAppQuery>>(), {
-        data: input.isAppLoading ? undefined : app ?? undefined,
+        data: input.isAppLoading ? undefined : (app ?? undefined),
         isLoading: input.isAppLoading ?? false
       })
     );
     const useAppBuildQuery = vi.fn<typeof DEPENDENCIES.useAppBuildQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAppBuildQuery>>(), {
-        data: input.isBuildLoading ? undefined : build ?? undefined,
+        data: input.isBuildLoading ? undefined : (build ?? undefined),
         isLoading: input.isBuildLoading ?? false
       })
     );

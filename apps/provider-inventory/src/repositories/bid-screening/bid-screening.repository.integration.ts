@@ -1,9 +1,9 @@
 import "@src/providers";
 
+import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { container } from "tsyringe";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseGPUAttributes } from "@src/mappers/gpu-attribute-parser/gpu-attribute-parser";
 import { parseStorageAttributes } from "@src/mappers/storage-attribute-parser/storage-attribute-parser";

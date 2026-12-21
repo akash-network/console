@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { TurnstileRef } from "@src/components/turnstile/Turnstile";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

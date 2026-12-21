@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { ShortcutsSheet } from "./ShortcutsSheet";
 

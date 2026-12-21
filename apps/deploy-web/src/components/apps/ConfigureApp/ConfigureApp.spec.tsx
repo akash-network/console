@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { RepositoryPreview } from "../appBuild/appBuild";
 import { ConfigureApp } from "./ConfigureApp";

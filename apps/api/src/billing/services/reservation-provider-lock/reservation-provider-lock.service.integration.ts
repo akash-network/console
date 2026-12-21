@@ -1,7 +1,7 @@
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import type { EncodeObject } from "@cosmjs/proto-signing";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import { RESERVATION_PROVIDER_LOCKED_MESSAGE, ReservationProviderLockService } from "./reservation-provider-lock.service";
@@ -44,7 +44,10 @@ describe(ReservationProviderLockService.name, () => {
     const { organization, user: owner } = await seedOrganizationWithOwner();
     const reservation = await seedReservation({ organizationId: organization.id });
     const { wallet: onDemandWallet } = await userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: owner.id });
-    const { wallet: reservationWallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id });
+    const { wallet: reservationWallet } = await userWalletRepository.getOrCreateForReservation({
+      reservationId: reservation.id,
+      organizationId: organization.id
+    });
 
     return { service: container.resolve(ReservationProviderLockService), reservation, onDemandWallet, reservationWallet };
   }

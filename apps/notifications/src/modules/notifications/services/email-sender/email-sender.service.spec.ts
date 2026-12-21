@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { SendgridMailClient } from "../sendgrid-mail-client/sendgrid-mail-client.service";

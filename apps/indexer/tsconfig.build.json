@@ -14,6 +14,6 @@
     "strict": true
   },
   "exclude": ["node_modules", "dist"],
-  "extends": "@akashnetwork/dev-config/tsconfig.base-node.json",
+  "extends": "../../packages/dev-config/tsconfig.base-node.json",
   "include": ["src/**/*"]
 }

@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { OperatorCard } from "./OperatorCard";
 
@@ -119,6 +119,6 @@ describe("OperatorCard", () => {
       akashVersion: "0.16.4",
       ...input.provider
     };
-    render(<OperatorCard provider={provider} kubeVersion={"kubeVersion" in input ? input.kubeVersion ?? null : "1.32"} />);
+    render(<OperatorCard provider={provider} kubeVersion={"kubeVersion" in input ? (input.kubeVersion ?? null) : "1.32"} />);
   }
 });

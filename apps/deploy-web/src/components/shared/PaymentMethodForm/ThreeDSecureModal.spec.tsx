@@ -1,6 +1,6 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DEPENDENCIES } from "./ThreeDSecureModal";
 import { ThreeDSecureModal } from "./ThreeDSecureModal";
@@ -84,7 +84,9 @@ describe(ThreeDSecureModal.name, () => {
   });
 
   it("reports a failed authentication challenge as a decline", async () => {
-    const confirmPayment = vi.fn().mockResolvedValue({ error: { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "Challenge failed." } });
+    const confirmPayment = vi
+      .fn()
+      .mockResolvedValue({ error: { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "Challenge failed." } });
     const { onError } = setup({ confirmPayment });
 
     expect(await screen.findByText("Challenge failed.")).toBeInTheDocument();

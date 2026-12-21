@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import type dns from "node:dns";
-import { describe, expect, it, vi } from "vitest";
 
 import { createPublicNetworkLookup, FORBIDDEN_ADDRESS_ERROR_CODE, isPublicAddress } from "./public-network";
 

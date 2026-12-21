@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentHttpService } from "@akashnetwork/http-sdk";
 import { AxiosError, AxiosHeaders } from "axios";
+import { describe, expect, it } from "bun:test";
 import { InternalServerError, ServiceUnavailable } from "http-errors";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
 import type { BalancesService } from "@src/billing/services/balances/balances.service";

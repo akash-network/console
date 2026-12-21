@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useImperativeHandle, useSyncExternalStore } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { BillingTransaction, PaymentMethod } from "@akashnetwork/http-sdk";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import type { QueryClient } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { getPaymentMethodDisplay } from "@src/components/shared/PaymentMethodCard/PaymentMethodCard";
 import type { WalletBalance } from "@src/hooks/useWalletBalance";
@@ -2964,7 +2964,7 @@ describe(AddCreditsForm.name, () => {
 
     // UseQueryResult is a discriminated union that neither mock<T>() nor a partial literal can satisfy
     const usePaymentMethodsQuery = (() => ({
-      data: input.isMethodsError ? undefined : input.paymentMethods ?? [],
+      data: input.isMethodsError ? undefined : (input.paymentMethods ?? []),
       isLoading: input.isLoadingMethods ?? false,
       isError: input.isMethodsError ?? false
     })) as unknown as typeof DEPENDENCIES.usePaymentMethodsQuery;

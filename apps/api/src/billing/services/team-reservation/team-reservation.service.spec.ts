@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type Stripe from "stripe";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ReservationOutput, ReservationRepository } from "@src/billing/repositories";
 import { TeamReservationService } from "./team-reservation.service";

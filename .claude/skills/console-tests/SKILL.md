@@ -95,12 +95,12 @@ it("updates both limits and isTrialing when endTrial is true", async () => { ...
 it("should return early when customer ID is missing", async () => { ... });
 ```
 
-### Mocking: `mock<T>()` from `vitest-mock-extended`
+### Mocking: `mock<T>()` from `@akashnetwork/dev-config/test/mock`
 
 Always use `mock<T>()` for typed mocks. Never use `jest.mock()` or `vi.mock()` for module-level mocking — it causes OOM with heavy component trees and couples tests to implementation details.
 
 ```typescript
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 const userRepository = mock<UserRepository>();
 const stripeService = mock<StripeService>();
@@ -133,15 +133,15 @@ const billingConfig = mockConfigService<BillingConfigService>({
 });
 ```
 
-### Vitest Imports
+### Test Imports
 
-Always explicitly import from `vitest`:
+Unit tests run on `bun test`. Always explicitly import from `bun:test`:
 
 ```typescript
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 ```
 
-Explicit imports make dependencies visible and simplify TypeScript types.
+Explicit imports make dependencies visible and simplify TypeScript types. The suites that still run on Vitest (integration, functional, Stryker's mutation runs) resolve `bun:test` through an alias, so the same import works there.
 
 ### No `if` Statements in Assertions
 
@@ -241,7 +241,7 @@ Key points:
 ## Notifications Tests (NestJS)
 
 - Use `@nestjs/testing` `Test.createTestingModule()` for DI
-- Use `MockProvider()` helper to create NestJS providers with `vitest-mock-extended` mocks
+- Use `MockProvider()` helper to create NestJS providers with `mock()` mocks from `@akashnetwork/dev-config/test/mock`
 - Functional tests use `supertest` with a real NestJS app and per-file test databases
 
 ## E2E / Playwright Tests
@@ -250,7 +250,7 @@ Key points:
 - `getByRole('button', { name: /Submit/ })` — don't add redundant `aria-label` to buttons that already have text
 - Page Objects abstract UI interactions but must NOT contain assertions
 - Use `waitFor(...)` instead of `setTimeout` — timeouts cause flakiness
-- No `console.log` or manual screenshots — use Playwright's built-in traces (`npx playwright --ui`)
+- No `console.log` or manual screenshots — use Playwright's built-in traces (`bunx playwright test --ui`)
 - No randomness in test data — it causes flaky failures
 - Use `Promise.all` with `context.waitForEvent("page")` for navigation patterns
 
@@ -268,8 +268,8 @@ Key points:
 
 Verify before committing:
 
-1. **Run the test suite** in the affected app: `npm test` (or `npm run test:unit` / `npm run test:functional` depending on scope)
-2. **Check for type errors**: `npx tsc --noEmit` in the app directory
-3. **Run the linter**: `npm run lint -- --quiet`
+1. **Run the test suite** in the affected app: `bun run test` (or `bun run test:unit` / `bun run test:functional` depending on scope)
+2. **Check for type errors**: `bunx tsc --noEmit` in the app directory
+3. **Run the linter**: `bun run lint --quiet`
 4. **Review test output** — ensure no skipped tests, no unexpected console warnings, and all assertions are meaningful (not just `expect(true).toBe(true)`)
 5. **Verify coverage** — the new test should cover the behavior described in the issue or PR, not just hit lines

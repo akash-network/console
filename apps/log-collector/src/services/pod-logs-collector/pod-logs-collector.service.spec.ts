@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { Log as K8sLog } from "@kubernetes/client-node";
 import { PassThrough } from "stream";
 import { container } from "tsyringe";
-import { mock } from "vitest-mock-extended";
 
 import { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
 import { FileDestinationService } from "@src/services/file-destination/file-destination.service";

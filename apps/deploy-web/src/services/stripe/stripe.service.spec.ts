@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Stripe } from "@stripe/stripe-js";
-import { describe, expect, it, type MockedFunction, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, type Mock, vi } from "bun:test";
 
 import type { StripeServiceDependencies } from "./stripe.service";
 import { StripeService } from "./stripe.service";
@@ -140,7 +140,7 @@ describe("StripeService", () => {
   });
 
   function setup(input: { publishableKey: string }) {
-    const mockLoadStripe = vi.fn() as MockedFunction<Required<StripeServiceDependencies>["loadStripe"]>;
+    const mockLoadStripe = vi.fn() as Mock<Required<StripeServiceDependencies>["loadStripe"]>;
     const mockStripeInstance = mock<Stripe>();
 
     const stripeService = new StripeService({

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DeploymentSpendRepository } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
 import { CHAIN_DB } from "@src/chain";

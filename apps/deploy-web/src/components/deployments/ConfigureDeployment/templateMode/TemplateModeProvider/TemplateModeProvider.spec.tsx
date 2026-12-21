@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TemplateAskedValue } from "@src/types/marketplace-template";
 import { defaultService } from "@src/utils/sdl/data";

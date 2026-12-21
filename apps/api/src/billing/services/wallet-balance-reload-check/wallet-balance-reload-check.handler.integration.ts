@@ -1,11 +1,11 @@
 import "@src/app/providers/jobs.provider";
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { WalletBalanceReloadCheck } from "@src/billing/events/wallet-balance-reload-check";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";

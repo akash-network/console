@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { CreateLogger } from "@src/core";
@@ -161,7 +161,7 @@ describe(LockBlockedDomainWalletHandler.name, () => {
       findNearestRule: vi
         .fn()
         .mockResolvedValue(
-          input.blockedDomain === undefined ? createBlockedEmailDomain({ domain: PAYLOAD.domain, status: "blocked" }) : input.blockedDomain ?? undefined
+          input.blockedDomain === undefined ? createBlockedEmailDomain({ domain: PAYLOAD.domain, status: "blocked" }) : (input.blockedDomain ?? undefined)
         )
     });
     const enforcementService = mock<TrialAbuseEnforcementService>({

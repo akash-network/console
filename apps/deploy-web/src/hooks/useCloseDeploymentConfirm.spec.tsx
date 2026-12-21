@@ -1,6 +1,6 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import { closeDeploymentRequestAtom } from "@src/store/closeDeploymentStore";

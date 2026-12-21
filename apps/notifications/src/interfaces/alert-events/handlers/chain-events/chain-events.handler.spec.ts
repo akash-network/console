@@ -1,7 +1,7 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker";

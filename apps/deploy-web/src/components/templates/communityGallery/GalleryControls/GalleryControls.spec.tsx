@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { GallerySort, GallerySource } from "@src/components/templates/communityGallery/galleryView";
 import { GallerySortControl, GallerySourceFilter } from "./GalleryControls";

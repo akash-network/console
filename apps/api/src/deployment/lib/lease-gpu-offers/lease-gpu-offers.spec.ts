@@ -1,5 +1,5 @@
 import type { Bid } from "@akashnetwork/http-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { LeaseGpuOffer } from "@src/deployment/model-schemas";
 import { isBidOf, mergeLeaseGpuOffers, readOfferedGpus, toLeaseGpuOffer } from "./lease-gpu-offers";

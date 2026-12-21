@@ -1,6 +1,6 @@
 import React from "react";
 import { DialogV2, DialogV2Content, DialogV2Title } from "@akashnetwork/ui/components";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { NotificationChannelFormProps } from "./NotificationChannelForm";
 import { NotificationChannelForm } from "./NotificationChannelForm";

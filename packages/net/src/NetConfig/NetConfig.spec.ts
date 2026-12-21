@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { netConfigData } from "../generated/netConfigData";
 import { NetConfig, type SupportedChainNetworks } from "./NetConfig";

@@ -1,6 +1,6 @@
 import type { Bid, QueryBidResponse, QueryBidsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import { findDeploymentBids } from "./find-deployment-bids";

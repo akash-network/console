@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { subDays } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import { providerUnreachableNotification } from "./provider-unreachable-notification";
 

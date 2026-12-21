@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { envSchema } from "@src/git-deployment/config/env.config";
@@ -154,8 +154,8 @@ describe(GithubSharedTokenBudget.name, () => {
     const context: { user?: UserOutput; organization?: OrganizationContext } = {};
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.hasContext.mockReturnValue(input.hasContext ?? true);
-    executionContextService.get.calledWith("CURRENT_USER").mockImplementation(() => context.user);
-    executionContextService.get.calledWith("ORGANIZATION_CONTEXT").mockImplementation(() => context.organization);
+    executionContextService.get.calledWith("CURRENT_USER").mockImplementation((() => context.user) as never);
+    executionContextService.get.calledWith("ORGANIZATION_CONTEXT").mockImplementation((() => context.organization) as never);
     let now = faker.date.recent().getTime();
     const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     onTestFinished(() => clock.mockRestore());

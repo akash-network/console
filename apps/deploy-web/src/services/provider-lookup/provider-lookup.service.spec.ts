@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AxiosInstance } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { ApiProviderList } from "@src/types/provider";
 import { MAX_ADDRESSES_PER_REQUEST, ProviderLookupService } from "./provider-lookup.service";

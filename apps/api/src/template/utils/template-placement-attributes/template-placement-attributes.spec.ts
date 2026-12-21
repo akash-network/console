@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { load } from "js-yaml";
-import { describe, expect, it } from "vitest";
 
 import { withoutPlacementAttributes } from "./template-placement-attributes";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Project } from "@src/types/project";
 import { UrlService } from "@src/utils/urlUtils";

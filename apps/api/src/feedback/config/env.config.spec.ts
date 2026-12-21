@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { DEFAULT_FEEDBACK_THEME_SCORE_WEIGHTS } from "../lib/feedback-theme-score/feedback-theme-score";
 import { envSchema, MAX_FEEDBACK_RETENTION_DAYS } from "./env.config";

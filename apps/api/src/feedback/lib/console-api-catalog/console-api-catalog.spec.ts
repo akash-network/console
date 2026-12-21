@@ -1,7 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { OpenAPIObject } from "openapi3-ts/oas30";
-import { describe, expect, it } from "vitest";
 
 import {
   ASSISTANT_READABLE_ROUTES,

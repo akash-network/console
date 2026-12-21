@@ -1,7 +1,7 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { WalletInitialized } from "@src/billing/repositories";
 import type { CreateLogger } from "@src/core";

@@ -1,8 +1,8 @@
 import { ForbiddenError } from "@casl/ability";
+import { describe, expect, it } from "bun:test";
 import { subMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import type { ApiPgDatabase } from "@src/core";

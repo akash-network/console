@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
 import type { K8sEventMessage, LogEntryMessage, ProviderProxyMessage, ProviderProxyService } from "@src/services/provider-proxy/provider-proxy.service";

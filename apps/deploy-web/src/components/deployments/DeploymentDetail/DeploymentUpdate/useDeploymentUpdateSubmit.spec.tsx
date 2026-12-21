@@ -1,6 +1,6 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { importDeploymentState } from "@src/components/deployments/ConfigureDeployment/importDeploymentState/importDeploymentState";
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";

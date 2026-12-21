@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { findThirdPartyMailProviders } from "./mail-provider";
 
@@ -8,10 +8,7 @@ describe(findThirdPartyMailProviders.name, () => {
   });
 
   it("names each provider once however many of its hosts the domain lists", () => {
-    expect(findThirdPartyMailProviders("farm.help", ["mx1.dispoemail.org", "mx2.dispoemail.org", "mx.tempbox.net"])).toEqual([
-      "dispoemail.org",
-      "tempbox.net"
-    ]);
+    expect(findThirdPartyMailProviders("farm.help", ["mx1.dispoemail.org", "mx2.dispoemail.org", "mx.tempbox.net"])).toEqual(["dispoemail.org", "tempbox.net"]);
   });
 
   it("leaves out the domain's own mail hosts, including those under its parent", () => {

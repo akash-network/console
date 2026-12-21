@@ -1,10 +1,10 @@
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { Bid, BidHttpService, LeaseHttpService, RpcLease } from "@akashnetwork/http-sdk";
 import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import type { PersonalWallet, WalletInitialized } from "@src/billing/repositories";

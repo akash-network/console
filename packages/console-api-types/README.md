@@ -27,10 +27,10 @@ The merged spec lives at `apps/api/swagger/openapi.json` (api routes + on-disk n
 
 ```sh
 # from repo root — rebuilds the api spec, then this package
-npm run sdk:gen
+bun run sdk:gen
 
 # or just this package, against the existing spec
-npm run generate -w @akashnetwork/console-api-types
+bun run --cwd packages/console-api-types generate
 ```
 
 `generate` runs:

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { LeaseGpusByLease } from "@src/deployment/services/lease-gpu/lease-gpu.service";
 import { toDeploymentListItem, withLeaseGpus } from "./deployment-list-item";

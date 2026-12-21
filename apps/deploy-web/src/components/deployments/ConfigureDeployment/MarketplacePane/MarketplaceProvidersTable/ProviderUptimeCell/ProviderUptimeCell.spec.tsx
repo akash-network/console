@@ -1,6 +1,6 @@
 import { IntlProvider } from "react-intl";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { BucketStatus, DayBucket, ProviderUptime } from "./deriveProviderUptime";
 import { ProviderUptimeCell } from "./ProviderUptimeCell";

@@ -1,11 +1,11 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { INestApplication } from "@nestjs/common";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import type { DocumentBuilder } from "@nestjs/swagger";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type fs from "fs";
 import type { cleanupOpenApiDoc } from "nestjs-zod";
 import type path from "path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { type SwaggerModuleAPI, SwaggerSetup } from "./swagger-setup";
 

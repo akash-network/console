@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { createStore } from "jotai";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { WalletBalance } from "@src/hooks/useWalletBalance";
 import type { TemplateCreation } from "@src/types";

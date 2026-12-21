@@ -1,6 +1,6 @@
 import React from "react";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { PaymentMethodsRow } from "./PaymentMethodsRow";
 
@@ -484,8 +484,8 @@ describe(PaymentMethodsRow.name, () => {
 function setup(
   input: {
     paymentMethod?: PaymentMethod;
-    onSetPaymentMethodAsDefault?: Mock;
-    onRemovePaymentMethod?: Mock;
+    onSetPaymentMethodAsDefault?: ReturnType<typeof vi.fn>;
+    onRemovePaymentMethod?: ReturnType<typeof vi.fn>;
     isDisabled?: boolean;
     isReadOnly?: boolean;
     dependencies?: typeof mockDependencies;

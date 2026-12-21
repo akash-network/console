@@ -1,8 +1,8 @@
 import type { AkashBlock as Block, Lease, Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { Day } from "@akashnetwork/database/dbSchemas/base";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CosmosHttpService } from "@akashnetwork/http-sdk";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";

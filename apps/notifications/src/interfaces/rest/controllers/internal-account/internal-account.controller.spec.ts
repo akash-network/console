@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { BadRequestException } from "@nestjs/common";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import type { AccountPurgeService } from "@src/interfaces/rest/services/account-purge/account-purge.service";

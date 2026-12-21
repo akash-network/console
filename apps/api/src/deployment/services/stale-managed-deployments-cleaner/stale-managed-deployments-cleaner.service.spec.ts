@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { BalanceHttpService, LeaseHttpService, LeaseState, RpcLease } from "@akashnetwork/http-sdk";
 import type { IndexedTx } from "@cosmjs/stargate";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { BillingConfig } from "@src/billing/providers";
 import type { ManagedWalletRef, UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";

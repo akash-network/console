@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { useServices } from "@src/context/ServicesProvider";
 import type { AssistantLiveHelpReason } from "@src/types/assistant";

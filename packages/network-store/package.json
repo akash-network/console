@@ -13,8 +13,8 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint .",
+    "format": "bun fmt --no-script .",
+    "lint": "bun lint --no-script .",
     "validate:types": "tsc --noEmit && echo"
   },
   "dependencies": {

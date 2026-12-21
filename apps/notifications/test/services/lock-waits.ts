@@ -1,6 +1,6 @@
+import { expect, vi } from "bun:test";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { expect, vi } from "vitest";
 
 export async function untilAQueryWaitsOnALock(db: NodePgDatabase<Record<string, unknown>>): Promise<void> {
   await vi.waitFor(

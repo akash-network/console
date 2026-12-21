@@ -1,9 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { WalletBalance } from "@src/hooks/useWalletBalance";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -1466,7 +1466,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-      const [sdl, options] = (flow.actions.deploy as Mock).mock.calls[0];
+      const [sdl, options] = (flow.actions.deploy as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(sdl).toContain("HF_TOKEN=ac-secret://HF_TOKEN");
       expect(sdl).toContain("ADMIN_EMAIL=admin@northwind.dev");
       expect(sdl).not.toContain("hf_secret");
@@ -1532,7 +1532,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-      const [sdl, options] = (flow.actions.deploy as Mock).mock.calls[0];
+      const [sdl, options] = (flow.actions.deploy as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(sdl).toContain("HF_TOKEN=ac-secret://HF_TOKEN");
       expect(options).toEqual({
         secrets: {},
@@ -1567,7 +1567,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
       expect(lastWorkspaceProps(ConfigureWorkspace).sdl).toContain("ENABLE_SIGNUP=false");
-      expect((flow.actions.deploy as Mock).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
+      expect((flow.actions.deploy as Mock<(sdl: string) => unknown>).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
     });
 
     it("starts over with an untouched yes/no as No when the configuration is reset", async () => {
@@ -2068,7 +2068,7 @@ function sealedSdlOf(sdl: string) {
   return generateSdl(importDeploymentState(sdl).values, { sealSecrets: true });
 }
 
-function creditsAddedCallbackOf(openAddCredits: Mock) {
+function creditsAddedCallbackOf(openAddCredits: ReturnType<typeof vi.fn>) {
   return (openAddCredits.mock.calls[0][0] as { onCreditsAdded: () => void }).onCreditsAdded;
 }
 

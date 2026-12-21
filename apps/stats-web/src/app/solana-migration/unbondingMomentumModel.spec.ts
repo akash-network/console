@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { UnbondingBar } from "./unbondingMomentumModel";
 import { fitUnbondingBars, niceTicks, placeMilestoneMarkers, slotIndexAt, toUnbondingBars, toUnbondingCards, UNBONDING_VIEWS } from "./unbondingMomentumModel";

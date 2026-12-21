@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { ASSISTANT_KNOWLEDGE_VERSION } from "@src/feedback/lib/assistant-knowledge/assistant-knowledge";
 import {

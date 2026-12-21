@@ -1,6 +1,6 @@
 import React from "react";
 import { IntlProvider } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DeploymentSpendRow } from "@src/components/billing-usage/UsageContainer/teamUsage";
 import type { DeploymentSpendListProps } from "./DeploymentSpendList";

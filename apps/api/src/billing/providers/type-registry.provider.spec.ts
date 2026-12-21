@@ -1,8 +1,8 @@
 import * as v1beta1 from "@akashnetwork/akash-api/v1beta1";
 import type * as v1beta2 from "@akashnetwork/akash-api/v1beta2";
 import * as v1beta3 from "@akashnetwork/akash-api/v1beta3";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import type { Registry } from "./type-registry.provider";
 import { TYPE_REGISTRY } from "./type-registry.provider";

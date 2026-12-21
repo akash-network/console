@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { describe, expect, it } from "vitest";
 
 import { setup as prepareTemplates } from "../global-setup-db";
 import { markLastUsed } from "./stale-test-databases";

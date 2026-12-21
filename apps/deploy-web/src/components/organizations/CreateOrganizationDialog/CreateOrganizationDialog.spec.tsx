@@ -1,8 +1,8 @@
 import { forwardRef, useImperativeHandle } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { StripeService } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { INVALID_EMAIL_MESSAGE } from "@src/components/organizations/emailAddress";
 import type { NewCardHandle } from "@src/components/organizations/NewCardFields/NewCardFields";
@@ -429,7 +429,7 @@ describe("CreateOrganizationDialog", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(stripe.createSetupIntent).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Create organization" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Create organization" })).toBeEnabled();
   });
 
   it("closes when cancelled, from its close button and with Escape", async () => {

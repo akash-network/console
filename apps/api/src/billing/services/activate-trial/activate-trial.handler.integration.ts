@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TrialStartedHandler } from "@src/app/services/trial-started/trial-started.handler";
 import { ActivateTrial } from "@src/billing/events/activate-trial";

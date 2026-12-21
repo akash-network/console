@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WalletBalanceReloadCheck } from "@src/billing/events/wallet-balance-reload-check";
 import { WalletBalanceReloadCheckHandler } from "@src/billing/services/wallet-balance-reload-check/wallet-balance-reload-check.handler";
@@ -81,9 +81,9 @@ describe(AccountStatusChangedHandler.name, () => {
     expect(await findJobRows(ApplyAccountTermination[JOB_NAME], { singletonKey: applyAccountTerminationKeyFor(user.id) })).toEqual([
       expect.objectContaining({ state: "created", data: { userId: user.id, forfeitCredits: true, version: 1 } })
     ]);
-    expect(
-      await findJobRows(BlockEmailDomainOfTerminatedAccount[JOB_NAME], { singletonKey: blockEmailDomainOfTerminatedAccountKeyFor(user.id) })
-    ).toEqual([expect.objectContaining({ state: "created", data: { userId: user.id, version: 1 } })]);
+    expect(await findJobRows(BlockEmailDomainOfTerminatedAccount[JOB_NAME], { singletonKey: blockEmailDomainOfTerminatedAccountKeyFor(user.id) })).toEqual([
+      expect.objectContaining({ state: "created", data: { userId: user.id, version: 1 } })
+    ]);
   });
 
   it("queues the next auto-recharge check of a reinstated user whose own wallet has auto-recharge on", async () => {

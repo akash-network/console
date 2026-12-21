@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger } from "@src/core";
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
@@ -116,7 +116,7 @@ describe(HardwareRequestApprovalRequestHandler.name, () => {
           })
     );
     const userRepository = mock<UserRepository>();
-    userRepository.findById.mockResolvedValue(input.requestedBy === undefined ? createUser({ username: "jane" }) : input.requestedBy ?? undefined);
+    userRepository.findById.mockResolvedValue(input.requestedBy === undefined ? createUser({ username: "jane" }) : (input.requestedBy ?? undefined));
     const organizationMemberRepository = mock<OrganizationMemberRepository>();
     organizationMemberRepository.findAllWithUsers.mockResolvedValue(
       input.members ?? [member({ userId: "owner-1", role: "owner", email: "owner@example.com" })]

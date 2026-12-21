@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AvailableGpuVendor } from "@src/queries/usePlacementOptions";
 import type { GpuVendor } from "@src/types/gpu";

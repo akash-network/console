@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { NOTIFICATIONS_CONFIG } from "@src/notifications/providers/notifications-config.provider";

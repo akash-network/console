@@ -1,6 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
 import type { GeoPermissibleObjects } from "d3-geo";
 import type { feature } from "topojson-client";
-import { describe, expect, it, vi } from "vitest";
 
 import { createLandShapeLoader, useLandShape } from "./useLandShape";
 

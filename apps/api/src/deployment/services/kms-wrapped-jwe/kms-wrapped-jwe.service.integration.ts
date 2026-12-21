@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { KeyManagementServiceClient } from "@google-cloud/kms";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { CompactEncrypt, decodeProtectedHeader } from "jose";
 import { createPublicKey, randomUUID } from "node:crypto";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

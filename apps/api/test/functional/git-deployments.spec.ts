@@ -1,10 +1,10 @@
 import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import { generateKeyPairSync } from "node:crypto";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";

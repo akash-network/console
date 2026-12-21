@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { COMMUNITY_TRUST_LABEL, isListedInGallery, OFFICIAL_TRUST_LABEL, toPublisherPreviewContent, toTemplatePreviewContent } from "./preview-image-content";
 import { isRenderableCharacter, listRenderableCharacters } from "./preview-image-text";

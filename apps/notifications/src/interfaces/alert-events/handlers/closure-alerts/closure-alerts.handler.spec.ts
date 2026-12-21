@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import type { BrokerService } from "@src/infrastructure/broker";

@@ -1,8 +1,8 @@
 import React from "react";
 import { useForm } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DEPENDENCIES } from "./AutoRechargeSettingsPopup";
 import { AutoRechargeSettingsPopup } from "./AutoRechargeSettingsPopup";
@@ -312,7 +312,7 @@ describe(AutoRechargeSettingsPopup.name, () => {
     threshold?: number;
     amount?: number;
     onClose?: () => void;
-    enqueueSnackbar?: Mock;
+    enqueueSnackbar?: ReturnType<typeof vi.fn>;
     upsertMutate?: ReturnType<typeof vi.fn>;
     isPending?: boolean;
     weeklyCost?: number;
@@ -339,7 +339,7 @@ describe(AutoRechargeSettingsPopup.name, () => {
       });
 
     const useWeeklyDeploymentCostQuery = vi.fn(() =>
-      mock<ReturnType<typeof DEPENDENCIES.useWeeklyDeploymentCostQuery>>({ data: input.isWeeklyCostLoading ? undefined : input.weeklyCost ?? 42 })
+      mock<ReturnType<typeof DEPENDENCIES.useWeeklyDeploymentCostQuery>>({ data: input.isWeeklyCostLoading ? undefined : (input.weeklyCost ?? 42) })
     );
 
     const dependencies = {

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CreateLogger } from "@akashnetwork/logging";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ReferralRepository } from "@src/affiliate/repositories/referral/referral.repository";
 import type { AffiliateService } from "@src/affiliate/services/affiliate/affiliate.service";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { load } from "js-yaml";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { SdlPatchService } from "@src/deployment/services/sdl-patch/sdl-patch.service";
 import type { TemplateGalleryService } from "@src/template/services/template-gallery/template-gallery.service";

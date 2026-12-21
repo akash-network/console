@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { addHours, subDays } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { Activities, type ActivityStatus } from "@src/activity/model-schemas";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";

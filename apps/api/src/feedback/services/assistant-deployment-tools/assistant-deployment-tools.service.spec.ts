@@ -1,7 +1,7 @@
 import { yaml } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ActivityController } from "@src/activity/controllers/activity/activity.controller";
 import type { ActivityResponse } from "@src/activity/http-schemas/activity.schema";

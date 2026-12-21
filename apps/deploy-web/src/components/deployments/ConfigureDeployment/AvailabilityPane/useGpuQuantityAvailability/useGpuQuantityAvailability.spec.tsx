@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { KeyedScreeningRequest, ScreeningRequest } from "@src/queries/useScreenedProviders";
 import { SCREENING_DEBOUNCE_MS } from "@src/queries/useScreenedProviders";
@@ -99,7 +99,7 @@ describe(useGpuQuantityAvailability.name, () => {
       ]
     };
     const useScreenedProviderCounts = vi.fn((requests: KeyedScreeningRequest[]) =>
-      requests.map(({ request }) => ({ count: request ? input.screened[unitsOf(request)] ?? null : null, gpuCount: null, isLoading: false }))
+      requests.map(({ request }) => ({ count: request ? (input.screened[unitsOf(request)] ?? null) : null, gpuCount: null, isLoading: false }))
     );
     const dependencies: typeof DEPENDENCIES = { useScreenedProviderCounts };
     let formMethods: UseFormReturn<SdlBuilderFormValuesType> | undefined;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { OrganizationActivity } from "@src/types/organization-activity";
 import { RecentActivityFeed } from "./RecentActivityFeed";

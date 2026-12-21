@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CreditsAdded } from "@src/billing/events/credits-added";
 import { StripeTransactionRepository } from "@src/billing/repositories";

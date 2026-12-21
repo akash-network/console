@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { type ApiTransaction, TxService } from "@src/core/services/tx/tx.service";
 import { GpuWaitlistPoolRepository } from "./gpu-waitlist-pool.repository";

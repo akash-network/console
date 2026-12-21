@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { Ok } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DataKeyRewrapReport, DataKeyRewrapService } from "@src/secret/services/data-key-rewrap/data-key-rewrap.service";
 import { DataKeyRewrapController } from "./data-key-rewrap.controller";

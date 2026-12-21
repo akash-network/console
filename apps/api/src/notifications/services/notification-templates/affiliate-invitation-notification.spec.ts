@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AffiliateTerms } from "@src/affiliate/lib/affiliate-terms/affiliate-terms";
 import { affiliateInvitationNotification } from "./affiliate-invitation-notification";

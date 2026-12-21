@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type {
   AbandonedAttemptKind,
@@ -1044,7 +1044,7 @@ describe(useAutoDeploymentFlow.name, () => {
     const useQuoteExpiry: typeof DEPENDENCIES.useQuoteExpiry = () => input?.quoteExpiry ?? null;
 
     const useFollowAutoLease = vi.fn((autoLeasedDseq: string | null): AutoLeaseProgress | null =>
-      autoLeasedDseq ? input?.autoLease ?? { phase: "creating", providers: [] } : null
+      autoLeasedDseq ? (input?.autoLease ?? { phase: "creating", providers: [] }) : null
     );
 
     const analyticsService = mock<ReturnType<typeof DEPENDENCIES.useServices>["analyticsService"]>();

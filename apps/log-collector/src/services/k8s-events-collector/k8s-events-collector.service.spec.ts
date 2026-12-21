@@ -1,5 +1,5 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CoreV1Event, Watch } from "@kubernetes/client-node";
-import { mock } from "vitest-mock-extended";
 
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
 import type { FileDestinationService } from "@src/services/file-destination/file-destination.service";

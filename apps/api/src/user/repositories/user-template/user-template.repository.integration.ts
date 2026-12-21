@@ -1,8 +1,8 @@
 import { createMongoAbility, ForbiddenError, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
 import { TxService } from "@src/core/services";

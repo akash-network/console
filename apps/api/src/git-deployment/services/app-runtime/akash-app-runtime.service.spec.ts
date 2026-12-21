@@ -1,10 +1,10 @@
 import type { Deployment } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
 import { dump, load } from "js-yaml";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AbilityService } from "@src/auth/services/ability/ability.service";
 import type { WalletInitialized } from "@src/billing/repositories/user-wallet/user-wallet.repository";
@@ -768,7 +768,7 @@ describe(AkashAppRuntimeService.name, () => {
   });
 
   function setup(input: { user?: UserOutput | null; auditors?: string[]; config?: Partial<GitDeploymentConfig> } = {}) {
-    const user = input.user === null ? undefined : input.user ?? createUser();
+    const user = input.user === null ? undefined : (input.user ?? createUser());
     const context = createOrganizationContext();
     const ability = createMongoAbility([{ action: "manage", subject: "all" }]);
     const deploymentWriterService = mock<DeploymentWriterService>();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { buildDeployBadge, isDeployBadgeArrival } from "./deployBadge";
 
@@ -27,7 +27,7 @@ describe(isDeployBadgeArrival.name, () => {
     expect(isDeployBadgeArrival("badge")).toBe(true);
   });
 
-  it.each([undefined, "", "newsletter", ["badge"], "Badge"])("ignores %j", source => {
+  it.each([[undefined], [""], ["newsletter"], [["badge"]], ["Badge"]])("ignores %j", source => {
     expect(isDeployBadgeArrival(source)).toBe(false);
   });
 });

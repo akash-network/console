@@ -1,9 +1,9 @@
 import { LeaseClosedReason } from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { ConfigService } from "@nestjs/config";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addSeconds, subSeconds } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import type { LoggerService } from "@src/common/services/logger/logger.service";
@@ -152,7 +152,11 @@ describe(ClosureAlertService.name, () => {
         tx
       );
       expect(closureNoticeRepository.findChannelState).toHaveBeenCalledWith(claimedAlert.notificationChannelId);
-      expect(brokerService.publish).toHaveBeenCalledWith(eventKeyRegistry.closureAlertsDue, { notificationChannelId: claimedAlert.notificationChannelId }, expect.anything());
+      expect(brokerService.publish).toHaveBeenCalledWith(
+        eventKeyRegistry.closureAlertsDue,
+        { notificationChannelId: claimedAlert.notificationChannelId },
+        expect.anything()
+      );
     });
 
     it("records nothing when the lease or reclaim notification was already claimed, yet schedules the alert's channel", async () => {
@@ -235,7 +239,11 @@ describe(ClosureAlertService.name, () => {
 
       await service.flush(faker.string.uuid());
 
-      expect(closureNoticeRepository.claimPending).toHaveBeenCalledWith(expect.any(String), { createdUpTo: subSeconds(lockedAt, HOLD_SECONDS), sentAt: lockedAt }, tx);
+      expect(closureNoticeRepository.claimPending).toHaveBeenCalledWith(
+        expect.any(String),
+        { createdUpTo: subSeconds(lockedAt, HOLD_SECONDS), sentAt: lockedAt },
+        tx
+      );
     });
 
     it("sends the digest the moment the digest window is over", async () => {

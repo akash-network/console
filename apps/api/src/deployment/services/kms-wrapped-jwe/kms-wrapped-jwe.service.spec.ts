@@ -1,12 +1,12 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { protos } from "@google-cloud/kms";
+import { describe, expect, it } from "bun:test";
 import crc32c from "fast-crc32c";
 import { grpc } from "google-gax";
 import createError from "http-errors";
 import { CompactEncrypt } from "jose";
 import { constants, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
 
 import type { SdlSecretsKmsClient } from "@src/deployment/providers/kms.provider";
 import { KmsWrappedJweError, KmsWrappedJweService } from "./kms-wrapped-jwe.service";

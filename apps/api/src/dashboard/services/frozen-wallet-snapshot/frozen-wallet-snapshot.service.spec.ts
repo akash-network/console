@@ -1,3 +1,4 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type {
   CosmosHttpService,
   HeldBalance,
@@ -6,8 +7,7 @@ import type {
   RestCosmosStakingDelegationsResponse,
   RestCosmosStakingUnbondingDelegationsResponse
 } from "@akashnetwork/http-sdk";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { BlockRepository } from "@src/chain/repositories/block.repository";
 import type { CreateLogger } from "@src/core";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiKeyResponse } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { API_REFERENCE_URL } from "@src/config/agent-setup.config";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

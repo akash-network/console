@@ -1,10 +1,10 @@
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { StripeService } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import type { PaginationState } from "@tanstack/react-table";
+import { describe, expect, it, type Mock, vi } from "bun:test";
 import { endOfDay, endOfToday, startOfDay, startOfToday, subDays, subMonths } from "date-fns";
-import { describe, expect, it, type MockedFunction, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { BillingTransaction, usePaymentTransactionsQuery } from "@src/queries";
 import type { ChildrenProps } from "./BillingContainer";
@@ -215,7 +215,7 @@ describe(BillingContainer.name, () => {
       isFetching,
       isError,
       error: queryError
-    })) as unknown as MockedFunction<typeof usePaymentTransactionsQuery>;
+    })) as unknown as Mock<typeof usePaymentTransactionsQuery>;
 
     const dependencies = {
       usePaymentTransactionsQuery: mockedUsePaymentTransactionsQuery

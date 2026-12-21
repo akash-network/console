@@ -1,7 +1,7 @@
 ## Use `mock<T>()` instead of `as unknown as <Type>` in tests
 
 ## Description
-- Build test doubles with `mock<T>()` from `vitest-mock-extended` rather than hand-rolled object literals coerced via `as unknown as <Type>`
+- Build test doubles with `mock<T>()` from `@akashnetwork/dev-config/test/mock` rather than hand-rolled object literals coerced via `as unknown as <Type>`
 - `mock<T>()` stays in sync with the real type: if a field is added or renamed upstream, the mock keeps satisfying the contract automatically (or surfaces a real type error). Hand-built `as unknown as` doubles silently keep compiling with stale fields and hide contract regressions
 - Override only the fields the test cares about; let `mock<T>()` provide auto-mocked fns/values for everything else
 - For hook return values, use `mock<ReturnType<typeof THook>>({ ... })` (or `mock<typeof DEPENDENCIES.useX extends () => infer R ? R : never>(...)` if the type alias is not exported)
@@ -11,7 +11,7 @@
 
 ### Good
 ```typescript
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { DEPENDENCIES } from "./AccountMenu";
 

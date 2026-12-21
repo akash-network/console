@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WalletController } from "@src/billing/controllers/wallet/wallet.controller";
 import type { BillingConfig } from "@src/billing/providers";

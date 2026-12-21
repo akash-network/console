@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { decodeProtectedHeader, jwtVerify } from "jose";
 import { generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { RegistryTokenSigner } from "./registry-token";
 

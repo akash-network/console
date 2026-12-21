@@ -1,8 +1,8 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AutoRechargeSucceeded } from "@src/billing/events/auto-recharge-succeeded";
 import { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";

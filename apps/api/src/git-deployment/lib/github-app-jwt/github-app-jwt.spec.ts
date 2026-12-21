@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { signGithubAppJwt } from "./github-app-jwt";
 

@@ -1,5 +1,5 @@
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CaptchaChallengeError } from "@src/components/turnstile/CaptchaChallengeError";
 import { isPasswordlessRefusal, SKIP_REPORTING_PASSWORDLESS_OUTCOME } from "./passwordlessRefusal";

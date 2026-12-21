@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { OrganizationRole } from "@src/types/organization";
 import type { Project } from "@src/types/project";
@@ -155,7 +155,7 @@ describe(useProjectAccess.name, () => {
     isProjectsError?: boolean;
     projects?: Project[] | null;
   }) {
-    const projects = input.projects === null ? undefined : input.projects ?? [project("storefront", {}), project("marketing", {})];
+    const projects = input.projects === null ? undefined : (input.projects ?? [project("storefront", {}), project("marketing", {})]);
     const refetchProjects = vi.fn();
     const useProjectsQuery = vi.fn<typeof DEPENDENCIES.useProjectsQuery>(() =>
       input.isLoadingProjects

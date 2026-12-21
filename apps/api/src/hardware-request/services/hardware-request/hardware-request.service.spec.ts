@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
@@ -460,7 +460,7 @@ describe(HardwareRequestService.name, () => {
     ] as const)("answers 403 to $case", async ({ role, organizationId, requester }) => {
       const { service, hardwareRequestRepository, user } = setup({ role, organizationId });
       hardwareRequestRepository.findById.mockResolvedValue(
-        createHardwareRequest({ organizationId: requester ? "org-1" : organizationId ?? null, ...(requester ? { userId: user.id } : {}) })
+        createHardwareRequest({ organizationId: requester ? "org-1" : (organizationId ?? null), ...(requester ? { userId: user.id } : {}) })
       );
 
       await expect(service.withdraw("request-1")).rejects.toMatchObject({

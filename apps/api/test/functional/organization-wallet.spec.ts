@@ -1,10 +1,10 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import createError from "http-errors";
 import nock from "nock";
 import fs from "node:fs";
 import path from "node:path";
 import { container } from "tsyringe";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";

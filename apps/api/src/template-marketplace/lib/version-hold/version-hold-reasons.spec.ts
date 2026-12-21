@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { findRiskyVersionChanges, OFFICIAL_TEMPLATE_HOLD_REASON, TEMPLATE_VERSION_HOLD_KINDS } from "./version-hold-reasons";
 

@@ -1,6 +1,6 @@
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
@@ -64,7 +64,13 @@ describe(AssistantAddressNamesService.name, () => {
     it("names providers, the user's own wallet and every other account without their addresses", async () => {
       const { service, userWalletRepository } = setup({ providers: { [PROVIDER]: "https://provider.europlots.com:8443" }, ownWallet: OWN_WALLET });
 
-      const named = await service.withAddressesNamed({ provider: PROVIDER, owner: OWN_WALLET, granter: GRANTER, note: `Lease on ${PROVIDER}`, byProvider: { [PROVIDER]: 1 } });
+      const named = await service.withAddressesNamed({
+        provider: PROVIDER,
+        owner: OWN_WALLET,
+        granter: GRANTER,
+        note: `Lease on ${PROVIDER}`,
+        byProvider: { [PROVIDER]: 1 }
+      });
 
       expect(named).toEqual({
         provider: "provider provider.europlots.com",

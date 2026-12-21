@@ -8,5 +8,5 @@
   },
   "extends": "@akashnetwork/dev-config/tsconfig.base-node.json",
   "include": ["src/**/*"],
-  "exclude": ["**/*.spec.ts", "vitest.config.ts"]
+  "exclude": ["**/*.spec.ts"]
 }

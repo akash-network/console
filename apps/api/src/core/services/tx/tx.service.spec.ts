@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ApiPgDatabase } from "@src/core/providers/postgres.provider";
 import { TxService } from "./tx.service";

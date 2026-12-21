@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { GpuRequestOffer } from "../gpuOfferComparison/gpuOfferComparison";
 import type { HardwareRequest } from "../gpuRequestStatus/gpuRequestStatus";

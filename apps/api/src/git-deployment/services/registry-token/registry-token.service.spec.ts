@@ -1,5 +1,5 @@
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { decodeProtectedHeader, jwtVerify } from "jose";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { envSchema } from "@src/git-deployment/config/env.config";
 import { RegistryTokenService } from "./registry-token.service";

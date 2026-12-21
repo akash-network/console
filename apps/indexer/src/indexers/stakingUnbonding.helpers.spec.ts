@@ -1,6 +1,6 @@
 import type { TransactionEvent, TransactionEventAttribute } from "@akashnetwork/database/dbSchemas/base";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { readStakingUnbondings } from "./stakingUnbonding.helpers";
 

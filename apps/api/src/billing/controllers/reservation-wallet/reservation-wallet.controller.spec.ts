@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import type { ReservationFundingOutput } from "@src/billing/repositories/reservation-funding/reservation-funding.repository";

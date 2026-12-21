@@ -1,8 +1,8 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { yaml } from "@akashnetwork/chain-sdk";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { dump } from "js-yaml";
-import { describe, expect, it } from "vitest";
 
 import { SDL_MAX_LENGTH } from "@src/deployment/config/sdl.config";
 import { isSdlReference, MAX_SDL_REFERENCE_NAME_LENGTH, SdlReferenceService } from "@src/deployment/services/sdl-reference/sdl-reference.service";

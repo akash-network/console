@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { ConnectionError } from "sequelize";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { CreateLogger } from "@src/core";
@@ -208,7 +208,9 @@ describe(DeploymentListService.name, () => {
 
       const page = await service.list(query());
 
-      const listed = await deploymentReaderService.findListedByOwnerAndDseq.mock.results[0].value;
+      const listed = (await deploymentReaderService.findListedByOwnerAndDseq.mock.results[0].value) as NonNullable<
+        Awaited<ReturnType<DeploymentReaderService["findListedByOwnerAndDseq"]>>
+      >;
       expect(deploymentReaderService.findListedByOwnerAndDseq).toHaveBeenCalledWith(row.owner, "11");
       expect(leaseGpuService.findForDeploymentSettings).toHaveBeenCalledWith([row.id]);
       expect(page.deployments).toEqual([

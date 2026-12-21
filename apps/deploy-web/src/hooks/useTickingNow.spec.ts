@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { DEFAULT_TICK_INTERVAL_MS, useTickingNow } from "./useTickingNow";
 

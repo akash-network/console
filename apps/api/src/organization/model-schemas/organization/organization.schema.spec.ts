@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
 
 import { ApiKeys } from "@src/auth/model-schemas/api-key/api-key.schema";
 import { PaymentMethods } from "@src/billing/model-schemas/payment-method/payment-method.schema";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { describeSpec, describeSpecGpus, describeSpecRegion } from "./hardware-request-spec-summary";
 

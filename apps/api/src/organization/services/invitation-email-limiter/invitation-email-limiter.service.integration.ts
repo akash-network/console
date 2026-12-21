@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { TxService } from "@src/core/services/tx/tx.service";
 import { InvitationEmailLimiter } from "./invitation-email-limiter.service";

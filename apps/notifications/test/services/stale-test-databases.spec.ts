@@ -1,7 +1,7 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { dropDatabases, findStaleTestDatabases, staleCutoff, sweepStaleTestDatabases } from "./stale-test-databases";
 

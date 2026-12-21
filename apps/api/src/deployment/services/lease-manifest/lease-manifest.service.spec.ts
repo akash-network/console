@@ -1,9 +1,9 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { generateManifest, manifestToSortedJSON, yaml } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { BillingConfig } from "@src/billing/providers";

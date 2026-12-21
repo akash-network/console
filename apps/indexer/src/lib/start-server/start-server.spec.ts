@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import type { ServerType } from "@hono/node-server";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import EventEmitter from "events";
 import type { Hono } from "hono";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AppInitializer } from "./app-initializer";
 import { ON_APP_START, ON_APP_STOP } from "./app-initializer";
@@ -229,7 +229,7 @@ describe("startServer", () => {
   it("logs error when app.fetch throws an error", async () => {
     const error = new Error("Unexpected error");
     const { start, app, logger } = setup();
-    app.fetch.mockRejectedValue(error);
+    app.fetch.mockImplementation(() => Promise.reject(error));
 
     const server = await start();
     const { port } = server!.address() as { port: number };

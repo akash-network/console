@@ -1,8 +1,8 @@
 import "reflect-metadata";
 
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import { TestDatabaseService } from "./services/test-database.service";

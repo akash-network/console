@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { LRUCache } from "lru-cache";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { RegisterableCache } from "./cache-registry";
 import { CacheRegistry, nominalEntrySizing } from "./cache-registry";

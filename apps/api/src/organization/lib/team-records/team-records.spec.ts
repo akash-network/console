@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
 
 import { StripeTransactions } from "@src/billing/model-schemas/stripe-transaction/stripe-transaction.schema";
 import { writtenForTeamBy } from "./team-records";

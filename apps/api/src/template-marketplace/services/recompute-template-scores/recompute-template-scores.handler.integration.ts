@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { type ApiPgDatabase, JOB_NAME, JobQueueService, POSTGRES_DB, resolveTable } from "@src/core";
 import { TEMPLATE_MARKETPLACE_CONFIG, type TemplateMarketplaceConfig } from "@src/template-marketplace/providers/config.provider";
