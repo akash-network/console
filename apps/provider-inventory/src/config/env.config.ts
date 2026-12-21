@@ -41,11 +41,13 @@ export const envSchema = z.object({
     .nonnegative()
     .default(2 * 24 * 60 * ONE_MINUTE),
   OFFLINE_PROVIDER_RETRY_MAX_ATTEMPTS: z.coerce.number().int().positive().default(2),
-  DEAD_PROVIDER_RETRY_INTERVAL_MS: z.coerce
+  OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(ONE_MINUTE),
+  /** apps/api ignores outages not redialled within PROVIDER_OUTAGE_FRESHNESS_WINDOW_IN_H (3 h), so this plus one discovery interval must stay under it. */
+  OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS: z.coerce
     .number()
     .int()
     .nonnegative()
-    .default(60 * ONE_MINUTE),
+    .default(2 * 60 * ONE_MINUTE),
   INCIDENT_RETENTION_DAYS: z.coerce.number().int().positive().default(31),
   INCIDENT_CLEANUP_INTERVAL_MS: z.coerce
     .number()
