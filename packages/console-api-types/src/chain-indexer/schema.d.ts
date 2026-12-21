@@ -367,6 +367,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the balances an address holds */
+    get: operations["listAddressBalances"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/delegations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the stake an address delegates */
+    get: operations["listAddressDelegations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/unbondings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the stake an address is unbonding */
+    get: operations["listAddressUnbondings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/search": {
     parameters: {
       query?: never;
@@ -1489,6 +1540,123 @@ export interface operations {
               }[];
               /** @description Pass as `before` to read older messages; null once the address's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows */
               nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressBalances: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's balance in each denom, empty for an address that holds nothing */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The address's spendable balance in each denom it holds, by denom */
+              balances: {
+                denom: string;
+                amount: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressDelegations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's delegations, empty for an address that delegates nothing */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The address's delegations as of the latest staking snapshot, largest first */
+              delegations: {
+                validator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  /**
+                   * @description Null until the first staking snapshot has seen the validator
+                   * @enum {string|null}
+                   */
+                  status: "bonded" | "unbonding" | "unbonded" | null;
+                  jailed: boolean | null;
+                };
+                shares: string;
+                /** @description The stake the shares are worth at the validator's exchange rate, in uakt; null while the rate is unknown */
+                amount: string | null;
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressUnbondings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's unbonding entries, empty for an address that unbonds nothing */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The address's unbonding entries as of the latest staking snapshot, soonest release first */
+              unbondings: {
+                validator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  /**
+                   * @description Null until the first staking snapshot has seen the validator
+                   * @enum {string|null}
+                   */
+                  status: "bonded" | "unbonding" | "unbonded" | null;
+                  jailed: boolean | null;
+                };
+                creationHeight: number;
+                completionTime: string;
+                initialBalance: string;
+                /** @description What is left to release, in uakt, once a slash during the unbonding period is taken off */
+                balance: string;
+              }[];
             };
           };
         };

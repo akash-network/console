@@ -98,6 +98,30 @@ export const operations = {
       queryParams: ["type", "limit", "before"],
       hasBody: false
     },
+    listAddressBalances: {
+      path: "/v1/addresses/{address}/balances",
+      method: "get",
+      operationId: "listAddressBalances",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
+    listAddressDelegations: {
+      path: "/v1/addresses/{address}/delegations",
+      method: "get",
+      operationId: "listAddressDelegations",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
+    listAddressUnbondings: {
+      path: "/v1/addresses/{address}/unbondings",
+      method: "get",
+      operationId: "listAddressUnbondings",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
     listSearchResults: { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
     listValidators: { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
     getValidator: {

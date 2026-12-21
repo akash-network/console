@@ -2737,6 +2737,288 @@
         }
       }
     },
+    "/v1/addresses/{address}/balances": {
+      "get": {
+        "operationId": "listAddressBalances",
+        "summary": "List the balances an address holds",
+        "tags": [
+          "Addresses"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's balance in each denom, empty for an address that holds nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "balances": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          },
+                          "description": "The address's spendable balance in each denom it holds, by denom"
+                        }
+                      },
+                      "required": [
+                        "balances"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/delegations": {
+      "get": {
+        "operationId": "listAddressDelegations",
+        "summary": "List the stake an address delegates",
+        "tags": [
+          "Addresses",
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's delegations, empty for an address that delegates nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "delegations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "validator": {
+                                "type": "object",
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                      "bonded",
+                                      "unbonding",
+                                      "unbonded",
+                                      null
+                                    ],
+                                    "description": "Null until the first staking snapshot has seen the validator"
+                                  },
+                                  "jailed": {
+                                    "type": "boolean",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "status",
+                                  "jailed"
+                                ]
+                              },
+                              "shares": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The stake the shares are worth at the validator's exchange rate, in uakt; null while the rate is unknown"
+                              }
+                            },
+                            "required": [
+                              "validator",
+                              "shares",
+                              "amount"
+                            ]
+                          },
+                          "description": "The address's delegations as of the latest staking snapshot, largest first"
+                        }
+                      },
+                      "required": [
+                        "delegations"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/unbondings": {
+      "get": {
+        "operationId": "listAddressUnbondings",
+        "summary": "List the stake an address is unbonding",
+        "tags": [
+          "Addresses",
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's unbonding entries, empty for an address that unbonds nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "unbondings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "validator": {
+                                "type": "object",
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                      "bonded",
+                                      "unbonding",
+                                      "unbonded",
+                                      null
+                                    ],
+                                    "description": "Null until the first staking snapshot has seen the validator"
+                                  },
+                                  "jailed": {
+                                    "type": "boolean",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "status",
+                                  "jailed"
+                                ]
+                              },
+                              "creationHeight": {
+                                "type": "number"
+                              },
+                              "completionTime": {
+                                "type": "string"
+                              },
+                              "initialBalance": {
+                                "type": "string"
+                              },
+                              "balance": {
+                                "type": "string",
+                                "description": "What is left to release, in uakt, once a slash during the unbonding period is taken off"
+                              }
+                            },
+                            "required": [
+                              "validator",
+                              "creationHeight",
+                              "completionTime",
+                              "initialBalance",
+                              "balance"
+                            ]
+                          },
+                          "description": "The address's unbonding entries as of the latest staking snapshot, soonest release first"
+                        }
+                      },
+                      "required": [
+                        "unbondings"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/search": {
       "get": {
         "operationId": "listSearchResults",
