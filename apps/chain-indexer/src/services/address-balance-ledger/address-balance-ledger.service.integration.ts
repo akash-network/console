@@ -90,6 +90,41 @@ describe(AddressBalanceLedgerService.name, () => {
     });
   });
 
+  describe("summarize", () => {
+    it("totals what the address received and sent per reason and denom inside the window", async () => {
+      const { service } = await setup();
+
+      const summary = await service.summarize(ALICE, { from: new Date("2026-12-01T00:00:00Z"), to: new Date("2026-12-04T00:00:00Z") });
+
+      expect(summary).toEqual({
+        from: "2026-12-01T00:00:00.000Z",
+        to: "2026-12-04T00:00:00.000Z",
+        totals: [
+          { reason: "transfer", denom: "uakt", received: "100", sent: "25", net: "75", count: 2 },
+          { reason: "fee", denom: "uakt", received: "0", sent: "1", net: "-1", count: 1 },
+          { reason: "reward", denom: "uakt", received: "5", sent: "0", net: "5", count: 1 },
+          { reason: "bme", denom: "uact", received: "300", sent: "0", net: "300", count: 1 }
+        ]
+      });
+    });
+
+    it("leaves out the changes outside the window", async () => {
+      const { service } = await setup();
+
+      const summary = await service.summarize(ALICE, { from: new Date("2026-12-02T00:00:00Z"), to: new Date("2026-12-03T00:00:00Z") });
+
+      expect(summary.totals.map(total => total.reason)).toEqual(["reward", "bme"]);
+    });
+
+    it("totals nothing for an address the chain never touched", async () => {
+      const { service } = await setup();
+
+      const summary = await service.summarize(NOBODY, { from: new Date("2026-12-01T00:00:00Z"), to: new Date("2026-12-04T00:00:00Z") });
+
+      expect(summary).toEqual({ from: "2026-12-01T00:00:00.000Z", to: "2026-12-04T00:00:00.000Z", totals: [] });
+    });
+  });
+
   it("orders an address's changes off the account and height index, without sorting them", async () => {
     const { db, aliceId } = await setup();
 

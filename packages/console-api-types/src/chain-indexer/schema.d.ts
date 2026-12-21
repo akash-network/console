@@ -469,6 +469,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/balance-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Total an address's balance changes per reason and denom over a window */
+    get: operations["getAddressBalanceSummary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/search": {
     parameters: {
       query?: never;
@@ -1949,6 +1966,77 @@ export interface operations {
             };
           };
         };
+      };
+    };
+  };
+  getAddressBalanceSummary: {
+    parameters: {
+      query?: {
+        /** @description Block time the window starts at, inclusive; defaults to 30 days before `to` */
+        from?: string;
+        /** @description Block time the window ends at, exclusive; defaults to now */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What the address received and sent for each reason and denom in the window */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              from: string;
+              to: string;
+              /** @description One entry per reason and denom the address's balance moved for in the window */
+              totals: {
+                /**
+                 * @description Why the balance moved: `transfer`, `fee`, `reward`, `commission`, `staking`, `escrow` and so on, as the ledger classified it
+                 * @enum {string}
+                 */
+                reason:
+                  | "genesis"
+                  | "transfer"
+                  | "fee"
+                  | "reward"
+                  | "commission"
+                  | "slash"
+                  | "gov"
+                  | "ibc"
+                  | "escrow"
+                  | "bme"
+                  | "mint"
+                  | "burn"
+                  | "staking"
+                  | "unrecorded_history";
+                denom: string;
+                /** @description What the changes of this reason added to the balance */
+                received: string;
+                /** @description What the changes of this reason took from the balance, as a positive amount */
+                sent: string;
+                /** @description Received less sent */
+                net: string;
+                /** @description How many changes the totals add up */
+                count: number;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The window ends before it starts or spans more than 366 days */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

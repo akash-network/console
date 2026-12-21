@@ -3457,6 +3457,145 @@
         }
       }
     },
+    "/v1/addresses/{address}/balance-summary": {
+      "get": {
+        "operationId": "getAddressBalanceSummary",
+        "summary": "Total an address's balance changes per reason and denom over a window",
+        "tags": [
+          "Addresses"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive; defaults to 30 days before `to`",
+              "example": "2026-11-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window starts at, inclusive; defaults to 30 days before `to`",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive; defaults to now",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window ends at, exclusive; defaults to now",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the address received and sent for each reason and denom in the window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "totals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "genesis",
+                                  "transfer",
+                                  "fee",
+                                  "reward",
+                                  "commission",
+                                  "slash",
+                                  "gov",
+                                  "ibc",
+                                  "escrow",
+                                  "bme",
+                                  "mint",
+                                  "burn",
+                                  "staking",
+                                  "unrecorded_history"
+                                ],
+                                "description": "Why the balance moved: `transfer`, `fee`, `reward`, `commission`, `staking`, `escrow` and so on, as the ledger classified it"
+                              },
+                              "denom": {
+                                "type": "string"
+                              },
+                              "received": {
+                                "type": "string",
+                                "description": "What the changes of this reason added to the balance"
+                              },
+                              "sent": {
+                                "type": "string",
+                                "description": "What the changes of this reason took from the balance, as a positive amount"
+                              },
+                              "net": {
+                                "type": "string",
+                                "description": "Received less sent"
+                              },
+                              "count": {
+                                "type": "number",
+                                "description": "How many changes the totals add up"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "denom",
+                              "received",
+                              "sent",
+                              "net",
+                              "count"
+                            ]
+                          },
+                          "description": "One entry per reason and denom the address's balance moved for in the window"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "totals"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The window ends before it starts or spans more than 366 days"
+          }
+        }
+      }
+    },
     "/v1/search": {
       "get": {
         "operationId": "listSearchResults",

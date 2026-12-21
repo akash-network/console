@@ -5,6 +5,11 @@ import { balanceChangeReason } from "@src/db/schema";
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
+export const DEFAULT_BALANCE_SUMMARY_DAYS = 30;
+
+/** Bounds the ledger rows one summary adds up, so it answers within the api role's 9 s statement timeout. */
+export const MAX_BALANCE_SUMMARY_DAYS = 366;
+
 const DenomSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$/, "Invalid denom")
@@ -59,6 +64,33 @@ export const ListAddressBalanceHistoryResponseSchema = z.object({
   })
 });
 
+export const GetAddressBalanceSummaryQuerySchema = z.object({
+  from: WindowStartSchema.optional().openapi({
+    description: `Block time the window starts at, inclusive; defaults to ${DEFAULT_BALANCE_SUMMARY_DAYS} days before \`to\``
+  }),
+  to: WindowEndSchema.optional().openapi({ description: "Block time the window ends at, exclusive; defaults to now" })
+});
+
+export const BalanceSummaryTotalSchema = z.object({
+  reason: BalanceChangeReasonSchema,
+  denom: z.string(),
+  received: z.string().openapi({ description: "What the changes of this reason added to the balance" }),
+  sent: z.string().openapi({ description: "What the changes of this reason took from the balance, as a positive amount" }),
+  net: z.string().openapi({ description: "Received less sent" }),
+  count: z.number().openapi({ description: "How many changes the totals add up" })
+});
+
+export const GetAddressBalanceSummaryResponseSchema = z.object({
+  data: z.object({
+    from: z.string(),
+    to: z.string(),
+    totals: z.array(BalanceSummaryTotalSchema).openapi({ description: "One entry per reason and denom the address's balance moved for in the window" })
+  })
+});
+
 export type ListAddressBalanceHistoryQuery = z.infer<typeof ListAddressBalanceHistoryQuerySchema>;
+export type GetAddressBalanceSummaryQuery = z.infer<typeof GetAddressBalanceSummaryQuerySchema>;
 export type AddressBalanceChange = z.infer<typeof AddressBalanceChangeSchema>;
+export type BalanceSummaryTotal = z.infer<typeof BalanceSummaryTotalSchema>;
 export type ListAddressBalanceHistoryResponse = z.infer<typeof ListAddressBalanceHistoryResponseSchema>;
+export type GetAddressBalanceSummaryResponse = z.infer<typeof GetAddressBalanceSummaryResponseSchema>;
