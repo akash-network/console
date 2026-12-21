@@ -7,6 +7,7 @@ import { deploymentBidsRouter } from "@src/routes/deployment-bids/deployment-bid
 import { deploymentDepositsRouter } from "@src/routes/deployment-deposits/deployment-deposits.router";
 import { deploymentMessagesRouter } from "@src/routes/deployment-messages/deployment-messages.router";
 import { gpuDeploymentBidsRouter } from "@src/routes/gpu-deployment-bids/gpu-deployment-bids.router";
+import { gpuPricesRouter } from "@src/routes/gpu-prices/gpu-prices.router";
 import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.router";
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
@@ -34,6 +35,7 @@ export {
   deploymentDepositsRouter,
   deploymentMessagesRouter,
   gpuDeploymentBidsRouter,
+  gpuPricesRouter,
   grantChangesRouter,
   healthzRouter,
   messagesRouter,
@@ -78,5 +80,6 @@ export const apiHandlers = [
   validatorUptimeRouter,
   deploymentBidsRouter,
   providerLeasesRouter,
-  pricesRouter
+  pricesRouter,
+  gpuPricesRouter
 ];

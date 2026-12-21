@@ -214,7 +214,16 @@ export const operations = {
       queryParams: ["state", "limit", "before"],
       hasBody: false
     },
-    listPrices: { path: "/v1/prices", method: "get", operationId: "listPrices", pathParams: [], queryParams: ["denom", "from", "to"], hasBody: false }
+    listPrices: { path: "/v1/prices", method: "get", operationId: "listPrices", pathParams: [], queryParams: ["denom", "from", "to"], hasBody: false },
+    listGpuPriceHistory: {
+      path: "/v1/gpu-prices/history",
+      method: "get",
+      operationId: "listGpuPriceHistory",
+      pathParams: [],
+      queryParams: ["model", "from", "to"],
+      hasBody: false
+    },
+    listGpuPriceModels: { path: "/v1/gpu-prices/models", method: "get", operationId: "listGpuPriceModels", pathParams: [], queryParams: [], hasBody: false }
   }
 } as const;
 

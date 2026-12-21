@@ -690,6 +690,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/gpu-prices/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List a gpu's daily lease and bid prices, in USD per gpu per hour, over a window of UTC days */
+    get: operations["listGpuPriceHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/gpu-prices/models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the gpus with a price history, with the prices of the last day each had a lease or a bid */
+    get: operations["listGpuPriceModels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2751,6 +2785,160 @@ export interface operations {
                 date: string;
                 /** @description The day's close in dollars per whole token */
                 price: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  listGpuPriceHistory: {
+    parameters: {
+      query: {
+        /** @description The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]` */
+        model: string;
+        /** @description First UTC day of the window, inclusive; 30 days up to `to` when omitted */
+        from?: string;
+        /** @description Last UTC day of the window, inclusive; today when omitted. The window spans at most 366 days */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The window read and each of its days with a lease or a bid, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              model: string;
+              from: string;
+              to: string;
+              /** @description Oldest first, only the days with a lease or a bid */
+              days: {
+                /**
+                 * @description The UTC day
+                 * @example 2026-12-20
+                 */
+                date: string;
+                /** @description The leases created that day; null without any */
+                leases: {
+                  /** @description How many leases or bids the day had */
+                  count: number;
+                  /** @description The gpus those orders request, the weights of the weighted average */
+                  gpuUnits: number;
+                  min: number;
+                  p25: number;
+                  median: number;
+                  p75: number;
+                  max: number;
+                  weightedAverage: number;
+                } | null;
+                /** @description Every bid placed that day, losing ones included; null without any */
+                bids: {
+                  /** @description How many leases or bids the day had */
+                  count: number;
+                  /** @description The gpus those orders request, the weights of the weighted average */
+                  gpuUnits: number;
+                  min: number;
+                  p25: number;
+                  median: number;
+                  p75: number;
+                  max: number;
+                  weightedAverage: number;
+                } | null;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The window ends before it starts or spans more than 366 days */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGpuPriceModels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every gpu by key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Every gpu a single-model order asked for, by key */
+              models: {
+                /**
+                 * @description The gpu key to ask `GET /v1/gpu-prices/history` for
+                 * @example nvidia/h100/ram/80Gi
+                 */
+                model: string;
+                vendor: string;
+                /** @example h100 */
+                name: string;
+                /**
+                 * @description Null when the orders asked for any memory size
+                 * @example 80Gi
+                 */
+                ram: string | null;
+                /**
+                 * @description Null when the orders asked for any interface
+                 * @example sxm
+                 */
+                interface: string | null;
+                /** @description The first UTC day the gpu had a lease or a bid */
+                firstDate: string;
+                /** @description The last UTC day the gpu had a lease or a bid */
+                latest: {
+                  /**
+                   * @description The UTC day
+                   * @example 2026-12-20
+                   */
+                  date: string;
+                  /** @description The leases created that day; null without any */
+                  leases: {
+                    /** @description How many leases or bids the day had */
+                    count: number;
+                    /** @description The gpus those orders request, the weights of the weighted average */
+                    gpuUnits: number;
+                    min: number;
+                    p25: number;
+                    median: number;
+                    p75: number;
+                    max: number;
+                    weightedAverage: number;
+                  } | null;
+                  /** @description Every bid placed that day, losing ones included; null without any */
+                  bids: {
+                    /** @description How many leases or bids the day had */
+                    count: number;
+                    /** @description The gpus those orders request, the weights of the weighted average */
+                    gpuUnits: number;
+                    min: number;
+                    p25: number;
+                    median: number;
+                    p75: number;
+                    max: number;
+                    weightedAverage: number;
+                  } | null;
+                };
               }[];
             };
           };
