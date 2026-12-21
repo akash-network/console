@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import {
   Accounts,
@@ -11,15 +12,20 @@ import {
   DeploymentGroupResources,
   DeploymentGroups,
   Deployments,
+  IndexerState,
+  LeaseMemoDeployments,
   Leases,
   Messages,
   MessageTypes,
+  NetworkState,
   ProviderAuditSignatures,
   Providers,
   Transactions
 } from "@src/db/schema";
+import { LeaseMemoDeploymentsJob } from "@src/jobs/lease-memo-deployments/lease-memo-deployments.job";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import type { LoggerService } from "@src/providers/logging.provider";
 import { ProviderLeaseRevenuesService } from "@src/services/provider-lease-revenues/provider-lease-revenues.service";
 
 import { recordTransactionStatementTimeouts } from "@test/services/transaction-statement-timeout";
@@ -70,6 +76,29 @@ describe(ProviderLeaseRevenuesService.name, () => {
     expect(await service.list({ memo: "no such memo", afterHeight: 0 })).toEqual([]);
   });
 
+  it("counts the leases taken since the last fold through the memo index", async () => {
+    const { service, foldUpTo } = await setup();
+
+    await foldUpTo(15);
+
+    expect(await service.list({ memo: MEMO, afterHeight: 10 })).toEqual([
+      { hostUri: "https://b.example", usdEarned: "5.00" },
+      { hostUri: "https://a.example", usdEarned: "1.50" }
+    ]);
+  });
+
+  it.each([0, 11, 12, 15, 20, 40])("answers what the memo scan it replaces answers, with the deployments folded up to height %i", async foldedHeight => {
+    const { service, foldUpTo, listByMemoScan } = await setup();
+    await foldUpTo(foldedHeight);
+
+    for (const memo of [MEMO, "akash console", "no such memo"]) {
+      for (const afterHeight of [0, 9, 10, 11, 12, 14, 15, 19, 20, 40]) {
+        expect(await service.list({ memo, afterHeight })).toEqual(await listByMemoScan({ memo, afterHeight }));
+      }
+    }
+    expect(await listByMemoScan({ memo: MEMO, afterHeight: 9 })).toHaveLength(2);
+  });
+
   it("runs under the slow-route statement timeout and hands the connection back with the session default", async () => {
     const { service, db } = await setup();
     const [sessionDefault] = await db.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
@@ -85,6 +114,9 @@ describe(ProviderLeaseRevenuesService.name, () => {
 
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
+    await db.delete(LeaseMemoDeployments);
+    await db.delete(IndexerState);
+    await db.delete(NetworkState);
     await db.delete(DeploymentEvents);
     await db.delete(Leases);
     await db.delete(Bids);
@@ -265,7 +297,51 @@ describe(ProviderLeaseRevenuesService.name, () => {
       }))
     );
 
-    return { service: container.resolve(ProviderLeaseRevenuesService), db };
+    const foldUpTo = async (height: number) => {
+      await db.insert(NetworkState).values({ id: 1, lastAggregatedHeight: height, lastAggregatedAt: new Date("2026-08-11T00:00:00Z") });
+      await new LeaseMemoDeploymentsJob(db, mock<LoggerService>()).run(new AbortController().signal);
+    };
+
+    return {
+      service: container.resolve(ProviderLeaseRevenuesService),
+      db,
+      foldUpTo,
+      listByMemoScan: (query: { memo: string; afterHeight: number }) => listByMemoScan(db, query)
+    };
+  }
+
+  async function listByMemoScan(db: ChainDatabase, { memo, afterHeight }: { memo: string; afterHeight: number }) {
+    const rows = await db.execute<{ host_uri: string; usd_earned: string }>(sql`
+      WITH memo_deployments AS (
+        SELECT DISTINCT ${DeploymentEvents.deploymentId} AS deployment_id
+        FROM ${DeploymentEvents}
+        INNER JOIN ${Transactions} ON ${Transactions.height} = ${DeploymentEvents.height} AND ${Transactions.index} = ${DeploymentEvents.txIndex}
+        INNER JOIN ${Messages}
+          ON ${Messages.height} = ${DeploymentEvents.height} AND ${Messages.txIndex} = ${DeploymentEvents.txIndex} AND ${Messages.index} = ${DeploymentEvents.msgIndex}
+        INNER JOIN ${MessageTypes} ON ${MessageTypes.id} = ${Messages.typeId}
+          AND ${MessageTypes.type} IN ('/akash.market.v1beta4.MsgCreateLease', '/akash.market.v1beta5.MsgCreateLease')
+        WHERE ${DeploymentEvents.type} = 'lease_created' AND ${DeploymentEvents.height} > ${afterHeight} AND ${Transactions.memo} = ${memo}
+          AND length(${Transactions.memo}) <= 256
+      ),
+      billed_leases AS (
+        SELECT ${Leases.providerAccountId} AS provider_account_id,
+               round(
+                 (LEAST((SELECT max(${Blocks.height}) FROM ${Blocks}), COALESCE(${Leases.closedHeight}, ${Leases.predictedClosedHeight})) - ${Leases.createdHeight})
+                   * ${Leases.price} / 1000000,
+                 2
+               ) AS usd_spent
+        FROM memo_deployments
+        INNER JOIN ${Leases} ON ${Leases.deploymentId} = memo_deployments.deployment_id
+        WHERE ${Leases.denom} IN ('uusdc', 'uact')
+      )
+      SELECT ${Providers.hostUri} AS host_uri, sum(billed_leases.usd_spent)::text AS usd_earned
+      FROM billed_leases
+      INNER JOIN ${Providers} ON ${Providers.ownerAccountId} = billed_leases.provider_account_id
+      GROUP BY ${Providers.hostUri}
+      ORDER BY sum(billed_leases.usd_spent) DESC, ${Providers.hostUri}
+    `);
+
+    return rows.map(row => ({ hostUri: row.host_uri, usdEarned: row.usd_earned }));
   }
 
   function buildDeployment(ownerAccountId: number, dseq: string) {

@@ -8,6 +8,7 @@ import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
+import { LeaseMemoDeploymentsJob } from "@src/jobs/lease-memo-deployments/lease-memo-deployments.job";
 import { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
@@ -25,6 +26,7 @@ export class JobsRunnerService {
   readonly #networkInfo: NetworkInfoJob;
   readonly #govProposals: GovProposalsJob;
   readonly #signaturePruning: SignaturePruningJob;
+  readonly #leaseMemoDeployments: LeaseMemoDeploymentsJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -43,6 +45,7 @@ export class JobsRunnerService {
     @inject(NetworkInfoJob) networkInfo: NetworkInfoJob,
     @inject(GovProposalsJob) govProposals: GovProposalsJob,
     @inject(SignaturePruningJob) signaturePruning: SignaturePruningJob,
+    @inject(LeaseMemoDeploymentsJob) leaseMemoDeployments: LeaseMemoDeploymentsJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -55,6 +58,7 @@ export class JobsRunnerService {
     this.#networkInfo = networkInfo;
     this.#govProposals = govProposals;
     this.#signaturePruning = signaturePruning;
+    this.#leaseMemoDeployments = leaseMemoDeployments;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -115,6 +119,14 @@ export class JobsRunnerService {
       run: () => this.#signaturePruning.run()
     });
     jobs.push("signature-pruning");
+    scheduler.register({
+      name: "lease-memo-deployments",
+      intervalMs: this.#config.LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#leaseMemoDeployments.run(signal)
+    });
+    jobs.push("lease-memo-deployments");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

@@ -12,6 +12,7 @@ import {
   Delegations,
   Deployments,
   IndexerState,
+  LeaseMemoDeployments,
   Providers,
   SinkTotalsSnapshots,
   SinkTransfers,
@@ -34,7 +35,7 @@ describe(ModuleResetService.name, () => {
     expect(await db.select().from(Accounts)).toHaveLength(1);
   });
 
-  it("clears the act migration markers and queue together with the akash tables", async () => {
+  it("clears the act migration markers and queue and the folded lease memo deployments together with the akash tables", async () => {
     const { service, db, accountId } = await setup();
     const [deployment] = await db
       .insert(Deployments)
@@ -56,8 +57,10 @@ describe(ModuleResetService.name, () => {
       })
       .returning();
     await db.insert(ActMigrationQueue).values({ position: 1, deploymentId: deployment.id });
+    await db.insert(LeaseMemoDeployments).values({ memo: "managed wallet tx", deploymentId: deployment.id, lastLeaseHeight: 5 });
     await db.insert(IndexerState).values([
       { stream: "act-migration:upgrade", lastHeight: 5, updatedAt: new Date() },
+      { stream: "lease-memo-deployments", lastHeight: 5, updatedAt: new Date() },
       { stream: "sync", lastHeight: 9, updatedAt: new Date() }
     ]);
 
@@ -65,6 +68,7 @@ describe(ModuleResetService.name, () => {
 
     expect(await db.select().from(Deployments)).toEqual([]);
     expect(await db.select().from(ActMigrationQueue)).toEqual([]);
+    expect(await db.select().from(LeaseMemoDeployments)).toEqual([]);
     expect((await db.select().from(IndexerState)).map(row => row.stream)).toEqual(["sync"]);
   });
 
