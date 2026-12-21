@@ -571,6 +571,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/providers/{owner}/leases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List a provider's leases with their lifetimes and prices */
+    get: operations["listProviderLeases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2246,6 +2263,68 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listProviderLeases: {
+    parameters: {
+      query?: {
+        /** @description Only list active or closed leases */
+        state?: "active" | "closed" | "all";
+        /** @description Leases to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Provider owner */
+        owner: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the provider's leases, newest first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              leases: {
+                /** @description The deployment's owner */
+                owner: string;
+                dseq: string;
+                gseq: number;
+                oseq: number;
+                bseq: number;
+                /**
+                 * @description `active` while the lease is open and its escrow lasts past the newest block, as the network stats count it; `closed` otherwise
+                 * @enum {string}
+                 */
+                state: "active" | "closed";
+                /** @description The price per block, in a micro denom */
+                price: {
+                  denom: string;
+                  amount: string;
+                };
+                /** @description The price in millionths of a dollar per block: uakt at the AKT close of the day the lease was created, uusdc and uact at par; null without that day's close */
+                microUsdPerBlock: number | null;
+                createdHeight: number;
+                createdAt: string;
+                /** @description Null until the lease is closed on chain, which a lease whose escrow ran out can wait for */
+                closedHeight: number | null;
+                closedAt: string | null;
+                /** @description The block the deployment's escrow runs out at, at the current rate */
+                predictedClosedHeight: string;
+              }[];
+              /** @description Pass as `before` to read older leases; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
       };
     };
   };

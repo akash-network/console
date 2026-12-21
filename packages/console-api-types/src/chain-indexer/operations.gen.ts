@@ -165,6 +165,14 @@ export const operations = {
       pathParams: ["owner", "dseq"],
       queryParams: ["limit", "after"],
       hasBody: false
+    },
+    listProviderLeases: {
+      path: "/v1/providers/{owner}/leases",
+      method: "get",
+      operationId: "listProviderLeases",
+      pathParams: ["owner"],
+      queryParams: ["state", "limit", "before"],
+      hasBody: false
     }
   }
 } as const;

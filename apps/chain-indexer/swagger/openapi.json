@@ -4544,6 +4544,190 @@
           }
         }
       }
+    },
+    "/v1/providers/{owner}/leases": {
+      "get": {
+        "operationId": "listProviderLeases",
+        "summary": "List a provider's leases with their lifetimes and prices",
+        "tags": [
+          "Providers"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Provider owner",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Provider owner",
+            "name": "owner",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "closed",
+                "all"
+              ],
+              "default": "all",
+              "description": "Only list active or closed leases",
+              "example": "active"
+            },
+            "required": false,
+            "description": "Only list active or closed leases",
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "description": "Leases to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Leases to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,18}-\\d{1,9}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-42-1-1-0"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the provider's leases, newest first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "leases": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string",
+                                "description": "The deployment's owner"
+                              },
+                              "dseq": {
+                                "type": "string"
+                              },
+                              "gseq": {
+                                "type": "number"
+                              },
+                              "oseq": {
+                                "type": "number"
+                              },
+                              "bseq": {
+                                "type": "number"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "closed"
+                                ],
+                                "description": "`active` while the lease is open and its escrow lasts past the newest block, as the network stats count it; `closed` otherwise"
+                              },
+                              "price": {
+                                "type": "object",
+                                "properties": {
+                                  "denom": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "denom",
+                                  "amount"
+                                ],
+                                "description": "The price per block, in a micro denom"
+                              },
+                              "microUsdPerBlock": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "The price in millionths of a dollar per block: uakt at the AKT close of the day the lease was created, uusdc and uact at par; null without that day's close"
+                              },
+                              "createdHeight": {
+                                "type": "number"
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "closedHeight": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Null until the lease is closed on chain, which a lease whose escrow ran out can wait for"
+                              },
+                              "closedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "predictedClosedHeight": {
+                                "type": "string",
+                                "description": "The block the deployment's escrow runs out at, at the current rate"
+                              }
+                            },
+                            "required": [
+                              "owner",
+                              "dseq",
+                              "gseq",
+                              "oseq",
+                              "bseq",
+                              "state",
+                              "price",
+                              "microUsdPerBlock",
+                              "createdHeight",
+                              "createdAt",
+                              "closedHeight",
+                              "closedAt",
+                              "predictedClosedHeight"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older leases; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "leases",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
