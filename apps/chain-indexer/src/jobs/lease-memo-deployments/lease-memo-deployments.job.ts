@@ -48,9 +48,10 @@ export class LeaseMemoDeploymentsJob {
     this.#logger.info({ event: "LEASE_MEMO_DEPLOYMENTS_FOLDED", fromHeight: startHeight, toHeight: foldedHeight, rows: foldedRows });
   }
 
-  /** Returns null, folding nothing, when an akash reset has taken over the table since the run read its starting height. */
+  /** Returns null, folding nothing, when an akash reset has taken over the table since the run read its starting height; the locks follow the reset's truncate order so the two cannot deadlock. */
   async #fold(afterHeight: number, toHeight: number): Promise<number | null> {
     return await this.#db.transaction(async tx => {
+      await tx.execute(sql`LOCK TABLE ${DeploymentEvents} IN ACCESS SHARE MODE`);
       await tx.execute(sql`LOCK TABLE ${LeaseMemoDeployments} IN ROW EXCLUSIVE MODE`);
       if (!(await this.#isStillFoldedUpTo(tx, afterHeight))) return null;
 
