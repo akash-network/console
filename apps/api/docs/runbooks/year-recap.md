@@ -41,7 +41,7 @@ $API $CLI year-recap-send --year 2026 --email you@example.com 2>&1 | tee year-re
 
 The log ends with `YEAR_RECAP_CAMPAIGN` and `enqueued: 1`. Within a minute or two you get the email. Check it in Gmail, Apple Mail and on your phone, in dark and light mode. Hover Unsubscribe to check it points at the Console unsubscribe page, without clicking it: that would unsubscribe your account from product updates.
 
-Sending to yourself again sends nothing: the notifications service delivers each notification id, `yearRecap.<year>.<userId>`, once. To see a change after a fix, use preview, not send.
+Sending to yourself again sends nothing: each person's recap is recorded in `year_recap_sends` once it is out, and a person with a row for the year is skipped (`YEAR_RECAP_SKIPPED`, `reason: already_sent`). To see a change after a fix, use preview, not send. To get the email again, delete your row: `DELETE FROM year_recap_sends WHERE user_id = '<your user id>' AND year = 2026;`
 
 ## 3. Send to everyone
 
@@ -65,7 +65,13 @@ $API $CLI year-recap-send --year 2026 2>&1 | tee year-recap-all.log
 
 Loki, on console-api: `YEAR_RECAP_HANDLED` by `outcome` (`sent`, `unsubscribed`, `no_email`) and `YEAR_RECAP_SKIPPED` by `reason`. On notifications: `EMAIL_SENT` with `category: yearRecap`.
 
-Job states, on the console database (the schema is `POSTGRES_BACKGROUND_JOBS_SCHEMA`):
+How many have gone out, on the console database:
+
+```sql
+SELECT count(*) FROM year_recap_sends WHERE year = 2026;
+```
+
+Job states (the schema is `POSTGRES_BACKGROUND_JOBS_SCHEMA`):
 
 ```sql
 SELECT state, count(*) FROM <schema>.job WHERE name = 'SendYearRecap' GROUP BY state;
@@ -81,4 +87,4 @@ To stop sending, delete the jobs still waiting. Those already sent are sent:
 DELETE FROM <schema>.job WHERE name = 'SendYearRecap' AND state IN ('created', 'retry');
 ```
 
-Queuing again later picks up exactly those people: the ones already sent are kept from a second email by their notification id, `yearRecap.<year>.<userId>`.
+Queuing again later picks up exactly those people: the ones already sent have a `year_recap_sends` row and are skipped.

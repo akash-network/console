@@ -8,13 +8,14 @@ import { JOB_NAME } from "@src/core";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { NOTIFICATIONS_CONFIG } from "@src/notifications/providers/notifications-config.provider";
 import { PromotionalNotificationService } from "@src/notifications/services/promotional-notification/promotional-notification.service";
+import { YearRecapSendRepository } from "@src/year-recap/repositories/year-recap-send/year-recap-send.repository";
 import { SendYearRecapHandler } from "./send-year-recap.handler";
 import { SendYearRecap, sendYearRecapKeyFor } from "./send-year-recap.job";
 
 import { createAkashAddress } from "@test/seeders";
 import { seedRecapYear } from "@test/seeders/db/recap-year.seeder";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
-import { expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
+import { deleteCompletedJobs, expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 
 const NOTIFICATION_PATH = "/internal/v1/jobs/notification";
 const JOB = SendYearRecap[JOB_NAME];
@@ -79,6 +80,19 @@ describe(SendYearRecapHandler.name, () => {
     expect(html).toContain('<a href="{{unsubscribeUrl}}"');
   });
 
+  it("records the send and emails nobody twice for the same year, however long after the first send the recap is queued again", async () => {
+    const { person, address, recapYear, answerNotifications, sendRecap } = await setup();
+    await recapYear.deployment(address, recapYear.at("06-01T00:00"));
+    const notifications = answerNotifications();
+    await sendRecap();
+    await deleteCompletedJobs(JOB);
+
+    await sendRecap();
+
+    expect(notifications).toHaveLength(1);
+    await expect(container.resolve(YearRecapSendRepository).findSentAt(person.id, recapYear.year)).resolves.toBeInstanceOf(Date);
+  });
+
   it("emails nothing to a builder whose wallet created no deployment in the year", async () => {
     const { address, recapYear, answerNotifications, sendRecap } = await setup();
     await recapYear.deployment(address, recapYear.at("12-15T00:00", -1));
@@ -91,13 +105,14 @@ describe(SendYearRecapHandler.name, () => {
   });
 
   it("emails nothing to a builder who opted out of product updates", async () => {
-    const { address, recapYear, answerNotifications, sendRecap } = await setup({ productUpdatesUnsubscribedAt: new Date() });
+    const { person, address, recapYear, answerNotifications, sendRecap } = await setup({ productUpdatesUnsubscribedAt: new Date() });
     await recapYear.deployment(address, recapYear.at("06-01T00:00"));
     const notifications = answerNotifications();
 
     await sendRecap();
 
     expect(notifications).toEqual([]);
+    await expect(container.resolve(YearRecapSendRepository).findSentAt(person.id, recapYear.year)).resolves.toBeUndefined();
   });
 
   it("completes without emailing when the account no longer exists", async () => {
@@ -124,6 +139,7 @@ describe(SendYearRecapHandler.name, () => {
       { timeout: 20_000, interval: 250 }
     );
     expect(notifications).toEqual([]);
+    await expect(container.resolve(YearRecapSendRepository).findSentAt(person.id, recapYear.year)).resolves.toBeUndefined();
   });
 
   async function setup(input: { username?: string; productUpdatesUnsubscribedAt?: Date } = {}) {
