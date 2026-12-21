@@ -17,6 +17,7 @@ const route = createRoute({
   path: "/v1/graph-data/{dataName}",
   tags: ["Analytics"],
   security: SECURITY_NONE,
+  cache: { maxAge: 60, staleWhileRevalidate: 120 },
   request: {
     params: GraphDataParamsSchema
   },

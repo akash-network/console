@@ -2,6 +2,7 @@ import type { AkashBlock } from "@akashnetwork/database/dbSchemas/akash";
 import { addMinutes, addSeconds, getUnixTime, subSeconds } from "date-fns";
 import { describe, expect, it } from "vitest";
 
+import { SETTLED_BLOCK_MARGIN } from "@src/block/services/block-settlement/block-settlement.service";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createValidator } from "@test/seeders";
@@ -27,7 +28,8 @@ describe("Blocks", () => {
         return createAkashBlock({
           height: i + 1,
           proposer: validator.hexAddress,
-          datetime: subSeconds(baseTime, (101 - i) * blockFrequency)
+          datetime: subSeconds(baseTime, (101 - i) * blockFrequency),
+          isProcessed: true
         });
       })
     );
@@ -54,6 +56,14 @@ describe("Blocks", () => {
 
       expect(response.status).toBe(200);
       expectBlocks(blocksFound, blocks?.slice(81, 101).reverse());
+    });
+
+    it("lets shared caches keep the latest blocks for a few block times", async () => {
+      await setup();
+
+      const response = await app.request("/v1/blocks");
+
+      expect(response.headers.get("cache-control")).toBe("public, max-age=15, stale-while-revalidate=15");
     });
 
     it("resolves list of most recent blocks", async () => {
@@ -92,6 +102,24 @@ describe("Blocks", () => {
       expectBlocks(blocks?.slice(0, 1), [blockFound]);
     });
 
+    it("lets shared caches keep a block far enough behind the processed tip for an hour", async () => {
+      await setup();
+
+      const response = await app.request(`/v1/blocks/${101 - SETTLED_BLOCK_MARGIN}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    });
+
+    it("stores nothing for a block close to the processed tip", async () => {
+      await setup();
+
+      const response = await app.request(`/v1/blocks/${101 - SETTLED_BLOCK_MARGIN + 1}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("public, no-store");
+    });
+
     it("responds 400 for invalid height", async () => {
       await setup();
 
@@ -112,6 +140,7 @@ describe("Blocks", () => {
       });
 
       expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("public, no-store");
     });
   });
 
