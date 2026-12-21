@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { setTimeout as delay } from "node:timers/promises";
 import { inject, singleton } from "tsyringe";
 
+import { LeasesClosedHeightReconciler } from "@src/akash/leases-closed-height-reconciler.service";
 import { fetchRawBlock } from "@src/archive/archive-layout";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
@@ -33,6 +34,7 @@ export class SyncRunnerService {
   readonly #genesisImport: GenesisImportService;
   readonly #stakingSnapshot: StakingSnapshotService;
   readonly #deferredIndexes: DeferredIndexService;
+  readonly #leasesClosedHeight: LeasesClosedHeightReconciler;
   readonly #lag: SyncLagMetrics;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -51,6 +53,7 @@ export class SyncRunnerService {
     @inject(GenesisImportService) genesisImport: GenesisImportService,
     @inject(StakingSnapshotService) stakingSnapshot: StakingSnapshotService,
     @inject(DeferredIndexService) deferredIndexes: DeferredIndexService,
+    @inject(LeasesClosedHeightReconciler) leasesClosedHeight: LeasesClosedHeightReconciler,
     @inject(SyncLagMetrics) lag: SyncLagMetrics,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -63,6 +66,7 @@ export class SyncRunnerService {
     this.#genesisImport = genesisImport;
     this.#stakingSnapshot = stakingSnapshot;
     this.#deferredIndexes = deferredIndexes;
+    this.#leasesClosedHeight = leasesClosedHeight;
     this.#lag = lag;
     this.#config = config;
     this.#logger = logger;
@@ -89,6 +93,7 @@ export class SyncRunnerService {
 
   async #run(): Promise<void> {
     await this.#deferredIndexes.restore();
+    await this.#leasesClosedHeight.reconcile();
     const { height, resumed } = await this.#resolveStartHeight();
 
     if (this.#config.GENESIS_IMPORT) {

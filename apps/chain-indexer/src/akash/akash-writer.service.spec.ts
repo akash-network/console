@@ -287,6 +287,47 @@ describe(AkashWriter.name, () => {
     expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ balance: "900", closedHeight: 1_000_010 })]);
   });
 
+  it("records the last lease close on a deployment the chain leaves open after closing all of its leases", async () => {
+    const { writer, tx, inserts } = setup({
+      deployments: [deploymentRow({ lastProcessedHeight: 110, lastWithdrawHeight: 110, deposit: "1000000", balance: "1000000.000000000000000000" })],
+      leases: [leaseRow(), { ...leaseRow(), oseq: 2, closedHeight: 130, closedAt: BLOCK_TIME }]
+    });
+
+    await writer.write(tx, [block(150, [{ kind: "leaseClosed", key: LEASE_KEY }])], ACCOUNT_IDS);
+
+    expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ closedHeight: null, leasesClosedHeight: 150 })]);
+  });
+
+  it("records no lease close while one of the deployment's leases is still open", async () => {
+    const { writer, tx, inserts } = setup({
+      deployments: [deploymentRow({ lastProcessedHeight: 110, lastWithdrawHeight: 110, deposit: "1000000", balance: "1000000.000000000000000000" })],
+      leases: [leaseRow(), { ...leaseRow(), oseq: 2 }]
+    });
+
+    await writer.write(tx, [block(150, [{ kind: "leaseClosed", key: LEASE_KEY }])], ACCOUNT_IDS);
+
+    expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ closedHeight: null, leasesClosedHeight: null })]);
+  });
+
+  it("records no lease close on a deployment that closed itself or never had a lease", async () => {
+    const { writer, tx, inserts } = setup();
+
+    await writer.write(
+      tx,
+      [
+        block(100, [create(), { ...create(), key: { owner: OWNER, dseq: "43" } }, bidCreated("10")]),
+        block(110, [{ kind: "leaseCreated", key: LEASE_KEY }]),
+        block(200, [{ kind: "deploymentClosed", key: KEY }])
+      ],
+      ACCOUNT_IDS
+    );
+
+    expect(rowsFor(inserts, Deployments)).toEqual([
+      expect.objectContaining({ dseq: "42", closedHeight: 200, leasesClosedHeight: null }),
+      expect.objectContaining({ dseq: "43", closedHeight: null, leasesClosedHeight: null })
+    ]);
+  });
+
   it("splits the deployments, groups, bids and leases of a batch into statements that stay within the insert limit", async () => {
     const { writer, tx, inserts } = setup();
     const dseqs = Array.from({ length: INSERT_CHUNK_SIZE + 1 }, (_, index) => String(index + 1));
@@ -335,7 +376,8 @@ describe(AkashWriter.name, () => {
         lastProcessedHeight: "excluded.last_processed_height",
         closedHeight: "excluded.closed_height",
         closedAt: "excluded.closed_at",
-        closeReason: "excluded.close_reason"
+        closeReason: "excluded.close_reason",
+        leasesClosedHeight: "excluded.leases_closed_height"
       }
     });
     expect(conflictClause(upserts, DeploymentGroups)).toEqual({

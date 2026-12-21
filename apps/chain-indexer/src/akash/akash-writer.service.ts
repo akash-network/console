@@ -274,6 +274,7 @@ export class AkashWriter {
       closedHeight: state.closedHeight,
       closedAt: state.closedAt,
       closeReason: state.closeReason,
+      leasesClosedHeight: leasesClosedHeightOf(state),
       cpuUnits: state.cpuUnits,
       gpuUnits: state.gpuUnits,
       memoryBytes: state.memoryBytes,
@@ -298,7 +299,8 @@ export class AkashWriter {
             lastProcessedHeight: sqlExcluded("last_processed_height"),
             closedHeight: sqlExcluded("closed_height"),
             closedAt: sqlExcluded("closed_at"),
-            closeReason: sqlExcluded("close_reason")
+            closeReason: sqlExcluded("close_reason"),
+            leasesClosedHeight: sqlExcluded("leases_closed_height")
           },
           setWhere: sql`excluded.last_processed_height >= ${Deployments.lastProcessedHeight}`
         })
@@ -540,6 +542,15 @@ function toNormalizedResource(resource: typeof DeploymentGroupResources.$inferSe
     price: resource.price,
     priceDenom: resource.priceDenom
   };
+}
+
+/** The legacy views report a deployment the chain left open once all of its leases closed as closed at the last of them. */
+function leasesClosedHeightOf(state: DeploymentAggState): number | null {
+  const closeHeights = state.leases.map(lease => lease.closedHeight);
+  if (state.closedHeight !== null || closeHeights.length === 0 || !closeHeights.every((height): height is number => height !== null)) {
+    return null;
+  }
+  return Math.max(...closeHeights);
 }
 
 /** Postgres normalizes numeric literals (e.g. strips leading zeros), so dseq comparisons go through one canonical form. */

@@ -376,6 +376,39 @@ The views are a bridge for the cutover, not an API: new code reads the tables or
 
 A view pins the columns it reads, so a migration that drops or retypes one of them has to drop and recreate the view in the same migration. `src/db/legacy-compat-views.integration.ts` fails when a view loses a legacy column.
 
+The views are shaped so that the queries `apps/api` runs on them can use indexes:
+
+- A deployment the chain left open after all of its leases closed keeps the last lease's close in `leases_closed_height`, which the writer maintains. `closedHeight` is `COALESCE(closed_height, leases_closed_height)`, and `deployments_owner_legacy_open_idx` is partial on that same expression, so `closedHeight IS NULL` reads an index instead of every lease of the owner's deployments.
+- `dseq` is text in the views, and `deployments_dseq_text_owner_idx` indexes `dseq::text`, so lookups by owner and dseq, single or in batches, don't scan the owner's deployments.
+- The views reach accounts and deployments through LEFT JOINs on enforced foreign keys. They return the same rows as inner joins, but Postgres can drop a LEFT JOIN to a unique key when the query reads nothing from it.
+- `block` adds up the closed days' USD spend once per query, not once per block. It joins the BME totals so that a filter on them tells the planner no block below the first BME height has any.
+
+The integration spec checks these plans, so a change to a view has to keep these properties.
+
+Migration `0038_legacy_compat_indexable_views` adds the column and four indexes on large tables. On mainnet, run these by hand before deploying it, so the migration finds them in place. Give the `ALTER TABLE` a short `lock_timeout`: it waits for running reads of the table and holds up the reads queued behind it.
+
+```sql
+ALTER TABLE "akash"."deployments" ADD COLUMN IF NOT EXISTS "leases_closed_height" bigint;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "deployments_dseq_text_owner_idx" ON "akash"."deployments" USING btree (("dseq"::text),"owner_account_id");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "deployments_owner_legacy_open_idx" ON "akash"."deployments" USING btree ("owner_account_id","created_height") WHERE (COALESCE("akash"."deployments"."closed_height", "akash"."deployments"."leases_closed_height"))::integer IS NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "leases_provider_created_covering_idx" ON "akash"."leases" USING btree ("provider_account_id","created_height","closed_height","predicted_closed_height","deployment_id","gseq","oseq","bseq");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "leases_closed_height_idx" ON "akash"."leases" USING btree ("closed_height");
+```
+
+The migration itself fills `leases_closed_height`, and only rewrites open deployments whose stored value disagrees with their leases. A `sync` pod still running the previous image after the migration commits writes deployments without the column, so the sync role runs the same statement (`LeasesClosedHeightReconciler`) at every boot before it commits a block, and logs `LEASES_CLOSED_HEIGHT_REPAIRED` with the count when it fixed any. Recreating `sync` therefore heals whatever the old pod left behind. The statement is idempotent; to run it by hand:
+
+```sql
+UPDATE akash.deployments d
+SET leases_closed_height = derived.leases_closed_height
+FROM (
+  SELECT open.id,
+         (SELECT max(l.closed_height) FROM akash.leases l WHERE l.deployment_id = open.id HAVING bool_and(l.closed_height IS NOT NULL)) AS leases_closed_height
+  FROM akash.deployments open
+  WHERE open.closed_height IS NULL
+) derived
+WHERE d.id = derived.id AND d.leases_closed_height IS DISTINCT FROM derived.leases_closed_height;
+```
+
 ## Schema changes
 
 Edit `src/db/schema.ts`, then:
