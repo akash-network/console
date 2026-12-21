@@ -354,6 +354,27 @@ describe(SyncRunnerService.name, () => {
       expect(liveness.recordProgress).toHaveBeenCalledTimes(4);
     });
 
+    it("counts waiting out another process's index restore as progress, without spending retries", async () => {
+      vi.useFakeTimers();
+
+      try {
+        const { runner, committer, liveness, logger } = setup({ tipHeight: 1, indexRestoreRunning: true });
+        const stopAfterCommit = committer.commit.getMockImplementation()!;
+        committer.commit.mockRejectedValueOnce(Object.assign(new Error("canceling statement due to lock timeout"), { cause: { code: "55P03" } }));
+        committer.commit.mockImplementation(stopAfterCommit);
+
+        const started = runner.start();
+        await vi.runAllTimersAsync();
+        await started;
+
+        expect(liveness.recordProgress).toHaveBeenCalledTimes(3);
+        expect(logger.warn).toHaveBeenCalledWith({ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 1 });
+        expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "SYNC_BLOCK_RETRY" }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("records no progress while a block keeps failing", async () => {
       vi.useFakeTimers();
 
@@ -640,6 +661,7 @@ describe(SyncRunnerService.name, () => {
     tipRefreshIntervalMs?: number;
     parentHashFromNode?: Partial<Record<"node-a" | "node-b", Record<number, string>>>;
     singleNode?: boolean;
+    indexRestoreRunning?: boolean;
   }) {
     const archiveEnabled = input.archiveEnabled ?? true;
     const stopOn = input.stopOn ?? "commit";
@@ -655,6 +677,7 @@ describe(SyncRunnerService.name, () => {
     });
 
     const dbFake = {
+      execute: () => Promise.resolve([{ running: input.indexRestoreRunning ?? false }]),
       select: () => ({
         from: (table: unknown) => ({
           where: () => {

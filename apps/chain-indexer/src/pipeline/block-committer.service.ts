@@ -15,6 +15,7 @@ import { BmeSupplyWriter } from "@src/bme/bme-supply-writer.service";
 import { BmeWriter } from "@src/bme/bme-writer.service";
 import type { EnvConfig } from "@src/config/env.config";
 import { BulkInserter } from "@src/db/bulk-inserter.service";
+import { allowIdleInTransaction } from "@src/db/lift-writer-timeouts";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import { TypeInterner } from "@src/db/type-interner";
 import { EventsWriter } from "@src/events/events-writer.service";
@@ -209,6 +210,7 @@ export class BlockCommitterService {
     const applied: AppliedMigrationSegment[] = [];
 
     const result = await this.#db.transaction(async tx => {
+      await allowIdleInTransaction(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
       const [sync] = await tx.select().from(IndexerState).where(eq(IndexerState.stream, SYNC_STREAM));
       const tailEnd = sync?.lastHeight ?? input.endWithoutSync ?? lastReplayedHeight;

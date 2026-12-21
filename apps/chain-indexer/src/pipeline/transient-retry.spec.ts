@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { ChainContinuityError } from "@src/pipeline/chain-continuity-error";
-import { ERROR_LOG_AFTER_FAILURES, retryTransient } from "@src/pipeline/transient-retry";
+import type { IndexRestoreWait } from "@src/pipeline/transient-retry";
+import { ERROR_LOG_AFTER_FAILURES, INDEX_RESTORE_WAIT_LOG_INTERVAL_MS, retryTransient } from "@src/pipeline/transient-retry";
 import type { LoggerService } from "@src/providers/logging.provider";
 
 describe(retryTransient.name, () => {
@@ -63,12 +64,94 @@ describe(retryTransient.name, () => {
     expect(operation).toHaveBeenCalledTimes(1);
   });
 
-  function setup(input: { stopped?: boolean } = {}) {
+  describe("when a lock wait times out behind a deferred-index restore", () => {
+    it("waits the restore out without spending the retry budget and logs the wait once a minute", async () => {
+      const { run, logger, indexRestore } = setup({ restoreRunning: true });
+      const operation = failingTimes(150, lockTimeout());
+
+      const result = await run(operation);
+
+      expect(result).toBe("committed");
+      expect(operation).toHaveBeenCalledTimes(151);
+      expect(indexRestore.onWait).toHaveBeenCalledTimes(150);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn.mock.calls).toEqual([
+        [{ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 7 }],
+        [{ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 7 }],
+        [{ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 7 }]
+      ]);
+      expect(INDEX_RESTORE_WAIT_LOG_INTERVAL_MS).toBe(60_000);
+    });
+
+    it("recognises the lock timeout on the driver error itself as well as on a wrapped cause", async () => {
+      const { run, logger } = setup({ restoreRunning: true });
+      const operation = failingTimes(1, Object.assign(new Error("lock timeout"), { code: "55P03" }));
+
+      await expect(run(operation)).resolves.toBe("committed");
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "WRITER_WAITING_FOR_INDEX_RESTORE" }));
+    });
+
+    it("spends the retry budget on a lock timeout when no restore is running", async () => {
+      const { run, logger, indexRestore } = setup({ restoreRunning: false });
+      const operation = failingTimes(1, lockTimeout());
+
+      await run(operation);
+
+      expect(indexRestore.onWait).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "SYNC_BLOCK_RETRY", attempt: 1 }));
+    });
+
+    it("spends the retry budget when the restore check itself fails", async () => {
+      const { run, logger, indexRestore } = setup({ restoreRunning: true });
+      indexRestore.isRunning.mockRejectedValue(new Error("database unreachable"));
+
+      await run(failingTimes(1, lockTimeout()));
+
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "SYNC_BLOCK_RETRY", attempt: 1 }));
+    });
+
+    it("spends the retry budget on any other error while a restore is running", async () => {
+      const { run, logger, indexRestore } = setup({ restoreRunning: true });
+
+      await run(failingTimes(1, Object.assign(new Error("statement timeout"), { cause: { code: "57014" } })));
+
+      expect(indexRestore.isRunning).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "SYNC_BLOCK_RETRY", attempt: 1 }));
+    });
+
+    it("stops waiting once the runner is stopping", async () => {
+      const { run, indexRestore } = setup({ restoreRunning: true, stopped: true });
+
+      await expect(run(failingTimes(1, lockTimeout()))).rejects.toThrow("canceling statement due to lock timeout");
+      expect(indexRestore.isRunning).not.toHaveBeenCalled();
+    });
+  });
+
+  function lockTimeout() {
+    return Object.assign(new Error("canceling statement due to lock timeout"), { cause: { code: "55P03" } });
+  }
+
+  function failingTimes(times: number, error: Error) {
+    const operation = vi.fn<() => Promise<string>>();
+    for (let failure = 0; failure < times; failure++) {
+      operation.mockRejectedValueOnce(error);
+    }
+    return operation.mockResolvedValue("committed");
+  }
+
+  function setup(input: { stopped?: boolean; restoreRunning?: boolean } = {}) {
     const logger = mock<LoggerService>();
+    const indexRestore = mock<IndexRestoreWait>();
+    indexRestore.isRunning.mockResolvedValue(input.restoreRunning ?? false);
     const run = async (operation: () => Promise<string>) => {
       vi.useFakeTimers();
       try {
-        const result = retryTransient(operation, { isStopped: () => input.stopped ?? false, logger, logContext: { event: "SYNC_BLOCK_RETRY", height: 7 } });
+        const result = retryTransient(operation, {
+          isStopped: () => input.stopped ?? false,
+          logger,
+          logContext: { event: "SYNC_BLOCK_RETRY", height: 7 },
+          ...(input.restoreRunning === undefined ? {} : { indexRestore })
+        });
         result.catch(() => undefined);
         await vi.runAllTimersAsync();
         return await result;
@@ -76,6 +159,6 @@ describe(retryTransient.name, () => {
         vi.useRealTimers();
       }
     };
-    return { run, logger };
+    return { run, logger, indexRestore };
   }
 });

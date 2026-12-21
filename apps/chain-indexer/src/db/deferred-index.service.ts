@@ -119,6 +119,14 @@ export class DeferredIndexService {
   }
 }
 
+/** A restore or a deferral holds the deferral lock for its whole transaction, and its index builds hold their tables' locks just as long, so the held lock is what tells a writer its lock wait is on maintenance. */
+export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<boolean> {
+  const [row] = await db.execute<{ running: boolean }>(
+    sql`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = ${INDEX_DEFERRAL_LOCK_KEY} AND objsubid = 1 AND granted AND pid <> pg_backend_pid()) AS running`
+  );
+  return row.running;
+}
+
 /** pg_indexes renders `CREATE INDEX name ...`; IF NOT EXISTS makes a restore interrupted between the create and the record deletion safe to rerun. */
 function asIdempotentCreate(definition: string): string {
   return definition.replace(/^CREATE (UNIQUE )?INDEX /, "CREATE $1INDEX IF NOT EXISTS ");

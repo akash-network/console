@@ -7,7 +7,7 @@ import type { RawBlockRecord, SourcedRawBlockRecord } from "@src/archive/archive
 import { fetchSourcedRawBlock } from "@src/archive/archive-layout";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
-import { DeferredIndexService } from "@src/db/deferred-index.service";
+import { DeferredIndexService, isIndexMaintenanceRunning } from "@src/db/deferred-index.service";
 import { Blocks, IndexerState } from "@src/db/schema";
 import { GenesisImportService } from "@src/genesis/genesis-import.service";
 import { BlockCommitterService, SYNC_STREAM } from "@src/pipeline/block-committer.service";
@@ -179,7 +179,12 @@ export class SyncRunnerService {
   }
 
   async #retryTransient<T>(operation: () => Promise<T>, logContext: { event: string; height?: number }): Promise<T> {
-    return await retryTransient(operation, { isStopped: () => this.#stopped, logger: this.#logger, logContext });
+    return await retryTransient(operation, {
+      isStopped: () => this.#stopped,
+      logger: this.#logger,
+      logContext,
+      indexRestore: { isRunning: () => isIndexMaintenanceRunning(this.#db), onWait: () => this.#liveness.recordProgress() }
+    });
   }
 
   /**

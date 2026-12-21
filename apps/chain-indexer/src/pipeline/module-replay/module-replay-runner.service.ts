@@ -5,6 +5,7 @@ import { inject, singleton } from "tsyringe";
 import { ArchiveBlockSource } from "@src/archive/archive-block-source";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
+import { isIndexMaintenanceRunning } from "@src/db/deferred-index.service";
 import { Blocks, IndexerState } from "@src/db/schema";
 import { GenesisImportService } from "@src/genesis/genesis-import.service";
 import { mapWithConcurrency } from "@src/lib/map-with-concurrency/map-with-concurrency";
@@ -241,7 +242,12 @@ export class ModuleReplayRunnerService {
   }
 
   async #retryTransient<T>(operation: () => Promise<T>, logContext: { event: string; height?: number }): Promise<T> {
-    return await retryTransient(operation, { isStopped: () => this.#stopped, logger: this.#logger, logContext });
+    return await retryTransient(operation, {
+      isStopped: () => this.#stopped,
+      logger: this.#logger,
+      logContext,
+      indexRestore: { isRunning: () => isIndexMaintenanceRunning(this.#db) }
+    });
   }
 
   async #fetchAndDecode(height: number, source: ArchiveBlockSource): Promise<DecodedBlock> {

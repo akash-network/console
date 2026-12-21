@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { envSchema } from "@src/config/env.config";
-import { DeferredIndexService, INDEX_DEFERRAL_LOCK_KEY } from "@src/db/deferred-index.service";
+import { DeferredIndexService, INDEX_DEFERRAL_LOCK_KEY, isIndexMaintenanceRunning } from "@src/db/deferred-index.service";
 import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { PgClientService } from "@src/db/pg-client.service";
 import * as schema from "@src/db/schema";
@@ -34,6 +34,38 @@ describe(PgClientService.name, () => {
       expect.objectContaining({ event: "SYNC_BLOCK_RETRY", attempt: 1, error: expect.objectContaining({ cause: expect.objectContaining({ code: "55P03" }) }) })
     );
     expect(await db.select().from(IndexerState).where(eq(IndexerState.stream, "sync"))).toEqual([expect.objectContaining({ lastHeight: 42 })]);
+  });
+
+  it("keeps a writer waiting behind a deferred-index restore without spending its retries", async () => {
+    const { db, holdLock, logger } = setup({ WRITER_LOCK_TIMEOUT_MS: "100" });
+    const restore = await holdLock(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`, "LOCK TABLE indexer_state IN SHARE MODE");
+    let lockWaits = 0;
+
+    const committed = retryTransient(() => advanceCheckpoint(db, "sync", 43), {
+      isStopped: () => false,
+      logger,
+      logContext: { event: "SYNC_BLOCK_RETRY", height: 43 },
+      indexRestore: { isRunning: () => isIndexMaintenanceRunning(db), onWait: () => lockWaits++ }
+    });
+    await delay(2_500);
+    await restore.release();
+    await committed;
+
+    expect(lockWaits).toBeGreaterThanOrEqual(2);
+    expect(logger.warn.mock.calls).toEqual([[{ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "SYNC_BLOCK_RETRY", height: 43 }]]);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(await db.select().from(IndexerState).where(eq(IndexerState.stream, "sync"))).toEqual([expect.objectContaining({ lastHeight: 43 })]);
+  });
+
+  it("sees index maintenance only while another session holds the deferral lock", async () => {
+    const { db, holdLock } = setup({});
+    const before = await isIndexMaintenanceRunning(db);
+    const maintenance = await holdLock(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`);
+
+    const during = await isIndexMaintenanceRunning(db);
+    await maintenance.release();
+
+    expect([before, during, await isIndexMaintenanceRunning(db)]).toEqual([false, true, false]);
   });
 
   it("cancels a writer statement that runs past the statement timeout", async () => {
@@ -90,7 +122,7 @@ describe(PgClientService.name, () => {
     const db = drizzle(client, { schema });
     const logger = mock<LoggerService>();
 
-    const holdLock = async (statement: string) => {
+    const holdLock = async (...statements: string[]) => {
       const holder = postgres(config.POSTGRES_DB_URI, { max: 1 });
       clients.push(holder);
       let release: () => void = () => undefined;
@@ -98,7 +130,9 @@ describe(PgClientService.name, () => {
       let acquired: () => void = () => undefined;
       const isHeld = new Promise<void>(resolve => (acquired = resolve));
       const transaction = holder.begin(async tx => {
-        await tx.unsafe(statement);
+        for (const statement of statements) {
+          await tx.unsafe(statement);
+        }
         acquired();
         await released;
       });
