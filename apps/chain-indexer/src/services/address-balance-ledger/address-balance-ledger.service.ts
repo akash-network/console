@@ -1,11 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { firstHeightAtOrAfter } from "@src/db/first-height-at-or-after";
 import { Accounts, BalanceChanges, Blocks, Transactions } from "@src/db/schema";
 import type { AddressBalanceChange, ListAddressBalanceHistoryQuery, ListAddressBalanceHistoryResponse } from "@src/http-schemas/address-balance-ledger.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-or-after";
 import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
 
 interface BalanceChangeRow extends Record<string, unknown> {

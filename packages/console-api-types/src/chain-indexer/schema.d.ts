@@ -1914,7 +1914,8 @@ export interface operations {
               /** @description The address's balance changes, newest first */
               changes: {
                 height: number;
-                datetime: string;
+                /** @description Block time of the change; null for a genesis opening balance, which sits just below the first block */
+                datetime: string | null;
                 /** @description The transaction that moved the balance; null for a movement of the block itself, such as a reward */
                 txHash: string | null;
                 denom: string;
