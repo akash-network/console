@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { MAX_TX_INDEX } from "@src/http-schemas/account-id.schema";
+
 /** A reconcile looks back from a write to the read before it, minutes apart; the cap keeps one request from decompressing the whole event log. */
 export const MAX_GRANT_CHANGES_BLOCK_SPAN = 10_000;
 
@@ -17,9 +19,19 @@ export const ListGrantChangesQuerySchema = z
       .string()
       .regex(/^\/[A-Za-z0-9_.]{1,200}$/, "Invalid message type url")
       .openapi({ description: "The message type the grant authorizes", example: "/akash.escrow.v1.MsgAccountDeposit" }),
-    afterHeight: z.coerce.number().int().min(0).openapi({ description: "Changes in this block and before it are left out", example: 1234000 }),
-    beforeHeight: z.coerce.number().int().min(1).openapi({ description: "The block of the transaction the changes stop before", example: 1234100 }),
-    beforeTxIndex: z.coerce.number().int().min(0).openapi({ description: "That transaction's position in its block", example: 0 })
+    afterHeight: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .openapi({ description: "Changes in this block and before it are left out", example: 1234000 }),
+    beforeHeight: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(Number.MAX_SAFE_INTEGER)
+      .openapi({ description: "The block of the transaction the changes stop before", example: 1234100 }),
+    beforeTxIndex: z.coerce.number().int().min(0).max(MAX_TX_INDEX).openapi({ description: "That transaction's position in its block", example: 0 })
   })
   .refine(query => query.beforeHeight - query.afterHeight <= MAX_GRANT_CHANGES_BLOCK_SPAN, {
     path: ["afterHeight"],
@@ -31,12 +43,10 @@ export const GrantChangeSchema = z.object({
   txIndex: z.number(),
   msgIndex: z.number(),
   type: z.string(),
-  data: z
-    .unknown()
-    .openapi({
-      description:
-        "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
-    }),
+  data: z.unknown().openapi({
+    description:
+      "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+  }),
   spentByGranter: z.array(z.string()).openapi({ description: "The coins each of the message's bank events took from the granter" }),
   receivedByGranter: z.array(z.string()).openapi({ description: "The coins each of the message's bank events gave the granter" })
 });

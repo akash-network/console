@@ -1,12 +1,12 @@
 import { z } from "@hono/zod-openapi";
 
+import { MAX_ACCOUNT_ID } from "@src/http-schemas/account-id.schema";
 import { CoinSchema } from "@src/http-schemas/blocks.schema";
 
 const DEFAULT_PROPOSALS_LIMIT = 20;
 const DEFAULT_VOTES_LIMIT = 50;
 const DEFAULT_DEPOSITS_LIMIT = 50;
 const MAX_LIMIT = 100;
-const MAX_ACCOUNT_ID = 2_147_483_647;
 
 const PROPOSAL_STATUSES = ["deposit_period", "voting_period", "passed", "rejected", "failed"] as const;
 const VOTE_OPTIONS = ["yes", "abstain", "no", "no_with_veto"] as const;

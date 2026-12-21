@@ -37,7 +37,7 @@ export const ListBlocksResponseSchema = z.object({
 });
 
 export const GetBlockParamsSchema = z.object({
-  height: z.coerce.number().int().positive().openapi({ description: "Block height", example: 12121212 })
+  height: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).openapi({ description: "Block height", example: 12121212 })
 });
 
 export const CoinSchema = z.object({

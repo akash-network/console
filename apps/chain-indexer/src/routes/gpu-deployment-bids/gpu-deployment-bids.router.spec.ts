@@ -50,11 +50,14 @@ describe("gpuDeploymentBidsRouter", () => {
 
     expect((await app.request("/v1/gpu-deployment-bids")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=0")).status).toBe(400);
+    expect((await app.request("/v1/gpu-deployment-bids?minHeight=9223372036854775808")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=1.5")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&limit=0")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&limit=501")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&after=120")).status).toBe(400);
     expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&after=120-42;drop")).status).toBe(400);
+    expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&after=9223372036854775808-42")).status).toBe(400);
+    expect((await app.request("/v1/gpu-deployment-bids?minHeight=100&after=120-9223372036854775808")).status).toBe(400);
     expect(gpuDeploymentBids.list).not.toHaveBeenCalled();
   });
 

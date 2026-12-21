@@ -5,8 +5,8 @@ export const MAX_WALLET_FREEZES_BLOCK_SPAN = 500_000;
 
 export const CountOwnerWalletFreezesQuerySchema = z
   .object({
-    firstHeight: z.coerce.number().int().min(1).openapi({ description: "The first block counted", example: 29880227 }),
-    lastHeight: z.coerce.number().int().min(1).openapi({ description: "The last block counted", example: 29970000 })
+    firstHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "The first block counted", example: 29880227 }),
+    lastHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "The last block counted", example: 29970000 })
   })
   .refine(query => query.firstHeight <= query.lastHeight, { path: ["firstHeight"], message: "firstHeight cannot be after lastHeight" })
   .refine(query => query.lastHeight - query.firstHeight < MAX_WALLET_FREEZES_BLOCK_SPAN, {

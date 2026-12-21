@@ -52,6 +52,33 @@ describe("transactionFailureStatsRouter", () => {
     expect(failureStats.count).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["in year zero", "from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z"],
+    ["whose default start would fall in year zero", "to=0001-01-03T00:00:00Z"],
+    ["before 1970", "from=1969-12-31T00:00:00Z&to=1970-01-02T00:00:00Z"],
+    ["whose offset pushes it past 9999-12-30", "from=9999-12-29T00:00:00Z&to=9999-12-30T23:00:00-05:00"]
+  ])("rejects a window bound %s", async (_case, query) => {
+    const { app, failureStats } = setup();
+
+    expect((await app.request(`/v1/transactions/failure-stats?${query}`)).status).toBe(400);
+    expect(failureStats.count).not.toHaveBeenCalled();
+  });
+
+  it("accepts a window ending at the first instant of 1970 and one ending just before 9999-12-31", async () => {
+    const { app, failureStats } = setup();
+    failureStats.count.mockResolvedValue([]);
+
+    const firstInstant = await app.request("/v1/transactions/failure-stats?to=1970-01-01T00:00:00Z");
+    const lastInstant = await app.request("/v1/transactions/failure-stats?to=9999-12-30T23:59:59.999Z");
+
+    expect(firstInstant.status).toBe(200);
+    expect(lastInstant.status).toBe(200);
+    expect(failureStats.count.mock.calls).toEqual([
+      [{ from: new Date("1969-12-25T00:00:00.000Z"), to: new Date("1970-01-01T00:00:00.000Z") }],
+      [{ from: new Date("9999-12-23T23:59:59.999Z"), to: new Date("9999-12-30T23:59:59.999Z") }]
+    ]);
+  });
+
   function setup() {
     const failureStats = mock<TransactionFailureStatsService>();
     container.registerInstance(TransactionFailureStatsService, failureStats);

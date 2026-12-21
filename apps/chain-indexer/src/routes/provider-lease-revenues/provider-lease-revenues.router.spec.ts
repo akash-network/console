@@ -23,6 +23,7 @@ describe("providerLeaseRevenuesRouter", () => {
 
     expect((await app.request("/v1/provider-lease-revenues?afterHeight=1")).status).toBe(400);
     expect((await app.request("/v1/provider-lease-revenues?memo=&afterHeight=1")).status).toBe(400);
+    expect((await app.request("/v1/provider-lease-revenues?memo=m&afterHeight=9223372036854775808")).status).toBe(400);
     expect((await app.request(`/v1/provider-lease-revenues?memo=${"m".repeat(257)}&afterHeight=1`)).status).toBe(400);
     expect((await app.request("/v1/provider-lease-revenues?memo=m")).status).toBe(400);
     expect((await app.request("/v1/provider-lease-revenues?memo=m&afterHeight=-1")).status).toBe(400);

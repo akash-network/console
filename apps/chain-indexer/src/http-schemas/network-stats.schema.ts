@@ -67,6 +67,11 @@ const DEFAULT_BUCKET_MINUTES = 10;
 const MAX_BUCKET_MINUTES = 1440;
 export const MAX_INTRADAY_POINTS = 500;
 
+/** The window starts mid-bucket and ends in the newest one, so it can touch a bucket more than it spans. */
+function countIntradayBuckets(hours: number, bucketMinutes: number) {
+  return Math.ceil((hours * 60) / bucketMinutes) + 1;
+}
+
 export const ListIntradayNetworkStatsQuerySchema = z
   .object({
     hours: z.coerce.number().int().min(1).max(MAX_INTRADAY_HOURS).optional().default(DEFAULT_INTRADAY_HOURS).openapi({
@@ -76,13 +81,13 @@ export const ListIntradayNetworkStatsQuerySchema = z
       maximum: MAX_INTRADAY_HOURS
     }),
     bucketMinutes: z.coerce.number().int().min(1).max(MAX_BUCKET_MINUTES).optional().default(DEFAULT_BUCKET_MINUTES).openapi({
-      description: `Minutes each point covers; \`hours\` over the bucket can make at most ${MAX_INTRADAY_POINTS} points`,
+      description: `Minutes each point covers; the buckets \`hours\` touches, counting the partial ones at either end, can make at most ${MAX_INTRADAY_POINTS} points`,
       example: DEFAULT_BUCKET_MINUTES,
       default: DEFAULT_BUCKET_MINUTES,
       maximum: MAX_BUCKET_MINUTES
     })
   })
-  .refine(({ hours, bucketMinutes }) => (hours * 60) / bucketMinutes <= MAX_INTRADAY_POINTS, {
+  .refine(({ hours, bucketMinutes }) => countIntradayBuckets(hours, bucketMinutes) <= MAX_INTRADAY_POINTS, {
     message: `Widen the bucket: at most ${MAX_INTRADAY_POINTS} points are served`,
     path: ["bucketMinutes"]
   });

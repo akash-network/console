@@ -1,5 +1,8 @@
 import { z } from "@hono/zod-openapi";
 
+import { cursorPartsFitBigint } from "@src/http-schemas/account-id.schema";
+import { WindowTimeSchema } from "@src/http-schemas/window-time.schema";
+
 const MAX_OWNERS = 20;
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 1000;
@@ -18,8 +21,8 @@ export const ListDeploymentDepositsQuerySchema = z.object({
     .regex(/^\d{1,20}$/, "Invalid dseq")
     .optional()
     .openapi({ description: "Only this deployment sequence", example: "1234567" }),
-  from: z.iso.datetime({ offset: true }).openapi({ description: "Block time the window starts at, inclusive", example: "2026-12-01T00:00:00.000Z" }),
-  to: z.iso.datetime({ offset: true }).openapi({ description: "Block time the window ends at, exclusive", example: "2026-12-02T00:00:00.000Z" }),
+  from: WindowTimeSchema.openapi({ description: "Block time the window starts at, inclusive", example: "2026-12-01T00:00:00.000Z" }),
+  to: WindowTimeSchema.openapi({ description: "Block time the window ends at, exclusive", example: "2026-12-02T00:00:00.000Z" }),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
     description: "Deposits to return",
     example: DEFAULT_LIMIT,
@@ -29,6 +32,7 @@ export const ListDeploymentDepositsQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}-\d{1,9}-\d{1,19}$/, "Invalid cursor")
+    .refine(cursor => cursorPartsFitBigint(cursor, [0, 2]), "Invalid cursor")
     .optional()
     .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-0-42" })
 });

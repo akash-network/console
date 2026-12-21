@@ -46,6 +46,16 @@ describe("deploymentBidsRouter", () => {
     expect(deploymentBids.list).toHaveBeenCalledWith(OWNER, "1234567", { limit: 500, after: "1-2-0-42" });
   });
 
+  it("passes on a cursor holding the largest provider account id", async () => {
+    const { app, deploymentBids } = setup();
+    deploymentBids.list.mockResolvedValue({ bids: [], nextCursor: null });
+
+    const response = await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-2-0-2147483647`);
+
+    expect(response.status).toBe(200);
+    expect(deploymentBids.list).toHaveBeenCalledWith(OWNER, "1234567", { limit: 100, after: "1-2-0-2147483647" });
+  });
+
   it("returns 404 for a deployment that is not indexed", async () => {
     const { app, deploymentBids } = setup();
     deploymentBids.list.mockResolvedValue(null);
@@ -65,7 +75,8 @@ describe("deploymentBidsRouter", () => {
     expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?limit=0`)).status).toBe(400);
     expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-1-0`)).status).toBe(400);
     expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-1-0-42x`)).status).toBe(400);
-    expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-1-0-1234567890`)).status).toBe(400);
+    expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-1-0-2147483648`)).status).toBe(400);
+    expect((await app.request(`/v1/deployments/${OWNER}/1234567/bids?after=1-1-0-12345678901`)).status).toBe(400);
     expect(deploymentBids.list).not.toHaveBeenCalled();
   });
 

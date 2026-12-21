@@ -39,6 +39,25 @@ describe("pricesRouter", () => {
     expect((await app.request("/v1/prices?to=2026-12-01")).status).toBe(200);
   });
 
+  it.each([
+    ["in year zero", "from=0000-01-01"],
+    ["before 1970", "to=1969-12-31"],
+    ["on 9999-12-31", "to=9999-12-31"]
+  ])("rejects a window day %s", async (_case, query) => {
+    const { app, priceQuery } = setup();
+
+    expect((await app.request(`/v1/prices?${query}`)).status).toBe(400);
+    expect(priceQuery.list).not.toHaveBeenCalled();
+  });
+
+  it("accepts a window from the first day of 1970 to the day before 9999-12-31", async () => {
+    const { app, priceQuery } = setup();
+    priceQuery.list.mockResolvedValue([]);
+
+    expect((await app.request("/v1/prices?from=1970-01-01&to=9999-12-30")).status).toBe(200);
+    expect(priceQuery.list).toHaveBeenCalledWith({ denom: "uakt", from: "1970-01-01", to: "9999-12-30" });
+  });
+
   function setup() {
     const priceQuery = mock<PriceQueryService>();
     container.registerInstance(PriceQueryService, priceQuery);

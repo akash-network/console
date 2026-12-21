@@ -47,6 +47,7 @@ describe("blocksRouter", () => {
     const { app } = setup();
 
     expect((await app.request("/v1/blocks/latest")).status).toBe(400);
+    expect((await app.request("/v1/blocks/9223372036854775808")).status).toBe(400);
   });
 
   function setup() {

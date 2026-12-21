@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { cursorPartsFitBigint } from "@src/http-schemas/account-id.schema";
+
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 1000;
 
@@ -11,8 +13,8 @@ export const ListMessagesQuerySchema = z
       .string()
       .regex(/^\/[A-Za-z0-9_.]{1,200}$/, "Invalid message type url")
       .openapi({ description: "The message type to list", example: "/cosmos.authz.v1beta1.MsgGrant" }),
-    fromHeight: z.coerce.number().int().min(1).openapi({ description: "First block to list from, inclusive", example: 1234000 }),
-    toHeight: z.coerce.number().int().min(1).openapi({ description: "Last block to list from, inclusive", example: 1634000 }),
+    fromHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "First block to list from, inclusive", example: 1234000 }),
+    toHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "Last block to list from, inclusive", example: 1634000 }),
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
       description: "Messages to return",
       example: DEFAULT_LIMIT,
@@ -22,6 +24,7 @@ export const ListMessagesQuerySchema = z
     after: z
       .string()
       .regex(/^\d{1,19}-\d{1,9}-\d{1,9}$/, "Invalid cursor")
+      .refine(cursor => cursorPartsFitBigint(cursor, [0]), "Invalid cursor")
       .optional()
       .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-0-1" })
   })
@@ -37,12 +40,10 @@ export const ListedMessageSchema = z.object({
   txIndex: z.number(),
   index: z.number(),
   type: z.string(),
-  data: z
-    .unknown()
-    .openapi({
-      description:
-        "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
-    })
+  data: z.unknown().openapi({
+    description:
+      "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+  })
 });
 
 export const ListMessagesResponseSchema = z.object({
