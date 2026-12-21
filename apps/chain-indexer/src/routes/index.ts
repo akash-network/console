@@ -1,6 +1,7 @@
 import { addressMessagesRouter } from "@src/routes/address-messages/address-messages.router";
 import { addressTransactionsRouter } from "@src/routes/address-transactions/address-transactions.router";
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
+import { deploymentBidsRouter } from "@src/routes/deployment-bids/deployment-bids.router";
 import { deploymentDepositsRouter } from "@src/routes/deployment-deposits/deployment-deposits.router";
 import { deploymentMessagesRouter } from "@src/routes/deployment-messages/deployment-messages.router";
 import { gpuDeploymentBidsRouter } from "@src/routes/gpu-deployment-bids/gpu-deployment-bids.router";
@@ -22,6 +23,7 @@ export {
   addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
+  deploymentBidsRouter,
   deploymentDepositsRouter,
   deploymentMessagesRouter,
   gpuDeploymentBidsRouter,
@@ -60,5 +62,6 @@ export const apiHandlers = [
   searchRouter,
   validatorsRouter,
   proposalsRouter,
-  validatorUptimeRouter
+  validatorUptimeRouter,
+  deploymentBidsRouter
 ];

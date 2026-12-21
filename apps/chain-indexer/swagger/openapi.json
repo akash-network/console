@@ -4074,6 +4074,194 @@
           }
         }
       }
+    },
+    "/v1/deployments/{owner}/{dseq}/bids": {
+      "get": {
+        "operationId": "listDeploymentBids",
+        "summary": "List every bid placed on a deployment's orders, losing and closed bids included",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Deployment owner",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Deployment owner",
+            "name": "owner",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}$",
+              "description": "Deployment sequence",
+              "example": "1234567"
+            },
+            "required": true,
+            "description": "Deployment sequence",
+            "name": "dseq",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "description": "Bids to return",
+              "example": 100
+            },
+            "required": false,
+            "description": "Bids to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,9}-\\d{1,9}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1-1-0-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the deployment's bids by group, order and provider, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "bids": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "gseq": {
+                                "type": "number"
+                              },
+                              "oseq": {
+                                "type": "number"
+                              },
+                              "bseq": {
+                                "type": "number"
+                              },
+                              "provider": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "active",
+                                  "closed"
+                                ],
+                                "description": "The bid's state on chain; `active` means it was accepted and is now a lease"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "won",
+                                  "lost"
+                                ],
+                                "description": "`won` when the bid became a lease, even one closed since; `lost` when it closed without one"
+                              },
+                              "price": {
+                                "type": "object",
+                                "properties": {
+                                  "denom": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "denom",
+                                  "amount"
+                                ],
+                                "description": "The price per block the provider bid, in a micro denom"
+                              },
+                              "microUsdPerBlock": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "The price in millionths of a dollar per block: uakt at the AKT close of the day the bid was placed, uusdc and uact at par; null without that day's close"
+                              },
+                              "createdHeight": {
+                                "type": "number"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "closedHeight": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "closedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "closedBySettlement": {
+                                "type": "boolean",
+                                "description": "Whether the bid closed because its lease ran out of escrow at a settlement"
+                              }
+                            },
+                            "required": [
+                              "gseq",
+                              "oseq",
+                              "bseq",
+                              "provider",
+                              "state",
+                              "outcome",
+                              "price",
+                              "microUsdPerBlock",
+                              "createdHeight",
+                              "createdAt",
+                              "closedHeight",
+                              "closedAt",
+                              "closedBySettlement"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the bids that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "bids",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed deployment has that owner and dseq"
+          }
+        }
+      }
     }
   }
 }

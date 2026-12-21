@@ -133,6 +133,14 @@ export const operations = {
       pathParams: ["address"],
       queryParams: [],
       hasBody: false
+    },
+    listDeploymentBids: {
+      path: "/v1/deployments/{owner}/{dseq}/bids",
+      method: "get",
+      operationId: "listDeploymentBids",
+      pathParams: ["owner", "dseq"],
+      queryParams: ["limit", "after"],
+      hasBody: false
     }
   }
 } as const;
