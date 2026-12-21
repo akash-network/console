@@ -88,6 +88,34 @@ describe("proposalsRouter", () => {
     expect((await app.request("/v1/proposals/9/votes?before=120-2147483647")).status).toBe(404);
   });
 
+  it("lists a proposal's deposits with the default page size, passes on a cursor and answers 404 for an unknown proposal", async () => {
+    const { app, proposalQuery } = setup();
+    const deposits = [{ depositor: "akash1alice", amount: [{ denom: "uakt", amount: "5000" }], height: 120, datetime: null }];
+    proposalQuery.listDeposits.mockImplementation(async id => (id === 7 ? { deposits, nextCursor: "120-4" } : null));
+
+    const response = await app.request("/v1/proposals/7/deposits");
+    await app.request("/v1/proposals/7/deposits?limit=100&before=120-4");
+    const missing = await app.request("/v1/proposals/9/deposits");
+
+    expect(await response.json()).toEqual({ data: { deposits, nextCursor: "120-4" } });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual(expect.objectContaining({ message: "Proposal not found" }));
+    expect(proposalQuery.listDeposits.mock.calls).toEqual([
+      [7, { limit: 50 }],
+      [7, { limit: 100, before: "120-4" }],
+      [9, { limit: 50 }]
+    ]);
+  });
+
+  it("rejects a malformed deposits page size or cursor", async () => {
+    const { app, proposalQuery } = setup();
+
+    expect((await app.request("/v1/proposals/7/deposits?limit=101")).status).toBe(400);
+    expect((await app.request("/v1/proposals/7/deposits?before=120")).status).toBe(400);
+    expect((await app.request("/v1/proposals/0/deposits")).status).toBe(400);
+    expect(proposalQuery.listDeposits).not.toHaveBeenCalled();
+  });
+
   function setup() {
     const proposalQuery = mock<ProposalQueryService>();
     container.registerInstance(ProposalQueryService, proposalQuery);

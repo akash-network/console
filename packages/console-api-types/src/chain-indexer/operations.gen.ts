@@ -149,6 +149,14 @@ export const operations = {
       queryParams: ["limit", "before"],
       hasBody: false
     },
+    listProposalDeposits: {
+      path: "/v1/proposals/{id}/deposits",
+      method: "get",
+      operationId: "listProposalDeposits",
+      pathParams: ["id"],
+      queryParams: ["limit", "before"],
+      hasBody: false
+    },
     listValidatorUptime: { path: "/v1/validator-uptime", method: "get", operationId: "listValidatorUptime", pathParams: [], queryParams: [], hasBody: false },
     getValidatorUptime: {
       path: "/v1/validators/{address}/uptime",
@@ -173,7 +181,8 @@ export const operations = {
       pathParams: ["owner"],
       queryParams: ["state", "limit", "before"],
       hasBody: false
-    }
+    },
+    listPrices: { path: "/v1/prices", method: "get", operationId: "listPrices", pathParams: [], queryParams: ["denom", "from", "to"], hasBody: false }
   }
 } as const;
 

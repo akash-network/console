@@ -2,8 +2,9 @@ import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { voteOption } from "@src/db/schema";
-import { Accounts, Proposals, ProposalVotes } from "@src/db/schema";
+import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import type {
+  ListProposalDepositsResponse,
   ListProposalsResponse,
   ListProposalVotesResponse,
   ProposalDetail,
@@ -104,6 +105,42 @@ export class ProposalQueryService {
     return {
       votes: page.map(row => ({ voter: row.voter, options: row.options, height: row.height })),
       nextCursor: rows.length > limit ? `${last.height}-${last.voterAccountId}` : null
+    };
+  }
+
+  /** Null when no proposal has that id; deposits are one range of the `(proposal_id, depositor_account_id, height)` key, ordered newest first. */
+  async listDeposits(proposalId: number, { limit, before }: ProposalVotesPage): Promise<ListProposalDepositsResponse["data"] | null> {
+    const [proposal] = await this.#db.select({ id: Proposals.id }).from(Proposals).where(eq(Proposals.id, proposalId));
+    if (!proposal) {
+      return null;
+    }
+
+    const cursor = before?.split("-").map(Number);
+    const rows = await this.#db
+      .select({
+        depositor: Accounts.address,
+        depositorAccountId: ProposalDeposits.depositorAccountId,
+        amount: ProposalDeposits.amount,
+        height: ProposalDeposits.height,
+        datetime: Blocks.datetime
+      })
+      .from(ProposalDeposits)
+      .innerJoin(Accounts, eq(Accounts.id, ProposalDeposits.depositorAccountId))
+      .leftJoin(Blocks, eq(Blocks.height, ProposalDeposits.height))
+      .where(
+        and(
+          eq(ProposalDeposits.proposalId, proposalId),
+          cursor === undefined ? undefined : sql`(${ProposalDeposits.height}, ${ProposalDeposits.depositorAccountId}) < (${cursor[0]}, ${cursor[1]})`
+        )
+      )
+      .orderBy(desc(ProposalDeposits.height), desc(ProposalDeposits.depositorAccountId))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+
+    return {
+      deposits: page.map(row => ({ depositor: row.depositor, amount: row.amount, height: row.height, datetime: row.datetime?.toISOString() ?? null })),
+      nextCursor: rows.length > limit ? `${last.height}-${last.depositorAccountId}` : null
     };
   }
 

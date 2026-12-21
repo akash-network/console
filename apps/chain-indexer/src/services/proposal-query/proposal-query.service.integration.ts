@@ -1,7 +1,7 @@
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
-import { Accounts, Proposals, ProposalVotes } from "@src/db/schema";
+import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
@@ -92,8 +92,31 @@ describe(ProposalQueryService.name, () => {
     expect(await service.listVotes(2, { limit: 20 })).toEqual({ votes: [], nextCursor: null });
   });
 
+  it("pages through a proposal's deposits newest first with their block time", async () => {
+    const { service, voters } = await setup();
+
+    const first = await service.listDeposits(1, { limit: 2 });
+    const second = await service.listDeposits(1, { limit: 2, before: first!.nextCursor! });
+
+    expect(first).toEqual({
+      deposits: [
+        { depositor: "akash1carol", amount: [{ denom: "uakt", amount: "300" }], height: 110, datetime: null },
+        { depositor: "akash1bob", amount: [{ denom: "uakt", amount: "200" }], height: 100, datetime: "2026-11-01T00:00:00.000Z" }
+      ],
+      nextCursor: `100-${voters.bob}`
+    });
+    expect(second).toEqual({
+      deposits: [{ depositor: "akash1alice", amount: [{ denom: "uakt", amount: "100" }], height: 100, datetime: "2026-11-01T00:00:00.000Z" }],
+      nextCursor: null
+    });
+    expect(await service.listDeposits(2, { limit: 20 })).toEqual({ deposits: [], nextCursor: null });
+    expect(await service.listDeposits(9, { limit: 20 })).toBeNull();
+  });
+
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
+    await db.delete(ProposalDeposits);
+    await db.delete(Blocks);
     await db.delete(ProposalVotes);
     await db.delete(Proposals);
     await db.delete(Accounts);
@@ -137,6 +160,13 @@ describe(ProposalQueryService.name, () => {
         height: 120
       },
       { proposalId: 1, voterAccountId: carol.id, options: [{ option: "no", weight: "1.000000000000000000" }], height: 130 }
+    ]);
+
+    await db.insert(Blocks).values({ height: 100, datetime: new Date("2026-11-01T00:00:00Z"), hash: Buffer.from("aa", "hex"), proposerAddress: "P", txCount: 1 });
+    await db.insert(ProposalDeposits).values([
+      { proposalId: 1, depositorAccountId: alice.id, amount: [{ denom: "uakt", amount: "100" }], height: 100 },
+      { proposalId: 1, depositorAccountId: bob.id, amount: [{ denom: "uakt", amount: "200" }], height: 100 },
+      { proposalId: 1, depositorAccountId: carol.id, amount: [{ denom: "uakt", amount: "300" }], height: 110 }
     ]);
 
     return { service: new ProposalQueryService(db), voters: { alice: alice.id, bob: bob.id } };

@@ -4123,6 +4123,133 @@
         }
       }
     },
+    "/v1/proposals/{id}/deposits": {
+      "get": {
+        "operationId": "listProposalDeposits",
+        "summary": "List the deposits on a governance proposal",
+        "tags": [
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Proposal id",
+              "example": 1
+            },
+            "required": true,
+            "description": "Proposal id",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Deposits to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Deposits to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,10}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of deposits, newest first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deposits": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "depositor": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                }
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "depositor",
+                              "amount",
+                              "height",
+                              "datetime"
+                            ]
+                          },
+                          "description": "A depositor's deposits in the same block are summed into one"
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older deposits; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "deposits",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed proposal has that id"
+          }
+        }
+      }
+    },
     "/v1/validator-uptime": {
       "get": {
         "operationId": "listValidatorUptime",
@@ -4716,6 +4843,103 @@
                       "required": [
                         "leases",
                         "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/prices": {
+      "get": {
+        "operationId": "listPrices",
+        "summary": "List a token's daily close in dollars",
+        "tags": [
+          "Network"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9/]{1,127}$",
+              "default": "uakt",
+              "description": "The micro denom whose whole token is priced",
+              "example": "uakt"
+            },
+            "required": false,
+            "description": "The micro denom whose whole token is priced",
+            "name": "denom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day to list, inclusive; the earliest kept when omitted",
+              "example": "2026-12-01"
+            },
+            "required": false,
+            "description": "First UTC day to list, inclusive; the earliest kept when omitted",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day to list, inclusive; the latest kept when omitted",
+              "example": "2026-12-20"
+            },
+            "required": false,
+            "description": "Last UTC day to list, inclusive; the latest kept when omitted",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recorded daily closes of the denom's token in the window, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "denom": {
+                          "type": "string"
+                        },
+                        "prices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "price": {
+                                "type": "string",
+                                "description": "The day's close in dollars per whole token"
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "price"
+                            ]
+                          },
+                          "description": "Oldest first; a day the price job has not recorded is missing"
+                        }
+                      },
+                      "required": [
+                        "denom",
+                        "prices"
                       ]
                     }
                   },

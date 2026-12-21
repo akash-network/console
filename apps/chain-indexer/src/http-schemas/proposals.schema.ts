@@ -4,6 +4,7 @@ import { CoinSchema } from "@src/http-schemas/blocks.schema";
 
 const DEFAULT_PROPOSALS_LIMIT = 20;
 const DEFAULT_VOTES_LIMIT = 50;
+const DEFAULT_DEPOSITS_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_ACCOUNT_ID = 2_147_483_647;
 
@@ -37,6 +38,11 @@ export const ListProposalVotesQuerySchema = z.object({
     .refine(cursor => Number(cursor.split("-")[1]) <= MAX_ACCOUNT_ID, "Invalid cursor")
     .optional()
     .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-42" })
+});
+
+export const ListProposalDepositsQuerySchema = z.object({
+  limit: limitSchema(DEFAULT_DEPOSITS_LIMIT, "Deposits to return"),
+  before: ListProposalVotesQuerySchema.shape.before
 });
 
 export const ProposalSummarySchema = z.object({
@@ -92,8 +98,23 @@ export const ListProposalVotesResponseSchema = z.object({
   })
 });
 
+export const ProposalDepositSchema = z.object({
+  depositor: z.string(),
+  amount: z.array(CoinSchema),
+  height: z.number(),
+  datetime: z.string().nullable()
+});
+
+export const ListProposalDepositsResponseSchema = z.object({
+  data: z.object({
+    deposits: z.array(ProposalDepositSchema).openapi({ description: "A depositor's deposits in the same block are summed into one" }),
+    nextCursor: z.string().nullable().openapi({ description: "Pass as `before` to read older deposits; null on the last page" })
+  })
+});
+
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 export type ProposalSummary = z.infer<typeof ProposalSummarySchema>;
 export type ProposalDetail = z.infer<typeof GetProposalResponseSchema>["data"];
 export type ListProposalsResponse = z.infer<typeof ListProposalsResponseSchema>;
 export type ListProposalVotesResponse = z.infer<typeof ListProposalVotesResponseSchema>;
+export type ListProposalDepositsResponse = z.infer<typeof ListProposalDepositsResponseSchema>;
