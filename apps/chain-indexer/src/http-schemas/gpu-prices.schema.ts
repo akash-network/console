@@ -18,6 +18,7 @@ export const ListGpuPriceHistoryQuerySchema = z.object({
     .string()
     .min(1)
     .max(256)
+    .regex(/^[\x21-\x7e]+$/, "Invalid gpu key")
     .openapi({
       description: "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
       example: "nvidia/h100/ram/80Gi"

@@ -50,6 +50,8 @@ describe("gpuPricesRouter", () => {
       const { app, gpuPrices } = setup();
 
       expect((await app.request("/v1/gpu-prices/history")).status).toBe(400);
+      expect((await app.request("/v1/gpu-prices/history?model=%00")).status).toBe(400);
+      expect((await app.request("/v1/gpu-prices/history?model=nvidia%20a100")).status).toBe(400);
       expect((await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=yesterday")).status).toBe(400);
       expect((await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=1969-12-31")).status).toBe(400);
       const reversed = await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=2026-12-02&to=2026-12-01");

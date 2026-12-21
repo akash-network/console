@@ -5554,6 +5554,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 256,
+              "pattern": "^[\\x21-\\x7e]+$",
               "description": "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
               "example": "nvidia/h100/ram/80Gi"
             },
