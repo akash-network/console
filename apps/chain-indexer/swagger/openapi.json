@@ -42,6 +42,43 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The sync role has neither committed a block nor confirmed it is at the chain tip within SYNC_LIVENESS_WINDOW_MS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "stalled"
+                          ]
+                        },
+                        "lastProgressAt": {
+                          "type": "string"
+                        },
+                        "stalledForSeconds": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "lastProgressAt",
+                        "stalledForSeconds"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         }
       }

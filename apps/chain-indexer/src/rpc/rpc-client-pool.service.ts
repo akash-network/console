@@ -9,6 +9,7 @@ import type { RpcAbciQueryResult, RpcBlockResult, RpcBlockResultsResult, RpcGene
 
 interface RpcNodeState {
   endpoint: string;
+  name: string;
   inFlight: number;
   unhealthyUntil: number;
   consecutiveFailures: number;
@@ -16,6 +17,17 @@ interface RpcNodeState {
 
 /** A node that keeps failing is benched for twice as long each time, but never longer than this unless the configured cooldown is longer. */
 const MAX_NODE_COOLDOWN_MS = 15 * 60_000;
+
+export interface RpcRequestOptions {
+  /** A node, by its name, to leave out of this request, so the answer comes from a different node than an earlier one. */
+  excludeNode?: string;
+}
+
+/** A response and the name of the node that served it; the name is the endpoint's host, which never carries a path or query token. */
+export interface RpcSourced<T> {
+  result: T;
+  node: string;
+}
 
 interface RpcEnvelope<T> {
   result?: T;
@@ -45,7 +57,14 @@ export class RpcClientPool {
       throw new Error(`No RPC endpoints available for network ${config.NETWORK}`);
     }
 
-    this.#nodes = endpoints.map(endpoint => ({ endpoint: endpoint.replace(/\/$/, ""), inFlight: 0, unhealthyUntil: 0, consecutiveFailures: 0 }));
+    const names = nodeNames(endpoints);
+    this.#nodes = endpoints.map((endpoint, index) => ({
+      endpoint: endpoint.replace(/\/$/, ""),
+      name: names[index],
+      inFlight: 0,
+      unhealthyUntil: 0,
+      consecutiveFailures: 0
+    }));
     this.#timeoutMs = config.RPC_TIMEOUT_MS;
     this.#cooldownMs = config.RPC_NODE_COOLDOWN_MS;
     this.#dispatcher = new Agent({ connectTimeout: this.#timeoutMs, headersTimeout: this.#timeoutMs, bodyTimeout: this.#timeoutMs });
@@ -63,11 +82,15 @@ export class RpcClientPool {
   }
 
   async getBlock(height: number): Promise<RpcBlockResult> {
-    return await this.#get<RpcBlockResult>(`/block?height=${height}`);
+    return (await this.getSourcedBlock(height)).result;
   }
 
-  async getBlockResults(height: number): Promise<RpcBlockResultsResult> {
-    return await this.#get<RpcBlockResultsResult>(`/block_results?height=${height}`);
+  async getSourcedBlock(height: number, options: RpcRequestOptions = {}): Promise<RpcSourced<RpcBlockResult>> {
+    return await this.#getSourced<RpcBlockResult>(`/block?height=${height}`, undefined, options);
+  }
+
+  async getBlockResults(height: number, options: RpcRequestOptions = {}): Promise<RpcBlockResultsResult> {
+    return (await this.#getSourced<RpcBlockResultsResult>(`/block_results?height=${height}`, undefined, options)).result;
   }
 
   async getGenesisChunk(chunk: number): Promise<RpcGenesisChunkResult> {
@@ -96,16 +119,25 @@ export class RpcClientPool {
    * node answering HTTP 200 with a non-zero ABCI code (e.g. "height not available") must fail over to an archival one.
    */
   async #get<T>(path: string, validate?: (result: T) => void): Promise<T> {
-    const errors: unknown[] = [];
+    return (await this.#getSourced(path, validate, {})).result;
+  }
 
-    for (const node of this.#candidates()) {
+  async #getSourced<T>(path: string, validate: ((result: T) => void) | undefined, options: RpcRequestOptions): Promise<RpcSourced<T>> {
+    const errors: unknown[] = [];
+    const eligible = this.#nodes.filter(node => node.name !== options.excludeNode);
+
+    if (eligible.length === 0) {
+      throw new NoOtherRpcNodeError(`No RPC node other than ${options.excludeNode} is configured for ${path}`);
+    }
+
+    for (const node of this.#candidates(eligible)) {
       node.inFlight++;
       try {
         const result = await this.#fetchFromNode<T>(node.endpoint, path);
         validate?.(result);
         node.unhealthyUntil = 0;
         node.consecutiveFailures = 0;
-        return result;
+        return { result, node: node.name };
       } catch (error) {
         errors.push(error);
         node.consecutiveFailures++;
@@ -140,10 +172,19 @@ export class RpcClientPool {
     return Math.min(this.#cooldownMs * 2 ** (consecutiveFailures - 1), Math.max(this.#cooldownMs, MAX_NODE_COOLDOWN_MS));
   }
 
-  #candidates(): RpcNodeState[] {
+  #candidates(eligible: RpcNodeState[]): RpcNodeState[] {
     const now = Date.now();
-    const healthy = this.#nodes.filter(node => node.unhealthyUntil <= now);
-    const pool = healthy.length > 0 ? healthy : this.#nodes;
+    const healthy = eligible.filter(node => node.unhealthyUntil <= now);
+    const pool = healthy.length > 0 ? healthy : eligible;
     return [...pool].sort((a, b) => a.inFlight - b.inFlight);
   }
+}
+
+/** Raised when a request has to come from a node other than the excluded one and the pool has no other node at all. */
+export class NoOtherRpcNodeError extends Error {}
+
+/** Two endpoints on one host (say, behind different tokens) get the endpoint's position appended, so excluding one never excludes the other. */
+function nodeNames(endpoints: string[]): string[] {
+  const hosts = endpoints.map((endpoint, index) => (URL.canParse(endpoint) && new URL(endpoint).host) || `node-${index}`);
+  return hosts.map((host, index) => (hosts.indexOf(host) === hosts.lastIndexOf(host) ? host : `${host}#${index}`));
 }

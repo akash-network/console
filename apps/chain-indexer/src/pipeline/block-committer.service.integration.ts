@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,8 @@ import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+
+process.env.WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS = "200";
 
 describe(BlockCommitterService.name, () => {
   it("keeps the handoff lock while the tail is loaded and removes the replay marker at the sync checkpoint", async () => {
@@ -28,6 +31,24 @@ describe(BlockCommitterService.name, () => {
     expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
     expect(lockFreeWhileLoading).toEqual([false]);
     expect(await isHandoffLockFree(db)).toBe(true);
+    expect(await checkpoints(db)).toEqual([{ stream: "sync", lastHeight: 12 }]);
+  });
+
+  it("hands off a tail whose load idles its transaction past the writer idle-in-transaction timeout", async () => {
+    const { committer, db } = await setup({ syncCheckpoint: 12, replayMarker: 10 });
+
+    const result = await committer.commitHandoffTail({
+      stream: "replay:gov",
+      modules: new Set(["gov"]),
+      nextHeight: 11,
+      maxBlocks: 5,
+      loadBlocks: async (fromHeight, toHeight) => {
+        await delay(600);
+        return [emptyBlock(fromHeight), emptyBlock(toHeight)];
+      }
+    });
+
+    expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
     expect(await checkpoints(db)).toEqual([{ stream: "sync", lastHeight: 12 }]);
   });
 

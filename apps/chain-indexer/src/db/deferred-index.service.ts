@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
+import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { IndexerDeferredIndexes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -67,6 +68,7 @@ export class DeferredIndexService {
     }
 
     await this.#db.transaction(async tx => {
+      await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       await tx
         .insert(IndexerDeferredIndexes)
@@ -84,6 +86,7 @@ export class DeferredIndexService {
 
   async restore(): Promise<string[]> {
     return this.#db.transaction(async tx => {
+      await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       const deferred = await tx.select().from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
 
@@ -114,6 +117,14 @@ export class DeferredIndexService {
     );
     return [...rows];
   }
+}
+
+/** A restore or a deferral holds the deferral lock for its whole transaction, and its index builds hold their tables' locks just as long, so the held lock is what tells a writer its lock wait is on maintenance. */
+export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<boolean> {
+  const [row] = await db.execute<{ running: boolean }>(
+    sql`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = ${INDEX_DEFERRAL_LOCK_KEY} AND objsubid = 1 AND granted AND pid <> pg_backend_pid()) AS running`
+  );
+  return row.running;
 }
 
 /** pg_indexes renders `CREATE INDEX name ...`; IF NOT EXISTS makes a restore interrupted between the create and the record deletion safe to rerun. */

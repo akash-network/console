@@ -49,6 +49,20 @@ describe("envSchema", () => {
     expect(config.SYNC_START_HEIGHT).toBe(12345);
   });
 
+  it("falls back to the default writer timeouts when they are blank", () => {
+    const config = setup({ WRITER_STATEMENT_TIMEOUT_MS: "", WRITER_LOCK_TIMEOUT_MS: " ", WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS: "" });
+
+    expect([config.WRITER_STATEMENT_TIMEOUT_MS, config.WRITER_LOCK_TIMEOUT_MS, config.WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS]).toEqual([
+      600_000, 120_000, 300_000
+    ]);
+  });
+
+  it("turns a writer timeout off only for an explicit 0", () => {
+    const config = setup({ WRITER_STATEMENT_TIMEOUT_MS: "0", WRITER_LOCK_TIMEOUT_MS: "0", WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS: "0" });
+
+    expect([config.WRITER_STATEMENT_TIMEOUT_MS, config.WRITER_LOCK_TIMEOUT_MS, config.WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS]).toEqual([0, 0, 0]);
+  });
+
   it("rejects a PORT above 65535", () => {
     expect(() => setup({ PORT: "65536" })).toThrow();
   });

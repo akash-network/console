@@ -157,6 +157,20 @@ describe(BackfillRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "BACKFILL_COMPLETED" }));
   });
 
+  it("waits out another process's index restore without spending commit retries", async () => {
+    const { runner, committer, logger } = setup({ fromHeight: 1, toHeight: 2, batchSize: 2, indexRestoreRunning: true });
+    committer.commitBatch.mockRejectedValueOnce(Object.assign(new Error("canceling statement due to lock timeout"), { cause: { code: "55P03" } }));
+
+    await runner.start();
+
+    expect(committedHeights(committer)).toEqual([
+      [1, 2],
+      [1, 2]
+    ]);
+    expect(logger.warn).toHaveBeenCalledWith({ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "BACKFILL_COMMIT_RETRY", height: 2 });
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "BACKFILL_COMMIT_RETRY" }));
+  });
+
   it("assembles the next batch while the previous batch is still committing", async () => {
     const { runner, committer, pool } = setup({ fromHeight: 1, toHeight: 8, batchSize: 4, concurrency: 2 });
     let releaseFirstCommit!: () => void;
@@ -451,6 +465,7 @@ describe(BackfillRunnerService.name, () => {
     archiveEnabled?: boolean;
     archiveOnly?: boolean;
     deferIndexes?: boolean;
+    indexRestoreRunning?: boolean;
     genesisImportEnabled?: boolean;
     replayMarkers?: ReplayableModule[];
   }) {
@@ -469,6 +484,7 @@ describe(BackfillRunnerService.name, () => {
 
     const checkpointUpserts: Array<{ table: unknown; rows: unknown }> = [];
     const dbFake = {
+      execute: () => Promise.resolve([{ running: input.indexRestoreRunning ?? false }]),
       select: () => ({
         from: (table: unknown) => ({
           where: (where: unknown) => {

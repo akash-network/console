@@ -17,11 +17,13 @@ describe(PgClientService.name, () => {
     expect(client.options.connection).toEqual(expect.objectContaining({ statement_timeout: 5_000 }));
   });
 
-  it("leaves writer roles read-write without a statement timeout", () => {
-    const { client } = setup({ role: "sync" });
+  it.each(["sync", "backfill", "jobs"] as const)("bounds the %s role's read-write sessions with the default writer timeouts", role => {
+    const { client } = setup({ role });
 
     expect(client.options.connection.default_transaction_read_only).toBeUndefined();
-    expect(client.options.connection.statement_timeout).toBeUndefined();
+    expect(client.options.connection).toEqual(
+      expect.objectContaining({ statement_timeout: 600_000, lock_timeout: 120_000, idle_in_transaction_session_timeout: 300_000 })
+    );
   });
 
   it.each(["api", "sync"] as const)("drops a %s query whose request was aborted before it reached the server", async role => {
@@ -34,11 +36,29 @@ describe(PgClientService.name, () => {
     await expect(query).rejects.toMatchObject({ code: "57014" });
   });
 
-  function setup(input: { role: "api" | "sync"; statementTimeoutMs?: number }) {
+  it("honours configured writer timeouts, including 0 to disable one", () => {
+    const { client } = setup({
+      role: "sync",
+      writer: { WRITER_STATEMENT_TIMEOUT_MS: "0", WRITER_LOCK_TIMEOUT_MS: "5000", WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS: "7000" }
+    });
+
+    expect(client.options.connection).toEqual(
+      expect.objectContaining({ statement_timeout: 0, lock_timeout: 5_000, idle_in_transaction_session_timeout: 7_000 })
+    );
+  });
+
+  it("rejects a negative writer timeout", () => {
+    expect(() => setup({ role: "sync", writer: { WRITER_LOCK_TIMEOUT_MS: "-1" } })).toThrow();
+  });
+
+  function setup(input: { role: "api" | "sync" | "backfill" | "jobs"; statementTimeoutMs?: number; writer?: Record<string, string> }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
       INDEXER_ROLE: input.role,
-      ...(input.statementTimeoutMs ? { API_STATEMENT_TIMEOUT_MS: String(input.statementTimeoutMs) } : {})
+      BACKFILL_FROM_HEIGHT: "1",
+      BACKFILL_TO_HEIGHT: "2",
+      ...(input.statementTimeoutMs ? { API_STATEMENT_TIMEOUT_MS: String(input.statementTimeoutMs) } : {}),
+      ...input.writer
     });
     const service = new PgClientService(config);
     return { client: service.client };

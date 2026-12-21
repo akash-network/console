@@ -15,6 +15,9 @@ const commaSeparatedList = z.preprocess(emptyStringAsUndefined, z.string().optio
     .filter(item => item.length > 0)
 );
 
+/** A writer session bound in milliseconds where 0 turns it off, so a blank value must fall back to the default rather than coerce to 0. */
+const writerSessionTimeoutMs = (defaultMs: number) => z.preprocess(emptyStringAsUndefined, z.coerce.number().int().min(0).default(defaultMs));
+
 const rawEnvSchema = z.object({
   INDEXER_ROLE: z.enum(["sync", "backfill", "api", "jobs"]).default("sync"),
   NETWORK: z.enum(["mainnet", "sandbox", "testnet"]).default("sandbox"),
@@ -26,6 +29,20 @@ const rawEnvSchema = z.object({
   /** First height to sync when the database has no checkpoint yet. Defaults to the current chain tip. */
   SYNC_START_HEIGHT: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().positive().optional()),
   SYNC_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(3_000),
+  /** How often sync re-reads the chain tip beside block sync, so the block lag stays current through a long catch-up or a block stuck in retries. */
+  SYNC_TIP_REFRESH_INTERVAL_MS: z.coerce.number().int().positive().default(15_000),
+  /** `/v1/healthz` on the sync role fails once sync has neither committed a block nor confirmed it is at the tip for this long. */
+  SYNC_LIVENESS_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10 * 60 * 1_000),
+  /** Per-statement bound on the writer roles' sessions (sync, backfill, jobs and the CLI scripts); 0 disables it, a blank value keeps the default. */
+  WRITER_STATEMENT_TIMEOUT_MS: writerSessionTimeoutMs(10 * 60 * 1_000),
+  /** Longest a writer waits for a lock before the wait fails and is retried; a wait behind a deferred-index restore is waited out without spending retries. */
+  WRITER_LOCK_TIMEOUT_MS: writerSessionTimeoutMs(2 * 60 * 1_000),
+  /** Terminates a writer session left idle inside an open transaction for this long. */
+  WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS: writerSessionTimeoutMs(5 * 60 * 1_000),
   /**
    * Reconciles the validator set, delegations and unbonding against the chain once sync catches up to the tip
    * and this many blocks have passed since the last snapshot. Delegation shares can't be derived exactly from

@@ -743,7 +743,7 @@ describe(BlockCommitterService.name, () => {
       expect(result).toEqual({ completed: true, lastReplayedHeight: 20 });
       expect(loadBlocks).not.toHaveBeenCalled();
       expect(deletions.map(deletion => [deletion.table, renderSql(deletion.where).params])).toEqual([[IndexerState, ["replay:bme"]]]);
-      expect(operations).toEqual(["begin", "lock", "read-sync", "delete-marker", "commit"]);
+      expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "delete-marker", "commit"]);
     });
 
     it("loads the blocks up to the sync checkpoint under the lock and writes only the replayed module", async () => {
@@ -762,7 +762,7 @@ describe(BlockCommitterService.name, () => {
       expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
       expect(loadBlocks).toHaveBeenCalledExactlyOnceWith(11, 12);
       expect(renderSql(executed[0]).sql).toBe(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`);
-      expect(operations).toEqual(["begin", "lock", "read-sync", "load", "delete-marker", "commit"]);
+      expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "load", "delete-marker", "commit"]);
       expect(govWriter.writeForBlocks).toHaveBeenCalledExactlyOnceWith(expect.anything(), blocks, expect.anything());
       expect(balanceWriter.write).not.toHaveBeenCalled();
       expect(akashWriter.write).not.toHaveBeenCalled();
@@ -793,7 +793,7 @@ describe(BlockCommitterService.name, () => {
       expect(loadBlocks).not.toHaveBeenCalled();
       expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
       expect(deletions).toEqual([]);
-      expect(operations).toEqual(["begin", "lock", "read-sync", "commit"]);
+      expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "commit"]);
     });
 
     it("refuses while sync is still below the replayed height", async () => {
@@ -879,6 +879,7 @@ describe(BlockCommitterService.name, () => {
       expect(networkStatsWriter.write.mock.calls.map(call => call[1])).toEqual([blocks.slice(0, 2), blocks.slice(2)]);
       expect(operations).toEqual([
         "begin",
+        "allow-idle",
         "lock",
         "read-sync",
         "apply-migration:10,11",
@@ -1005,6 +1006,10 @@ describe(BlockCommitterService.name, () => {
         })
       }),
       execute: (query: unknown) => {
+        if (renderSql(query).sql.startsWith("SET LOCAL idle_in_transaction_session_timeout = 0")) {
+          operations.push("allow-idle");
+          return Promise.resolve([]);
+        }
         executed.push(query);
         operations.push("lock");
         insertedRows.push({ table: HANDOFF_LOCK, rows: [] });

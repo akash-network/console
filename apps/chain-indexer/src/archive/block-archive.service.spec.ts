@@ -118,6 +118,103 @@ describe(BlockArchiveService.name, () => {
     expect(store.objects.size).toBe(1);
   });
 
+  describe("putVerifiedStagedBlock", () => {
+    it("stages a block under its per-chain key when none is staged", async () => {
+      const { service, store, logger } = setup();
+
+      await service.putVerifiedStagedBlock(buildRawBlockRecord(42));
+
+      expect([...store.objects.keys()]).toEqual(["raw-blocks/sandbox-01/blocks/0000000042.json.zst"]);
+      await expect(service.getStagedBlock(42)).resolves.toEqual(buildRawBlockRecord(42));
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("keeps an already staged copy of the same block", async () => {
+      const { service, logger } = setup();
+      const staged = withParent(buildRawBlockRecord(42), "PARENT-41");
+      await service.putStagedBlockIfAbsent(staged);
+
+      const sameBlockOtherCase = withParent(buildRawBlockRecord(42), "parent-41");
+
+      await service.putVerifiedStagedBlock({
+        ...sameBlockOtherCase,
+        block: { ...sameBlockOtherCase.block, block_id: { hash: "hash-42" } },
+        block_results: { height: "42", txs_results: [{ code: 1 }] }
+      });
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(staged);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("replaces a staged block with a different hash and logs both hashes", async () => {
+      const { service, store, logger } = setup();
+      await service.putStagedBlockIfAbsent({ ...buildRawBlockRecord(42), block: { ...buildRawBlockRecord(42).block, block_id: { hash: "FORKED-42" } } });
+      const verified = buildRawBlockRecord(42);
+
+      await service.putVerifiedStagedBlock(verified);
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(verified);
+      expect(store.objects.size).toBe(1);
+      expect(logger.warn).toHaveBeenCalledWith({ event: "ARCHIVE_STAGED_BLOCK_REPLACED", height: 42, stagedHash: "FORKED-42", verifiedHash: "HASH-42" });
+    });
+
+    it("keeps a staged copy of a block that names no parent", async () => {
+      const { service, logger } = setup();
+      await service.putStagedBlockIfAbsent(buildRawBlockRecord(1));
+
+      await service.putVerifiedStagedBlock(buildRawBlockRecord(1));
+
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("replaces a staged block that names a parent the verified block does not", async () => {
+      const { service } = setup();
+      await service.putStagedBlockIfAbsent(withParent(buildRawBlockRecord(42), "FORKED-41"));
+
+      await service.putVerifiedStagedBlock(buildRawBlockRecord(42));
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(buildRawBlockRecord(42));
+    });
+
+    it("replaces a staged block with the same hash but a different parent", async () => {
+      const { service } = setup();
+      await service.putStagedBlockIfAbsent(withParent(buildRawBlockRecord(42), "FORKED-41"));
+      const verified = withParent(buildRawBlockRecord(42), "HASH-41");
+
+      await service.putVerifiedStagedBlock(verified);
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(verified);
+    });
+
+    it("replaces a staged object that no longer decodes", async () => {
+      const { service, store, logger } = setup();
+      store.objects.set("raw-blocks/sandbox-01/blocks/0000000042.json.zst", Buffer.from("not zstd"));
+
+      await service.putVerifiedStagedBlock(buildRawBlockRecord(42));
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(buildRawBlockRecord(42));
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "ARCHIVE_STAGED_BLOCK_REPLACED", stagedHash: null }));
+    });
+
+    it("writes the block when the staged copy disappears between the conflict and the read", async () => {
+      const { service, store } = setup();
+      await service.putStagedBlockIfAbsent(buildRawBlockRecord(42));
+      store.failNextDownloadWith = httpError(404, "compacted meanwhile");
+
+      await service.putVerifiedStagedBlock(buildRawBlockRecord(42));
+
+      await expect(service.getStagedBlock(42)).resolves.toEqual(buildRawBlockRecord(42));
+    });
+
+    it("propagates a failure to read the staged copy", async () => {
+      const { service, store } = setup();
+      await service.putStagedBlockIfAbsent(buildRawBlockRecord(42));
+      store.failNextDownloadWith = httpError(503, "unavailable");
+
+      await expect(service.putVerifiedStagedBlock(buildRawBlockRecord(42))).rejects.toThrow("unavailable");
+    });
+  });
+
   it("returns null for a missing chunk", async () => {
     const { service } = setup();
 
@@ -263,5 +360,12 @@ describe(BlockArchiveService.name, () => {
 
   function buildChunkRecords(fromHeight: number, toHeight: number): RawBlockRecord[] {
     return Array.from({ length: toHeight - fromHeight + 1 }, (_, index) => buildRawBlockRecord(fromHeight + index));
+  }
+
+  function withParent(record: RawBlockRecord, parentHash: string): RawBlockRecord {
+    return {
+      ...record,
+      block: { ...record.block, block: { ...record.block.block, header: { ...record.block.block.header, last_block_id: { hash: parentHash } } } }
+    };
   }
 });

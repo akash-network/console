@@ -6,7 +6,7 @@ import type { RawBlockRecord } from "@src/archive/archive-layout";
 import { CHUNK_SIZE } from "@src/archive/archive-layout";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
-import { DeferredIndexService } from "@src/db/deferred-index.service";
+import { DeferredIndexService, isIndexMaintenanceRunning } from "@src/db/deferred-index.service";
 import { Blocks, IndexerState } from "@src/db/schema";
 import { GenesisImportService } from "@src/genesis/genesis-import.service";
 import { retryWithBackoff } from "@src/lib/retry-with-backoff/retry-with-backoff";
@@ -286,7 +286,12 @@ export class BackfillRunnerService {
 
   /** Retriable steps (checkpoint reads, tip fetches, idempotent batch commits) survive transient blips instead of failing the whole multi-hour Job; fatal errors propagate. */
   async #retryTransient<T>(operation: () => Promise<T>, logContext: { event: string; height?: number }): Promise<T> {
-    return await retryTransient(operation, { isStopped: () => this.#stopped, logger: this.#logger, logContext });
+    return await retryTransient(operation, {
+      isStopped: () => this.#stopped,
+      logger: this.#logger,
+      logContext,
+      indexRestore: { isRunning: () => isIndexMaintenanceRunning(this.#db) }
+    });
   }
 
   async #fetchAndDecode(height: number, source: ArchiveBlockSource): Promise<DecodedBlock> {

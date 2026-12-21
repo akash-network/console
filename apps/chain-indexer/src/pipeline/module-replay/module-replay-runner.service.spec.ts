@@ -253,6 +253,24 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMMIT_RETRY", height: 70 }));
   });
 
+  it("waits out another process's index restore without spending commit retries", async () => {
+    const { runner, committer, commits, logger } = setup({
+      module: "gov",
+      fromHeight: 1,
+      marker: 10,
+      syncCheckpoints: [70],
+      batchSize: 60,
+      indexRestoreRunning: true
+    });
+    committer.commitBatch.mockRejectedValueOnce(Object.assign(new Error("canceling statement due to lock timeout"), { cause: { code: "55P03" } }));
+
+    await runner.start();
+
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([[11, 70]]);
+    expect(logger.warn).toHaveBeenCalledWith({ event: "WRITER_WAITING_FOR_INDEX_RESTORE", retryEvent: "REPLAY_COMMIT_RETRY", height: 70 });
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMMIT_RETRY" }));
+  });
+
   it("retries a tail that fails transiently and verifies it from the same block again", async () => {
     const { runner, committer, tails, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [12], previousBlockHash: "hash-10" });
     committer.commitHandoffTail.mockImplementationOnce(async tail => {
@@ -348,6 +366,7 @@ describe(ModuleReplayRunnerService.name, () => {
     pollIntervalMs?: number;
     previousBlockHash?: string;
     brokenParentAt?: number;
+    indexRestoreRunning?: boolean;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -408,6 +427,9 @@ describe(ModuleReplayRunnerService.name, () => {
         })
       }),
       execute: (query: unknown) => {
+        if (renderSql(query).sql.includes("pg_locks")) {
+          return Promise.resolve([{ running: input.indexRestoreRunning ?? false }]);
+        }
         executed.push(query);
         resetCallsPerLock.push(moduleReset.reset.mock.calls.length);
         return Promise.resolve([]);
