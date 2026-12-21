@@ -121,7 +121,11 @@ describe(ChainIndexerDashboardStatsService.name, () => {
         daily: input.daily
       }
     });
-    const config: ChainIndexerConfig = { CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test", CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000 };
+    const config: ChainIndexerConfig = {
+      CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000
+    };
     const service = new ChainIndexerDashboardStatsService(api, config);
     return { service, api };
   }

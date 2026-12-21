@@ -12,7 +12,10 @@ import {
   MessageTypes,
   Transactions
 } from "@src/db/schema";
+import { setTransactionStatementTimeout } from "@src/db/statement-timeout";
 import type { GpuDeployment, ListGpuDeploymentBidsResponse } from "@src/http-schemas/gpu-deployment-bids.schema";
+import type { EnvConfig } from "@src/providers/app-config.provider";
+import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
@@ -49,16 +52,19 @@ const BID_MESSAGE_TYPES = ["/akash.market.v1beta4.MsgCreateBid", "/akash.market.
 export class GpuDeploymentBidsService {
   readonly #db: ChainDatabase;
   readonly #registry: Registry;
+  readonly #config: EnvConfig;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(TYPE_REGISTRY) registry: Registry) {
+  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(TYPE_REGISTRY) registry: Registry, @inject(APP_CONFIG) config: EnvConfig) {
     this.#db = db;
     this.#registry = registry;
+    this.#config = config;
   }
 
   /** Both reads share one snapshot, so a page never lists a deployment without the bids already placed on it. */
   async list({ minHeight, limit, after }: GpuDeploymentBidsFilter): Promise<ListGpuDeploymentBidsResponse["data"]> {
     return await this.#db.transaction(
       async tx => {
+        await setTransactionStatementTimeout(tx, this.#config.API_SLOW_STATEMENT_TIMEOUT_MS);
         const rows = await findDeployments(tx, { minHeight, limit: limit + 1, after });
         const page = rows.slice(0, limit);
         const bids = page.length === 0 ? [] : await findBids(tx, page, minHeight);

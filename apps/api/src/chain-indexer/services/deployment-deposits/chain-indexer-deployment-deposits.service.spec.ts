@@ -223,7 +223,8 @@ describe(ChainIndexerDeploymentDepositsService.name, () => {
     }
     const config: ChainIndexerConfig = {
       CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
-      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: input.timeoutMs ?? 10_000
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: input.timeoutMs ?? 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000
     };
     return { service: new ChainIndexerDeploymentDepositsService(api, config), api };
   }

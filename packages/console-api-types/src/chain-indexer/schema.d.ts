@@ -848,10 +848,12 @@ export interface operations {
   listAddressTransactions: {
     parameters: {
       query?: {
-        /** @description Transactions to skip, newest first */
+        /** @description Transactions to skip, newest first, counted from `before` when it is set; page deeper with `before` */
         skip?: number | null;
         /** @description Transactions to return */
         limit?: number;
+        /** @description The `nextCursor` of the previous page: lists the transactions older than it */
+        before?: string;
       };
       header?: never;
       path: {
@@ -862,7 +864,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description A page of the address's transactions, newest first, and whether more follow */
+      /** @description A page of the address's transactions, newest first, whether more follow and the cursor of the next page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -872,6 +874,8 @@ export interface operations {
             data: {
               /** @description Whether older transactions follow this page */
               hasMore: boolean;
+              /** @description Pass as `before` to read the next page; null once no older transaction follows */
+              nextCursor: string | null;
               transactions: {
                 hash: string;
                 /** @description 0 when the transaction succeeded */
@@ -942,7 +946,12 @@ export interface operations {
   };
   listDeploymentMessages: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Messages to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
       header?: never;
       path: {
         /** @description Deployment owner */
@@ -954,7 +963,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The deployment's messages, newest first */
+      /** @description A page of the deployment's messages, newest first, and the cursor of the next page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -962,14 +971,18 @@ export interface operations {
         content: {
           "application/json": {
             data: {
-              height: number;
-              datetime: string;
-              txHash: string;
-              txIndex: number;
-              /** @description Position of the message in its transaction */
-              index: number;
-              type: string;
-            }[];
+              messages: {
+                height: number;
+                datetime: string;
+                txHash: string;
+                txIndex: number;
+                /** @description Position of the message in its transaction */
+                index: number;
+                type: string;
+              }[];
+              /** @description Pass as `before` to read older messages; null once the deployment's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows */
+              nextCursor: string | null;
+            };
           };
         };
       };

@@ -100,7 +100,12 @@ describe("chain database reads", () => {
       [...new Set([...modelTablesOf(content), ...sqlTablesOf(content)])].map(table => ({ file, table }))
     );
     const delegationOnChainIndexerDb = new ChainIndexerDelegationService(
-      { CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test", CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000, CHAIN_DB_SOURCE: "chain-indexer" },
+      {
+        CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
+        CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+        CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000,
+        CHAIN_DB_SOURCE: "chain-indexer"
+      },
       mock<FeatureFlagsService>({ isEnabled: vi.fn(() => false) })
     );
     return { served: legacyCompatViews(), reads, delegationOnChainIndexerDb };

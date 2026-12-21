@@ -90,6 +90,7 @@ describe(ChainIndexerDelegationService.name, () => {
     const config: ChainIndexerConfig = {
       CHAIN_INDEXER_API_BASE_URL: input.baseUrl,
       CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000,
       CHAIN_DB_SOURCE: input.chainDbSource
     };
     const featureFlags = mock<FeatureFlagsService>({ isEnabled: vi.fn(() => input.flagsOn) });

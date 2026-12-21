@@ -1,5 +1,5 @@
 import type { SQL } from "drizzle-orm";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { inject, singleton } from "tsyringe";
 
@@ -13,14 +13,20 @@ import { MESSAGE_LIST_COLUMNS } from "@src/services/transaction-mapping/message-
 import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
 import { groupMessagesByTransaction, toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
 
-interface Page {
+export interface AddressTransactionsPage {
   skip: number;
   limit: number;
+  before?: string;
+}
+
+interface TransactionKey {
+  height: number;
+  txIndex: number;
 }
 
 /**
  * Address history off the activity log: `account_txs` is keyed `(account_id, height, tx_index)`, so one
- * backward scan of that key orders a page newest-first, reading one row past it to tell whether more follow
+ * backward scan of that key, started below the `before` cursor, orders a page newest-first, reading one row past it to tell whether more follow
  * instead of counting the address's whole history. Transactions and messages are then fetched by their own primary keys for just the page.
  */
 @singleton()
@@ -48,24 +54,31 @@ export class AddressTransactionsService {
     return first?.height ?? null;
   }
 
-  async list(address: string, page: Page): Promise<ListAddressTransactionsResponse["data"]> {
+  async list(address: string, page: AddressTransactionsPage): Promise<ListAddressTransactionsResponse["data"]> {
     const accountId = await this.#findAccountId(address);
     if (accountId === undefined) {
-      return { hasMore: false, transactions: [] };
+      return { hasMore: false, nextCursor: null, transactions: [] };
     }
 
+    const cursor = page.before === undefined ? undefined : parseCursor(page.before);
     const rows = await this.#db
       .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex, roles: AccountTxs.roles })
       .from(AccountTxs)
-      .where(eq(AccountTxs.accountId, accountId))
+      .where(
+        and(
+          eq(AccountTxs.accountId, accountId),
+          cursor === undefined ? undefined : sql`(${AccountTxs.height}, ${AccountTxs.txIndex}) < (${cursor.height}, ${cursor.txIndex})`
+        )
+      )
       .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
       .limit(page.limit + 1)
       .offset(page.skip);
     const hasMore = rows.length > page.limit;
     const hits = rows.slice(0, page.limit);
+    const nextCursor = hasMore ? toCursor(hits[hits.length - 1]) : null;
 
     if (hits.length === 0) {
-      return { hasMore, transactions: [] };
+      return { hasMore, nextCursor, transactions: [] };
     }
 
     const pairs = sql.join(
@@ -94,6 +107,7 @@ export class AddressTransactionsService {
 
     return {
       hasMore,
+      nextCursor,
       transactions: hits.map(hit => {
         const row = transactionByKey.get(pairKey(hit.height, hit.txIndex));
         if (!row) {
@@ -109,6 +123,15 @@ export class AddressTransactionsService {
     const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
     return account?.id;
   }
+}
+
+function parseCursor(cursor: string): TransactionKey {
+  const [height, txIndex] = cursor.split("-").map(Number);
+  return { height, txIndex };
+}
+
+function toCursor(key: TransactionKey): string {
+  return `${key.height}-${key.txIndex}`;
 }
 
 function inPairs(heightColumn: PgColumn, indexColumn: PgColumn, pairs: SQL): SQL {

@@ -12,7 +12,14 @@ export interface DeploymentRelatedMessage {
   type: string;
 }
 
-/** Serves the legacy list of a deployment's related messages from chain-indexer. */
+type ChainIndexerDeploymentMessage = Awaited<ReturnType<ChainIndexerApiClient["v1"]["listDeploymentMessages"]>>["data"]["messages"][number];
+
+const PAGE_SIZE = 100;
+
+/** The legacy endpoint listed every message; a deployment withdrawn from every few minutes for months has tens of thousands, so only the newest are served. */
+export const MAX_DEPLOYMENT_MESSAGE_PAGES = 10;
+
+/** Serves the legacy list of a deployment's related messages from chain-indexer, newest first, reading its pages under one deadline. */
 @singleton()
 export class ChainIndexerDeploymentMessagesService {
   readonly #api: ChainIndexerApiClient;
@@ -25,14 +32,25 @@ export class ChainIndexerDeploymentMessagesService {
 
   async getDeploymentRelatedMessages(owner: string, dseq: string): Promise<DeploymentRelatedMessage[] | null> {
     try {
-      const { data } = await this.#api.v1.listDeploymentMessages(
-        { owner, dseq },
-        { signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS) }
-      );
-      return data.map(message => ({ txHash: message.txHash, date: new Date(message.datetime), type: message.type }));
+      return (await this.#readNewestPages(owner, dseq)).map(message => ({ txHash: message.txHash, date: new Date(message.datetime), type: message.type }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  async #readNewestPages(owner: string, dseq: string): Promise<ChainIndexerDeploymentMessage[]> {
+    const signal = AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS);
+    const messages: ChainIndexerDeploymentMessage[] = [];
+    let before: string | undefined;
+
+    for (let page = 0; page < MAX_DEPLOYMENT_MESSAGE_PAGES; page++) {
+      const { data } = await this.#api.v1.listDeploymentMessages({ owner, dseq, limit: PAGE_SIZE, before }, { signal });
+      messages.push(...data.messages);
+      if (data.nextCursor === null) break;
+      before = data.nextCursor;
+    }
+
+    return messages;
   }
 }

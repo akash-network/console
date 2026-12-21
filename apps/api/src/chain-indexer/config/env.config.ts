@@ -8,6 +8,8 @@ export const envSchema = z
     CHAIN_INDEXER_API_BASE_URL: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
     /** A delegated request fails after this instead of hanging the legacy endpoint on an unresponsive api role. */
     CHAIN_INDEXER_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+    /** The bound for the background reads chain-indexer answers under its slow-route statement timeout (provider lease revenues, gpu deployment bids); keep it above that timeout. */
+    CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
     /** Which indexer's database `CHAIN_INDEXER_POSTGRES_DB_URI` points at; unset means the legacy indexer's. */
     CHAIN_DB_SOURCE: z.preprocess(emptyStringAsUndefined, z.enum(["legacy-indexer", "chain-indexer"]).optional())
   })

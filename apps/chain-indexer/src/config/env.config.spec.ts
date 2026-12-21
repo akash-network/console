@@ -26,6 +26,13 @@ describe("envSchema", () => {
     expect(config.VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS).toBe(600_000);
   });
 
+  it("bounds the api role's statements under console-api's request timeouts by default", () => {
+    const config = setup();
+
+    expect(config.API_STATEMENT_TIMEOUT_MS).toBe(9_000);
+    expect(config.API_SLOW_STATEMENT_TIMEOUT_MS).toBe(29_000);
+  });
+
   it("rejects a non-positive VALIDATOR_SIGNATURE_WINDOW_BLOCKS", () => {
     expect(() => setup({ VALIDATOR_SIGNATURE_WINDOW_BLOCKS: "0" })).toThrow();
   });
