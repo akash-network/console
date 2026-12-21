@@ -46,7 +46,7 @@ describe("gpuPricesRouter", () => {
       expect(gpuPrices.history).toHaveBeenCalledWith({ model: "nvidia/a100", from: "2026-12-01", to: "2026-12-01" });
     });
 
-    it("rejects a missing model, a malformed or pre-1970 date, a reversed window and one longer than 366 days", async () => {
+    it("rejects a missing model, a malformed, pre-1970 or year-9999 date, a reversed window and one longer than 366 days", async () => {
       const { app, gpuPrices } = setup();
 
       expect((await app.request("/v1/gpu-prices/history")).status).toBe(400);
@@ -54,6 +54,7 @@ describe("gpuPricesRouter", () => {
       expect((await app.request("/v1/gpu-prices/history?model=nvidia%20a100")).status).toBe(400);
       expect((await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=yesterday")).status).toBe(400);
       expect((await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=1969-12-31")).status).toBe(400);
+      expect((await app.request("/v1/gpu-prices/history?model=nvidia/a100&to=9999-12-31")).status).toBe(400);
       const reversed = await app.request("/v1/gpu-prices/history?model=nvidia/a100&from=2026-12-02&to=2026-12-01");
       expect(reversed.status).toBe(400);
       expect(await reversed.json()).toEqual(expect.objectContaining({ message: "`from` must not be after `to`" }));

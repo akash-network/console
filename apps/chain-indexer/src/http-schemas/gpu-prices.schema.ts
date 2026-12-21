@@ -1,17 +1,14 @@
 import { z } from "@hono/zod-openapi";
 
+import { WindowDateSchema } from "@src/http-schemas/window-time.schema";
+
 export const DEFAULT_GPU_PRICE_HISTORY_DAYS = 30;
 
 /** Bounds the rows one history reads, a year of daily rows for one gpu at most. */
 export const MAX_GPU_PRICE_HISTORY_DAYS = 366;
 
-/** Postgres has no year zero, so a date before this would fail its date cast instead of being refused as a bad request. */
-const EARLIEST_DATE = "1970-01-01";
-
 export const GPU_PRICE_KEY_DESCRIPTION =
   "Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.";
-
-const DateSchema = z.iso.date().refine(value => value >= EARLIEST_DATE, `Must not be before ${EARLIEST_DATE}`);
 
 export const ListGpuPriceHistoryQuerySchema = z.object({
   model: z
@@ -23,11 +20,11 @@ export const ListGpuPriceHistoryQuerySchema = z.object({
       description: "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
       example: "nvidia/h100/ram/80Gi"
     }),
-  from: DateSchema.optional().openapi({
+  from: WindowDateSchema.optional().openapi({
     description: `First UTC day of the window, inclusive; ${DEFAULT_GPU_PRICE_HISTORY_DAYS} days up to \`to\` when omitted`,
     example: "2026-11-21"
   }),
-  to: DateSchema.optional().openapi({
+  to: WindowDateSchema.optional().openapi({
     description: `Last UTC day of the window, inclusive; today when omitted. The window spans at most ${MAX_GPU_PRICE_HISTORY_DAYS} days`,
     example: "2026-12-20"
   })
