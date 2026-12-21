@@ -17,6 +17,7 @@ import {
   DeploymentGroupResources,
   DeploymentGroups,
   Deployments,
+  LeaseMemoDeployments,
   Leases,
   NetworkBlockTotals,
   NetworkLeaseExpiries,
@@ -33,6 +34,7 @@ import {
 } from "@src/db/schema";
 import { GENESIS_STREAM } from "@src/genesis/genesis-import.service";
 import type { ReplayableModule } from "@src/pipeline/modules";
+import { LEASE_MEMO_DEPLOYMENTS_STREAM } from "@src/services/provider-lease-revenues/memo-lease-events";
 
 /** Everything a module replay owns: its tables, and the `indexer_state` streams (LIKE patterns) that hold its progress markers. */
 export interface ModuleOwnership {
@@ -51,6 +53,7 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
   akash: {
     tables: [
       DeploymentEvents,
+      LeaseMemoDeployments,
       Leases,
       Bids,
       DeploymentGroupResources,
@@ -63,7 +66,7 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
       NetworkBlockTotals,
       ActMigrationState
     ],
-    statePatterns: ["act-migration:%"]
+    statePatterns: ["act-migration:%", LEASE_MEMO_DEPLOYMENTS_STREAM]
   },
   provider: { tables: [Providers, ProviderAuditSignatures], statePatterns: [] },
   bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords, BmeSupplyTotals], statePatterns: [] },

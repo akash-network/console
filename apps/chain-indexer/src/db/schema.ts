@@ -680,6 +680,20 @@ export const DeploymentEvents = akashSchema.table(
 );
 
 /**
+ * The deployments that took a lease through a `MsgCreateLease` transaction with a non-empty, indexable memo, and the last height
+ * they did, folded in by the `lease-memo-deployments` job up to its `indexer_state` stream so a revenue read never scans the memo index.
+ */
+export const LeaseMemoDeployments = akashSchema.table(
+  "lease_memo_deployments",
+  {
+    memo: text("memo").notNull(),
+    deploymentId: bigint("deployment_id", { mode: "number" }).notNull(),
+    lastLeaseHeight: bigint("last_lease_height", { mode: "number" }).notNull()
+  },
+  t => [primaryKey({ columns: [t.memo, t.deploymentId] })]
+);
+
+/**
  * Current on-chain provider state, one row per owner — mirroring `akash query provider list`.
  * A provider that deletes and re-registers reuses its row: create resets `created_height` and
  * clears `updated_height`/`deleted_height`, so the original registration height is not kept.

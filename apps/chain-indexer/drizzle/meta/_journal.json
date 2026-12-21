@@ -274,6 +274,13 @@
       "when": 1797812821238,
       "tag": "0038_legacy_compat_indexable_views",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797863738406,
+      "tag": "0039_lease_memo_deployments",
+      "breakpoints": true
     }
   ]
 }

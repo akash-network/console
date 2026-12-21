@@ -60,11 +60,11 @@ Each block's parent hash has to match the hash of the last block sync committed.
 
 The sync, backfill and jobs roles (and the CLI scripts, which run as the default `sync` role) bound every session at the server, so a lock wait or a runaway statement fails and is retried instead of hanging the loop without an error:
 
-| Variable | Default | Bounds |
-| --- | --- | --- |
-| `WRITER_STATEMENT_TIMEOUT_MS` | 600000 (10 min) | any single statement |
-| `WRITER_LOCK_TIMEOUT_MS` | 120000 (2 min) | any wait for a lock |
-| `WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS` | 300000 (5 min) | a session idle inside an open transaction |
+| Variable                                | Default         | Bounds                                    |
+| --------------------------------------- | --------------- | ----------------------------------------- |
+| `WRITER_STATEMENT_TIMEOUT_MS`           | 600000 (10 min) | any single statement                      |
+| `WRITER_LOCK_TIMEOUT_MS`                | 120000 (2 min)  | any wait for a lock                       |
+| `WRITER_IDLE_IN_TRANSACTION_TIMEOUT_MS` | 300000 (5 min)  | a session idle inside an open transaction |
 
 Set any of them to `0` to turn it off; a blank value keeps the default. The defaults sit well above what the writers legitimately take: a 200-block backfill batch commits in about one to two seconds on mainnet and a 1,000-block replay batch in about five, every insert is chunked at 2,000 rows, and the staking snapshot writes its whole set in one short transaction after fetching it. The lock timeout covers a writer queued behind another writer's batch transaction (backfill, replay handoff), which is why it is in minutes, not seconds.
 
@@ -126,6 +126,8 @@ const { data } = await api.v1.listAddressTransactions({ address, skip: 0, limit:
 - `gov-proposals` (every `GOV_PROPOSALS_INTERVAL_MS`, default ten minutes) fills each proposal's `deposit_end_time`, `voting_end_time` and final tally from the chain's own copy, listed in pages of 50 with `cosmos.gov.v1.Query/Proposals` at the tip. The blocks carry neither the gov params those times come from nor the voting-power-weighted tally. The writer already stamps `voting_start_time` with the time of the block whose submit or deposit started voting, and the job fills it too for proposals indexed before it did. A tally is written only once the index has the proposal ended as well, so a chain read ahead of sync never shows a final tally on a proposal still in voting. Open proposals are read on every run so a moved voting end (a rejected expedited proposal turns into a regular one) is picked up. The chain deletes a proposal that never reached its min deposit, so the deposit end of one dropped before the job first saw it stays null; such proposals keep the job listing every run, which is a few hundred proposals on mainnet. No module replay is needed: the first run fills every proposal the chain still holds, v1beta1 ones included, since the SDK migrated them with their times and tallies.
 
 - `signature-pruning` (every `VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS`, default ten minutes) deletes the commit signatures of heights more than `VALIDATOR_SIGNATURE_WINDOW_BLOCKS` plus 1,000 below the newest stored one. See [Validator uptime](#validator-uptime).
+
+- `lease-memo-deployments` (every `LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS`, default ten minutes) folds every deployment that took a lease through a `MsgCreateLease` transaction with a non-empty memo of at most 256 characters into `akash.lease_memo_deployments`, keyed by memo and deployment with the last height it was leased, up to the last aggregated block (`network_state.last_aggregated_height`). It works in 100,000-block batches, each committed with its height on the `lease-memo-deployments` stream, so an aborted run resumes where it stopped and the first run over a whole chain spreads across as many runs as it needs. `GET /v1/provider-lease-revenues` reads the folded deployments for its memo and scans the memo index only for the blocks past that height, in one snapshot, so the answer stays as fresh as the last block. Before the job existed the route scanned every transaction with the memo and the `messages` row of each one: on a synthetic chain of 12 million transactions (3 million with the managed wallet memo) that read 860,000 buffers in 4.0 s cold, against 29,000 buffers in 0.7 s once folded. An `akash` module reset empties the table and its stream, and the job folds them again behind the replay.
 
 - `archive-compaction` (every `ARCHIVE_COMPACTION_INTERVAL_MS`, default ten minutes, only with `ARCHIVE_BUCKET` set) groups the blocks live sync archived one object at a time into 1,000-block chunks. See [Raw block archive](#raw-block-archive).
 
