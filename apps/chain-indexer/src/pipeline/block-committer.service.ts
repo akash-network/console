@@ -384,6 +384,8 @@ export class BlockCommitterService {
         if (migrationOutcome) {
           await this.#networkStatsWriter.resyncActive(tx);
         }
+      } else if (writes("provider")) {
+        this.#networkStatsWriter.forgetProviderCount();
       }
       if (writes("bme")) {
         await this.#bmeWriter.write(tx, bmeChanges, accountIds);

@@ -697,6 +697,31 @@ describe(BlockCommitterService.name, () => {
       expect(actMigration.applySegment).not.toHaveBeenCalled();
     });
 
+    it("forgets the carried provider count when it writes providers while the akash module is under replay", async () => {
+      const { committer, providerWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["akash"] });
+
+      await committer.commit(buildBlock([MSG_SEND]));
+
+      expect(providerWriter.write).toHaveBeenCalledTimes(1);
+      expect(networkStatsWriter.forgetProviderCount).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the carried provider count when neither the providers nor the aggregates are written", async () => {
+      const { committer, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["akash", "provider"] });
+
+      await committer.commit(buildBlock([MSG_SEND]));
+
+      expect(networkStatsWriter.forgetProviderCount).not.toHaveBeenCalled();
+    });
+
+    it("keeps the carried provider count when the aggregates are written with the providers", async () => {
+      const { committer, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      await committer.commit(buildBlock([MSG_SEND]));
+
+      expect(networkStatsWriter.forgetProviderCount).not.toHaveBeenCalled();
+    });
+
     it("commits only the selected module for a replay stream and leaves the core tables and other modules alone", async () => {
       const { committer, insertedRows, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, eventsWriter, interner } = setup({
         selectResults: [[{ id: 7, type: MSG_SEND }]]

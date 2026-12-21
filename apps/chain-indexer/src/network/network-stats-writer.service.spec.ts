@@ -501,6 +501,16 @@ describe(NetworkStatsWriter.name, () => {
       expect(updates.map(update => update.activeProviderCount)).toEqual([7, 7, 9]);
     });
 
+    it("counts again after the carried count was forgotten", async () => {
+      const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }), providerCounts: [7, 9] });
+
+      await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+      writer.forgetProviderCount();
+      await writer.write(tx, [block(102, "2026-08-13T10:00:06Z")], []);
+
+      expect(updates.map(update => update.activeProviderCount)).toEqual([7, 9]);
+    });
+
     it("stores a fresh count for a provider replay's handoff", async () => {
       const { writer, tx, updates, conditions } = setup({ stateRow: stateRow({}), providerCounts: [11] });
 

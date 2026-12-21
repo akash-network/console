@@ -152,6 +152,11 @@ export class NetworkStatsWriter {
     this.#providerCountCurrentAt = options.providerCountFrozen ? null : lastHeight;
   }
 
+  /** A provider change written while the aggregates were skipped never reached the carried count, so the next write counts again. */
+  forgetProviderCount(): void {
+    this.#providerCountCurrentAt = null;
+  }
+
   /** A provider replay rebuilds the table without passing through the aggregates, so its handoff stores the count it leaves behind. */
   async refreshProviderCount(tx: ChainTransaction): Promise<void> {
     await tx
