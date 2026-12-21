@@ -62,6 +62,20 @@ describe("networkStatsRouter", () => {
     expect(networkStats.listIntraday).not.toHaveBeenCalled();
   });
 
+  it("counts the partial bucket the window starts in towards the 500 points", async () => {
+    const { app, networkStats } = setup();
+    networkStats.listIntraday.mockResolvedValue([]);
+
+    const fourHundredEightyOne = await app.request("/v1/network-stats/intraday?hours=24&bucketMinutes=3");
+    const fiveHundredOne = await app.request("/v1/network-stats/intraday?hours=25&bucketMinutes=3");
+
+    expect(fourHundredEightyOne.status).toBe(200);
+    expect(fiveHundredOne.status).toBe(400);
+    expect(await fiveHundredOne.json()).toEqual(
+      expect.objectContaining({ data: [expect.objectContaining({ path: ["bucketMinutes"], message: "Widen the bucket: at most 500 points are served" })] })
+    );
+  });
+
   function setup() {
     const networkStats = mock<NetworkStatsService>();
     container.registerInstance(NetworkStatsService, networkStats);

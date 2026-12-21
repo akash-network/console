@@ -2528,11 +2528,11 @@
               "minimum": 1,
               "maximum": 1440,
               "default": 10,
-              "description": "Minutes each point covers; `hours` over the bucket can make at most 500 points",
+              "description": "Minutes each point covers; the buckets `hours` touches, counting the partial ones at either end, can make at most 500 points",
               "example": 10
             },
             "required": false,
-            "description": "Minutes each point covers; `hours` over the bucket can make at most 500 points",
+            "description": "Minutes each point covers; the buckets `hours` touches, counting the partial ones at either end, can make at most 500 points",
             "name": "bucketMinutes",
             "in": "query"
           }
@@ -5110,7 +5110,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{1,9}-\\d{1,9}-\\d{1,9}-\\d{1,9}$",
+              "pattern": "^\\d{1,9}-\\d{1,9}-\\d{1,9}-\\d{1,10}$",
               "description": "The `nextCursor` of the previous page",
               "example": "1-1-0-42"
             },

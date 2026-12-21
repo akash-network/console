@@ -2,6 +2,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { Accounts, Bids, Blocks, DailyPrices, DeploymentGroups, Deployments, Leases } from "@src/db/schema";
+import { ListDeploymentBidsQuerySchema } from "@src/http-schemas/deployment-bids.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { DeploymentBidsService } from "@src/services/deployment-bids/deployment-bids.service";
@@ -84,6 +85,20 @@ describe(DeploymentBidsService.name, () => {
     expect(third).toEqual({ bids: [expect.objectContaining({ oseq: 3 })], nextCursor: null });
   });
 
+  it("pages on from a cursor that holds the largest provider account id", async () => {
+    const { service, db, deploymentId } = await setup();
+    const [largest] = await db.insert(Accounts).values({ id: 2_147_483_647, address: "akash1largest" }).returning();
+    await db.insert(Bids).values({ deploymentId, gseq: 1, oseq: 3, bseq: 0, providerAccountId: largest.id, price: "1", denom: "uakt", state: "open", createdHeight: 20 });
+    await db.insert(Bids).values({ deploymentId, gseq: 1, oseq: 4, bseq: 0, providerAccountId: largest.id, price: "1", denom: "uakt", state: "open", createdHeight: 20 });
+
+    const first = await service.list("akash1owner", "100", { limit: 6 });
+    const { after } = ListDeploymentBidsQuerySchema.parse({ after: first!.nextCursor });
+    const second = await service.list("akash1owner", "100", { limit: 6, after });
+
+    expect(first!.nextCursor).toBe("1-3-0-2147483647");
+    expect(second).toEqual({ bids: [expect.objectContaining({ oseq: 4, provider: "akash1largest" })], nextCursor: null });
+  });
+
   it("returns null for a deployment that is not indexed and no bids for one nobody bid on", async () => {
     const { service } = await setup();
 
@@ -130,7 +145,7 @@ describe(DeploymentBidsService.name, () => {
       buildLease({ deploymentId: deployment.id, deploymentGroupId: group.id, oseq: 2, providerAccountId: winner.id, closedHeight: 30 })
     ]);
 
-    return { service: new DeploymentBidsService(db) };
+    return { service: new DeploymentBidsService(db), db, deploymentId: deployment.id };
   }
 
   function buildDeployment(ownerAccountId: number, dseq: string) {

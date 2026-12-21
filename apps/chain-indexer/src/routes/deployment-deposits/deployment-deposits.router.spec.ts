@@ -69,6 +69,28 @@ describe("deploymentDepositsRouter", () => {
     expect(deploymentDeposits.list).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["in year zero", "from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z"],
+    ["before 1970", "from=1969-12-31T00:00:00Z&to=1970-01-02T00:00:00Z"],
+    ["whose offset pushes it past 9999-12-30", "from=9999-12-29T00:00:00Z&to=9999-12-30T23:00:00-05:00"]
+  ])("rejects a window bound %s", async (_case, window) => {
+    const { app, deploymentDeposits } = setup();
+
+    expect((await app.request(`/v1/deployment-deposits?owners=${OWNER}&${window}`)).status).toBe(400);
+    expect(deploymentDeposits.list).not.toHaveBeenCalled();
+  });
+
+  it("accepts a window from the first instant of 1970 and one ending just before 9999-12-31", async () => {
+    const { app, deploymentDeposits } = setup();
+    deploymentDeposits.list.mockResolvedValue({ deposits: [], nextCursor: null });
+
+    const firstInstant = await app.request(`/v1/deployment-deposits?owners=${OWNER}&from=1970-01-01T00:00:00Z&to=1970-01-02T00:00:00Z`);
+    const lastInstant = await app.request(`/v1/deployment-deposits?owners=${OWNER}&from=9999-12-30T00:00:00Z&to=9999-12-30T23:59:59.999Z`);
+
+    expect(firstInstant.status).toBe(200);
+    expect(lastInstant.status).toBe(200);
+  });
+
   it("accepts twenty owners", async () => {
     const { app, deploymentDeposits } = setup();
     deploymentDeposits.list.mockResolvedValue({ deposits: [], nextCursor: null });

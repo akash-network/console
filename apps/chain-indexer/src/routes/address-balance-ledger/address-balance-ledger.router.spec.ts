@@ -48,7 +48,8 @@ describe("addressBalanceLedgerRouter", () => {
     ["a malformed denom", "denom=u%20akt"],
     ["a window bound that is not a time", "from=yesterday"],
     ["a window start in year zero", "from=0000-01-01T00:00:00Z"],
-    ["a window end before 1970", "to=1969-12-31T23:59:59Z"]
+    ["a window end before 1970", "to=1969-12-31T23:59:59Z"],
+    ["a window end whose offset pushes it past 9999-12-30", "to=9999-12-30T23:00:00-05:00"]
   ])("rejects %s", async (_case, query) => {
     const { app, ledger } = setup();
 
@@ -118,15 +119,27 @@ describe("addressBalanceLedgerRouter", () => {
       expect(ledger.summarize).toHaveBeenCalledTimes(1);
     });
 
-    it("rejects a window bound before 1970 and accepts one at its first instant", async () => {
+    it.each([
+      ["in year zero", "from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z"],
+      ["before 1970", "from=1969-12-31T00:00:00Z&to=1970-01-02T00:00:00Z"],
+      ["whose offset pushes it past 9999-12-30", "from=9999-12-29T00:00:00Z&to=9999-12-30T23:00:00-05:00"]
+    ])("rejects a window bound %s", async (_case, query) => {
       const { app, ledger } = setup();
 
-      const yearZero = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z`);
-      const firstInstant = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=1970-01-01T00:00:00Z&to=1970-01-02T00:00:00Z`);
+      expect((await app.request(`/v1/addresses/${ADDRESS}/balance-summary?${query}`)).status).toBe(400);
+      expect(ledger.summarize).not.toHaveBeenCalled();
+    });
 
-      expect(yearZero.status).toBe(400);
+    it("accepts a window from the first instant of 1970 and one ending just before 9999-12-31", async () => {
+      const { app, ledger } = setup();
+      ledger.summarize.mockResolvedValue({ from: "", to: "", totals: [] });
+
+      const firstInstant = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=1970-01-01T00:00:00Z&to=1970-01-02T00:00:00Z`);
+      const lastInstant = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?to=9999-12-30T23:59:59.999Z`);
+
       expect(firstInstant.status).toBe(200);
-      expect(ledger.summarize).toHaveBeenCalledTimes(1);
+      expect(lastInstant.status).toBe(200);
+      expect(ledger.summarize).toHaveBeenCalledTimes(2);
     });
 
     it.each([

@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { balanceChangeReason } from "@src/db/schema";
+import { WindowTimeSchema } from "@src/http-schemas/window-time.schema";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -15,10 +16,6 @@ const DenomSchema = z
   .regex(/^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$/, "Invalid denom")
   .openapi({ description: "Only this denom", example: "uakt" });
 
-/** Postgres has no year zero, so a time before this would fail its timestamptz cast instead of being refused as a bad request. */
-const EARLIEST_WINDOW_TIME = Date.UTC(1970, 0, 1);
-
-const WindowTimeSchema = z.iso.datetime({ offset: true }).refine(value => Date.parse(value) >= EARLIEST_WINDOW_TIME, "Must not be before 1970-01-01T00:00:00Z");
 const WindowStartSchema = WindowTimeSchema.openapi({ description: "Block time the window starts at, inclusive", example: "2026-11-01T00:00:00.000Z" });
 const WindowEndSchema = WindowTimeSchema.openapi({ description: "Block time the window ends at, exclusive", example: "2026-12-01T00:00:00.000Z" });
 

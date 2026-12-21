@@ -1587,7 +1587,7 @@ export interface operations {
       query?: {
         /** @description Hours before the newest block to cover; per-block totals are kept for the last three days */
         hours?: number;
-        /** @description Minutes each point covers; `hours` over the bucket can make at most 500 points */
+        /** @description Minutes each point covers; the buckets `hours` touches, counting the partial ones at either end, can make at most 500 points */
         bucketMinutes?: number;
       };
       header?: never;

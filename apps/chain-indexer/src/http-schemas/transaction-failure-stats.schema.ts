@@ -1,16 +1,14 @@
 import { z } from "@hono/zod-openapi";
 
+import { WindowTimeSchema } from "@src/http-schemas/window-time.schema";
+
 export const DEFAULT_FAILURE_STATS_DAYS = 7;
 export const MAX_FAILURE_STATS_DAYS = 31;
 
 export const ListTransactionFailureStatsQuerySchema = z.object({
-  from: z.iso
-    .datetime({ offset: true })
-    .optional()
+  from: WindowTimeSchema.optional()
     .openapi({ description: `Block time the window starts at, inclusive; ${DEFAULT_FAILURE_STATS_DAYS} days before \`to\` when omitted`, example: "2026-12-01T00:00:00.000Z" }),
-  to: z.iso
-    .datetime({ offset: true })
-    .optional()
+  to: WindowTimeSchema.optional()
     .openapi({ description: `Block time the window ends at, exclusive; now when omitted. The window spans at most ${MAX_FAILURE_STATS_DAYS} days`, example: "2026-12-08T00:00:00.000Z" })
 });
 

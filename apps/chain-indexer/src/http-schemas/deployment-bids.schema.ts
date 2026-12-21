@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { MAX_ACCOUNT_ID } from "@src/http-schemas/account-id.schema";
 import { CoinSchema } from "@src/http-schemas/blocks.schema";
 
 const DEFAULT_LIMIT = 100;
@@ -14,7 +15,8 @@ export const ListDeploymentBidsQuerySchema = z.object({
   }),
   after: z
     .string()
-    .regex(/^\d{1,9}-\d{1,9}-\d{1,9}-\d{1,9}$/, "Invalid cursor")
+    .regex(/^\d{1,9}-\d{1,9}-\d{1,9}-\d{1,10}$/, "Invalid cursor")
+    .refine(cursor => Number(cursor.split("-")[3]) <= MAX_ACCOUNT_ID, "Invalid cursor")
     .optional()
     .openapi({ description: "The `nextCursor` of the previous page", example: "1-1-0-42" })
 });
