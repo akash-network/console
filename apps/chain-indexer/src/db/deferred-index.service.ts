@@ -121,10 +121,14 @@ export class DeferredIndexService {
   }
 }
 
-/** A restore or a deferral holds the deferral lock for its whole transaction, and its index builds hold their tables' locks just as long, so the held lock is what tells a writer its lock wait is on maintenance. */
+/** A restore or a deferral holds the deferral lock for its whole transaction, and its index builds hold their tables' locks just as long, so the held lock is what tells a writer its lock wait is on maintenance; pg_locks spans every database on the server, so only this database's lock counts. */
 export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<boolean> {
   const [row] = await db.execute<{ running: boolean }>(
-    sql`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = ${INDEX_DEFERRAL_LOCK_KEY} AND objsubid = 1 AND granted AND pid <> pg_backend_pid()) AS running`
+    sql`SELECT EXISTS (
+      SELECT 1 FROM pg_locks
+      WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        AND classid = 0 AND objid = ${INDEX_DEFERRAL_LOCK_KEY} AND objsubid = 1 AND granted AND pid <> pg_backend_pid()
+    ) AS running`
   );
   return row.running;
 }
