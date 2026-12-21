@@ -1,7 +1,7 @@
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
-import { Blocks, DailyPrices, NetworkRollups, NetworkState } from "@src/db/schema";
+import { Blocks, DailyPrices, NetworkBlockTotals, NetworkRollups, NetworkState } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { NetworkStatsService } from "@src/services/network-stats/network-stats.service";
@@ -81,8 +81,47 @@ describe(NetworkStatsService.name, () => {
     expect(await service.getStats({ days: 30 })).toBeNull();
   });
 
+  it("keeps the last block of each bucket within the hours before the newest block, oldest first", async () => {
+    const { service, db } = await setup();
+    const times = ["08:30:59", "08:31:00", "10:00:00", "10:04:00", "10:09:00", "10:12:00", "10:31:00"];
+    await db.insert(NetworkBlockTotals).values(times.map((time, index) => buildBlockTotals(100 + index, `2026-08-12T${time}Z`)));
+
+    const tenMinutePoints = await service.listIntraday({ hours: 2, bucketMinutes: 10 });
+    const hourlyPoints = await service.listIntraday({ hours: 2, bucketMinutes: 60 });
+    const dailyPoints = await service.listIntraday({ hours: 2, bucketMinutes: 1440 });
+
+    expect(tenMinutePoints.map(point => [point.time, point.height])).toEqual([
+      ["2026-08-12T08:30:00.000Z", 101],
+      ["2026-08-12T10:00:00.000Z", 104],
+      ["2026-08-12T10:10:00.000Z", 105],
+      ["2026-08-12T10:30:00.000Z", 106]
+    ]);
+    expect(hourlyPoints.map(point => [point.time, point.height])).toEqual([
+      ["2026-08-12T08:00:00.000Z", 101],
+      ["2026-08-12T10:00:00.000Z", 106]
+    ]);
+    expect(dailyPoints.map(point => [point.time, point.height])).toEqual([["2026-08-12T00:00:00.000Z", 106]]);
+    expect(hourlyPoints[1]).toEqual({
+      time: "2026-08-12T10:00:00.000Z",
+      height: 106,
+      datetime: "2026-08-12T10:31:00.000Z",
+      activeLeaseCount: 6,
+      totalLeaseCount: 60,
+      totalTransactionCount: 600,
+      active: { cpuUnits: 1, gpuUnits: 2, memoryBytes: 3, ephemeralStorageBytes: 4, persistentStorageBytes: 5 },
+      totalSpent: { uakt: "106.000000000000000000", uusdc: "1.000000000000000000", uact: "2.000000000000000000" }
+    });
+  });
+
+  it("lists no intraday points before any block totals are kept", async () => {
+    const { service } = await setup();
+
+    expect(await service.listIntraday({ hours: 24, bucketMinutes: 10 })).toEqual([]);
+  });
+
   async function setup(input: { openDayAktPrice?: string } = {}) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
+    await db.delete(NetworkBlockTotals);
     await db.delete(DailyPrices);
     await db.delete(NetworkRollups);
     await db.delete(NetworkState);
@@ -121,6 +160,25 @@ describe(NetworkStatsService.name, () => {
 
     const service = container.resolve(NetworkStatsService);
     return { service, db };
+  }
+
+  function buildBlockTotals(height: number, datetime: string): typeof NetworkBlockTotals.$inferInsert {
+    const index = height - 100;
+    return {
+      height,
+      datetime: new Date(datetime),
+      activeLeaseCount: index,
+      totalLeaseCount: index * 10,
+      totalTxCount: index * 100,
+      activeCpuUnits: 1,
+      activeGpuUnits: 2,
+      activeMemoryBytes: 3,
+      activeEphemeralStorageBytes: 4,
+      activePersistentStorageBytes: 5,
+      totalUaktSpent: String(height),
+      totalUusdcSpent: "1",
+      totalUactSpent: "2"
+    };
   }
 
   function buildDay(date: string, closeHeight: number, overrides: Partial<typeof NetworkRollups.$inferInsert>): typeof NetworkRollups.$inferInsert {

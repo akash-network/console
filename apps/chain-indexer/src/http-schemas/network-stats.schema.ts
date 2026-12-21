@@ -61,6 +61,51 @@ export const GetNetworkStatsResponseSchema = z.object({
   })
 });
 
+const DEFAULT_INTRADAY_HOURS = 24;
+const MAX_INTRADAY_HOURS = 72;
+const DEFAULT_BUCKET_MINUTES = 10;
+const MAX_BUCKET_MINUTES = 1440;
+export const MAX_INTRADAY_POINTS = 500;
+
+export const ListIntradayNetworkStatsQuerySchema = z
+  .object({
+    hours: z.coerce.number().int().min(1).max(MAX_INTRADAY_HOURS).optional().default(DEFAULT_INTRADAY_HOURS).openapi({
+      description: "Hours before the newest block to cover; per-block totals are kept for the last three days",
+      example: DEFAULT_INTRADAY_HOURS,
+      default: DEFAULT_INTRADAY_HOURS,
+      maximum: MAX_INTRADAY_HOURS
+    }),
+    bucketMinutes: z.coerce.number().int().min(1).max(MAX_BUCKET_MINUTES).optional().default(DEFAULT_BUCKET_MINUTES).openapi({
+      description: `Minutes each point covers; \`hours\` over the bucket can make at most ${MAX_INTRADAY_POINTS} points`,
+      example: DEFAULT_BUCKET_MINUTES,
+      default: DEFAULT_BUCKET_MINUTES,
+      maximum: MAX_BUCKET_MINUTES
+    })
+  })
+  .refine(({ hours, bucketMinutes }) => (hours * 60) / bucketMinutes <= MAX_INTRADAY_POINTS, {
+    message: `Widen the bucket: at most ${MAX_INTRADAY_POINTS} points are served`,
+    path: ["bucketMinutes"]
+  });
+
+export const IntradayNetworkPointSchema = z.object({
+  time: z.string().openapi({ description: "The start of the bucket, aligned to whole multiples of the bucket since 2000-01-01 UTC" }),
+  height: z.number().openapi({ description: "The last block in the bucket, whose totals the point carries" }),
+  datetime: z.string(),
+  activeLeaseCount: z.number(),
+  totalLeaseCount: z.number(),
+  totalTransactionCount: z.number(),
+  active: ActiveResourcesSchema,
+  totalSpent: SpentByDenomSchema
+});
+
+export const ListIntradayNetworkStatsResponseSchema = z.object({
+  data: z.object({
+    points: z.array(IntradayNetworkPointSchema).openapi({ description: "Oldest first; a bucket without a block has no point" })
+  })
+});
+
 export type GetNetworkStatsQuery = z.infer<typeof GetNetworkStatsQuerySchema>;
 export type GetNetworkStatsResponse = z.infer<typeof GetNetworkStatsResponseSchema>;
 export type NetworkDay = z.infer<typeof NetworkDaySchema>;
+export type ListIntradayNetworkStatsQuery = z.infer<typeof ListIntradayNetworkStatsQuerySchema>;
+export type IntradayNetworkPoint = z.infer<typeof IntradayNetworkPointSchema>;
