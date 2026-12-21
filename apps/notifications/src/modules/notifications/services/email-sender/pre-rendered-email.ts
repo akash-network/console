@@ -10,6 +10,6 @@ export function fillPreRenderedEmail(html: string, { unsubscribe, postalAddress 
   const postalAddressLines = postalAddress.split(/\r?\n/).map(line => escape(line));
 
   return html
-    .replaceAll(PRE_RENDERED_EMAIL_PLACEHOLDERS.unsubscribeUrl, escape(unsubscribe.url))
-    .replaceAll(PRE_RENDERED_EMAIL_PLACEHOLDERS.postalAddress, postalAddressLines.join("<br>"));
+    .replaceAll(PRE_RENDERED_EMAIL_PLACEHOLDERS.unsubscribeUrl, () => escape(unsubscribe.url))
+    .replaceAll(PRE_RENDERED_EMAIL_PLACEHOLDERS.postalAddress, () => postalAddressLines.join("<br>"));
 }

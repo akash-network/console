@@ -150,7 +150,7 @@ function gpusOf({ gpu }: YearRecapLeaseSummary): YearRecapView["gpus"] {
 
 function biggestDeploymentOf({ biggest }: YearRecapLeaseSummary): YearRecapView["biggestDeployment"] {
   return {
-    cpu: `${formatDecimal(biggest.cpuUnits / 1000)} vCPU`,
+    cpu: `${formatCpu(biggest.cpuUnits)} vCPU`,
     memory: `${formatBytes(biggest.memoryBytes)} RAM`,
     ...(biggest.storageBytes > 0 && { storage: formatBytes(biggest.storageBytes) })
   };
@@ -166,6 +166,13 @@ function counted(count: number, noun: string): string {
 
 function formatCount(value: number): string {
   return value.toLocaleString("en-US", { maximumFractionDigits: 0 });
+}
+
+/** Akash allocates CPU down to 0.01, which one decimal would round to zero. */
+const MIN_CPU_UNITS_WITH_ONE_DECIMAL = 100;
+
+function formatCpu(cpuUnits: number): string {
+  return (cpuUnits / 1000).toLocaleString("en-US", { maximumFractionDigits: cpuUnits < MIN_CPU_UNITS_WITH_ONE_DECIMAL ? 2 : 1 });
 }
 
 function formatDecimal(value: number): string {

@@ -186,6 +186,16 @@ describe(buildYearRecapView.name, () => {
       expect(exact.biggestDeployment).toEqual({ cpu: "1 vCPU", memory: "1 GB RAM", storage: "1 GB" });
     });
 
+    it("keeps two decimals below a tenth of a CPU so the smallest allocation never reads as zero", () => {
+      const smallest = build({ activity: { leases: leases({ biggest: { cpuUnits: 10, memoryBytes: GB, storageBytes: 0 }, gpu: undefined }) } });
+      const tenth = build({ activity: { leases: leases({ biggest: { cpuUnits: 100, memoryBytes: GB, storageBytes: 0 }, gpu: undefined }) } });
+      const justUnder = build({ activity: { leases: leases({ biggest: { cpuUnits: 99, memoryBytes: GB, storageBytes: 0 }, gpu: undefined }) } });
+
+      expect(smallest.biggestDeployment?.cpu).toBe("0.01 vCPU");
+      expect(justUnder.biggestDeployment?.cpu).toBe("0.1 vCPU");
+      expect(tenth.biggestDeployment?.cpu).toBe("0.1 vCPU");
+    });
+
     it("shows neither card for a builder who never leased", () => {
       const view = build({ activity: { leases: undefined } });
 

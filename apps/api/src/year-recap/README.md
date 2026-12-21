@@ -26,7 +26,7 @@ Rules from the design notes, enforced in `lib/year-recap-view`:
 
 From a console-api pod, with `year-recap-preview` (writes HTML files, sends nothing) and `year-recap-send` (queues one job per person). The step-by-step for previewing, testing on yourself and sending to everyone is in `docs/runbooks/year-recap.md`.
 
-Each person gets one recap per year: the job claims a `year_recap_sends` row for the person and year before it sends, keeps it once the email is out, and gives it back when the person was skipped (unsubscribed, no email) or the send failed. A staged rollout (yourself, then `--top 200`, then everyone), or queuing again days later, never double-sends.
+Each person gets one recap per year: the job claims a `year_recap_sends` row for the person and year before it sends, keeps it once the email is out, and gives it back when the person was skipped (unsubscribed, no email) or the send failed. A staged rollout (yourself, then `--top 200`, then everyone), or queuing again days later, does not resend a recap that was already delivered. Two rare edges remain: if the email was accepted but the call to the notifications service then failed, a retry can send it again; and if a worker dies between the claim and the send, that person is skipped until their row is deleted (the runbook shows how).
 
 Someone who deployed but never leased gets a recap that ends with a nudge to accept a bid and a "Deploy now" button, in place of the community line.
 
