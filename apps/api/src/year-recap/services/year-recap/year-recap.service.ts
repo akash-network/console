@@ -94,13 +94,8 @@ export class YearRecapService {
     const gpu = activity.leases?.gpu;
     if (!activity.leases || !gpu) return activity;
 
-    const models = [...new Set(gpu.models.map(model => this.gpuFormattingService.formatModelName(modelNameOf(model))))];
+    const models = [...new Set(gpu.models.map(model => this.gpuFormattingService.formatModelName(model)))];
 
     return { ...activity, leases: { ...activity.leases, gpu: { ...gpu, models } } };
   }
-}
-
-/** A resource that asks for GPU memory or an interface stores them after the model, as in `h100/ram/80Gi`. */
-function modelNameOf(gpuModel: string): string {
-  return gpuModel.split("/")[0];
 }
