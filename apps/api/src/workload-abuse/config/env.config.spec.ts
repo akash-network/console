@@ -511,6 +511,10 @@ describe("workload abuse env config", () => {
     expect(config.WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS).toBe(3);
   });
 
+  it("accepts a minimum of 80 hosts, the most the connection listing can show", () => {
+    expect(setup({ WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: "80" }).WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS).toBe(80);
+  });
+
   it.each([
     ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE", "on"],
     ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "22,ssh"],
@@ -518,7 +522,8 @@ describe("workload abuse env config", () => {
     ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "0"],
     ["WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS", "65536"],
     ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "2"],
-    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "3.5"]
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "3.5"],
+    ["WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS", "81"]
   ])("rejects %s set to %s", (name, value) => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });

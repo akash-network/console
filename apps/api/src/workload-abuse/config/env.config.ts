@@ -76,6 +76,8 @@ function parseMinutesList(raw: string, ctx: z.RefinementCtx): number[] {
 
 const DEFAULT_OUTBOUND_SCAN_PORTS = "22,23,2222,3389,5900";
 const MIN_OUTBOUND_SCAN_HOSTS = 3;
+/** The `--netl` collector prints at most 80 lines, so no probe can show a service dialling more hosts than that. */
+const MAX_OUTBOUND_SCAN_HOSTS = 80;
 const MAX_PORT = 65_535;
 
 function parsePortList(raw: string, ctx: z.RefinementCtx): number[] {
@@ -166,7 +168,10 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS: z.preprocess(blankToUndefined, z.string().default(DEFAULT_OUTBOUND_SCAN_PORTS).transform(parsePortList)),
   /** A handful of hosts is a deploy script or a git remote, so this must stay well above what one legitimate client opens at once. */
-  WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: z.preprocess(blankToUndefined, z.coerce.number().int().min(MIN_OUTBOUND_SCAN_HOSTS).default(10)),
+  WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(MIN_OUTBOUND_SCAN_HOSTS).max(MAX_OUTBOUND_SCAN_HOSTS).default(10)
+  ),
   /** Lives in Doppler only, and trial sign-ups go unreviewed while it is unset. */
   WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES: z.preprocess(
     blankToUndefined,
