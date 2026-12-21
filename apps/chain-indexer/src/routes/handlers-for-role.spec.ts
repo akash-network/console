@@ -10,6 +10,7 @@ import {
   deploymentDepositsRouter,
   deploymentMessagesRouter,
   gpuDeploymentBidsRouter,
+  gpuPricesRouter,
   grantChangesRouter,
   healthzRouter,
   messagesRouter,
@@ -56,7 +57,8 @@ describe(handlersForRole.name, () => {
       validatorUptimeRouter,
       deploymentBidsRouter,
       providerLeasesRouter,
-      pricesRouter
+      pricesRouter,
+      gpuPricesRouter
     ]);
   });
 

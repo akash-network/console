@@ -5539,6 +5539,384 @@
           }
         }
       }
+    },
+    "/v1/gpu-prices/history": {
+      "get": {
+        "operationId": "listGpuPriceHistory",
+        "summary": "List a gpu's daily lease and bid prices, in USD per gpu per hour, over a window of UTC days",
+        "description": "Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.",
+        "tags": [
+          "Network"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[\\x21-\\x7e]+$",
+              "description": "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
+              "example": "nvidia/h100/ram/80Gi"
+            },
+            "required": true,
+            "description": "The gpu key `GET /v1/gpu-prices/models` lists, `vendor/model[/ram/<ram>][/interface/<interface>]`",
+            "name": "model",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day of the window, inclusive; 30 days up to `to` when omitted",
+              "example": "2026-11-21"
+            },
+            "required": false,
+            "description": "First UTC day of the window, inclusive; 30 days up to `to` when omitted",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day of the window, inclusive; today when omitted. The window spans at most 366 days",
+              "example": "2026-12-20"
+            },
+            "required": false,
+            "description": "Last UTC day of the window, inclusive; today when omitted. The window spans at most 366 days",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The window read and each of its days with a lease or a bid, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "days": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "description": "The UTC day",
+                                "example": "2026-12-20"
+                              },
+                              "leases": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "count": {
+                                    "type": "number",
+                                    "description": "How many leases or bids the day had"
+                                  },
+                                  "gpuUnits": {
+                                    "type": "number",
+                                    "description": "The gpus those orders request, the weights of the weighted average"
+                                  },
+                                  "min": {
+                                    "type": "number"
+                                  },
+                                  "p25": {
+                                    "type": "number"
+                                  },
+                                  "median": {
+                                    "type": "number"
+                                  },
+                                  "p75": {
+                                    "type": "number"
+                                  },
+                                  "max": {
+                                    "type": "number"
+                                  },
+                                  "weightedAverage": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "gpuUnits",
+                                  "min",
+                                  "p25",
+                                  "median",
+                                  "p75",
+                                  "max",
+                                  "weightedAverage"
+                                ],
+                                "description": "The leases created that day; null without any"
+                              },
+                              "bids": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "count": {
+                                    "type": "number",
+                                    "description": "How many leases or bids the day had"
+                                  },
+                                  "gpuUnits": {
+                                    "type": "number",
+                                    "description": "The gpus those orders request, the weights of the weighted average"
+                                  },
+                                  "min": {
+                                    "type": "number"
+                                  },
+                                  "p25": {
+                                    "type": "number"
+                                  },
+                                  "median": {
+                                    "type": "number"
+                                  },
+                                  "p75": {
+                                    "type": "number"
+                                  },
+                                  "max": {
+                                    "type": "number"
+                                  },
+                                  "weightedAverage": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "gpuUnits",
+                                  "min",
+                                  "p25",
+                                  "median",
+                                  "p75",
+                                  "max",
+                                  "weightedAverage"
+                                ],
+                                "description": "Every bid placed that day, losing ones included; null without any"
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "leases",
+                              "bids"
+                            ]
+                          },
+                          "description": "Oldest first, only the days with a lease or a bid"
+                        }
+                      },
+                      "required": [
+                        "model",
+                        "from",
+                        "to",
+                        "days"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The window ends before it starts or spans more than 366 days"
+          }
+        }
+      }
+    },
+    "/v1/gpu-prices/models": {
+      "get": {
+        "operationId": "listGpuPriceModels",
+        "summary": "List the gpus with a price history, with the prices of the last day each had a lease or a bid",
+        "description": "Each bid is keyed by the gpu its provider offered in its resource offer and each lease by the bid it accepted, falling back to the single model the order asked for. Providers offer the model at the detail the order asked for, so `nvidia/a100` (an order asking for any A100 memory) stays apart from `nvidia/a100/ram/80Gi`. The pricing bot's leases are left out and its bids count only on its 100-cpu-unit pricing order, as in console-api.",
+        "tags": [
+          "Network"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every gpu by key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "models": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "model": {
+                                "type": "string",
+                                "description": "The gpu key to ask `GET /v1/gpu-prices/history` for",
+                                "example": "nvidia/h100/ram/80Gi"
+                              },
+                              "vendor": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "example": "h100"
+                              },
+                              "ram": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null when the bids offered, or the orders asked for, any memory size",
+                                "example": "80Gi"
+                              },
+                              "interface": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null when the bids offered, or the orders asked for, any interface",
+                                "example": "sxm"
+                              },
+                              "firstDate": {
+                                "type": "string",
+                                "description": "The first UTC day the gpu had a lease or a bid"
+                              },
+                              "latest": {
+                                "type": "object",
+                                "properties": {
+                                  "date": {
+                                    "type": "string",
+                                    "description": "The UTC day",
+                                    "example": "2026-12-20"
+                                  },
+                                  "leases": {
+                                    "type": "object",
+                                    "nullable": true,
+                                    "properties": {
+                                      "count": {
+                                        "type": "number",
+                                        "description": "How many leases or bids the day had"
+                                      },
+                                      "gpuUnits": {
+                                        "type": "number",
+                                        "description": "The gpus those orders request, the weights of the weighted average"
+                                      },
+                                      "min": {
+                                        "type": "number"
+                                      },
+                                      "p25": {
+                                        "type": "number"
+                                      },
+                                      "median": {
+                                        "type": "number"
+                                      },
+                                      "p75": {
+                                        "type": "number"
+                                      },
+                                      "max": {
+                                        "type": "number"
+                                      },
+                                      "weightedAverage": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "count",
+                                      "gpuUnits",
+                                      "min",
+                                      "p25",
+                                      "median",
+                                      "p75",
+                                      "max",
+                                      "weightedAverage"
+                                    ],
+                                    "description": "The leases created that day; null without any"
+                                  },
+                                  "bids": {
+                                    "type": "object",
+                                    "nullable": true,
+                                    "properties": {
+                                      "count": {
+                                        "type": "number",
+                                        "description": "How many leases or bids the day had"
+                                      },
+                                      "gpuUnits": {
+                                        "type": "number",
+                                        "description": "The gpus those orders request, the weights of the weighted average"
+                                      },
+                                      "min": {
+                                        "type": "number"
+                                      },
+                                      "p25": {
+                                        "type": "number"
+                                      },
+                                      "median": {
+                                        "type": "number"
+                                      },
+                                      "p75": {
+                                        "type": "number"
+                                      },
+                                      "max": {
+                                        "type": "number"
+                                      },
+                                      "weightedAverage": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "count",
+                                      "gpuUnits",
+                                      "min",
+                                      "p25",
+                                      "median",
+                                      "p75",
+                                      "max",
+                                      "weightedAverage"
+                                    ],
+                                    "description": "Every bid placed that day, losing ones included; null without any"
+                                  }
+                                },
+                                "required": [
+                                  "date",
+                                  "leases",
+                                  "bids"
+                                ],
+                                "description": "The last UTC day the gpu had a lease or a bid"
+                              }
+                            },
+                            "required": [
+                              "model",
+                              "vendor",
+                              "name",
+                              "ram",
+                              "interface",
+                              "firstDate",
+                              "latest"
+                            ]
+                          },
+                          "description": "Every gpu a bid offered or a single-model order asked for, by key"
+                        }
+                      },
+                      "required": [
+                        "models"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
