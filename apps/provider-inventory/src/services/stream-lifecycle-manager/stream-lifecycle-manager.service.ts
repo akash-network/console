@@ -178,7 +178,7 @@ export class StreamLifecycleManagerService {
             });
           }
           try {
-            return await this.#runAttempt(provider, signal, onConnected, isRedialOfOfflineProvider());
+            return await this.#runAttempt(provider, signal, onConnected, isRedialOfOfflineProvider);
           } catch (error) {
             lastAttemptError = error;
             throw error;
@@ -209,7 +209,7 @@ export class StreamLifecycleManagerService {
     provider: ChainProviderWithOfflineSince,
     outerSignal: AbortSignal,
     onConnected: () => void,
-    isRedialOfOfflineProvider: boolean
+    isRedialOfOfflineProvider: () => boolean
   ): Promise<AttemptOutcome> {
     if (outerSignal.aborted) return "stopped";
 
@@ -257,7 +257,7 @@ export class StreamLifecycleManagerService {
         this.#logger.info({ event: "STREAM_RECYCLED", owner: provider.owner, error });
         return "recycled";
       }
-      this.#logger[isRedialOfOfflineProvider ? "debug" : "warn"]({ event: "STREAM_ATTEMPT_FAILED", owner: provider.owner, error });
+      this.#logger[isRedialOfOfflineProvider() ? "debug" : "warn"]({ event: "STREAM_ATTEMPT_FAILED", owner: provider.owner, error });
       await this.#tryMarkOffline(provider.owner);
       throw error;
     } finally {

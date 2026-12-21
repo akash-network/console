@@ -610,7 +610,11 @@ describe(StreamLifecycleManagerService.name, () => {
       manager.start(createProvider({ offlineSince: new Date(Date.now() - 10_000) }));
 
       await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
-      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_ATTEMPT_FAILED", owner: "akash1owner" }));
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "STREAM_ATTEMPT_FAILED",
+        owner: "akash1owner",
+        error: expect.objectContaining({ message: "dropped after coming online" })
+      });
       expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_RECONNECTING", owner: "akash1owner" }));
     });
   });
