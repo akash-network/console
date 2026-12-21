@@ -134,8 +134,38 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(moduleReset.reset).not.toHaveBeenCalled();
   });
 
+  it("refuses a fresh replay starting past the block after the sync checkpoint, before writing the marker or resetting", async () => {
+    const { runner, moduleReset, markerUpserts, logger, pool } = setup({ module: "akash", fromHeight: 102, reset: true, syncCheckpoints: [100] });
+
+    await expect(runner.start()).rejects.toThrow(
+      "BACKFILL_FROM_HEIGHT 102 is above the block after the sync checkpoint 100; a module replay must start at or below 101"
+    );
+    expect(markerUpserts).toEqual([]);
+    expect(moduleReset.reset).not.toHaveBeenCalled();
+    expect(pool.getBlock).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith({ event: "REPLAY_START_ABOVE_SYNC", module: "akash", fromHeight: 102, syncCheckpoint: 100 });
+  });
+
+  it("refuses a reset over an existing marker that would restart past the block after the sync checkpoint", async () => {
+    const { runner, moduleReset, markerUpserts } = setup({ module: "gov", fromHeight: 150, reset: true, marker: 90, syncCheckpoints: [100] });
+
+    await expect(runner.start()).rejects.toThrow("BACKFILL_FROM_HEIGHT 150 is above the block after the sync checkpoint 100");
+    expect(markerUpserts).toEqual([]);
+    expect(moduleReset.reset).not.toHaveBeenCalled();
+  });
+
+  it("starts a replay at the block right after the sync checkpoint and hands off without a gap", async () => {
+    const { runner, markerUpserts, tails, logger } = setup({ module: "gov", fromHeight: 101, syncCheckpoints: [100] });
+
+    await runner.start();
+
+    expect(markerUpserts[0]).toEqual({ table: IndexerState, rows: expect.objectContaining({ stream: "replay:gov", lastHeight: 100 }) });
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[101, []]]);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
   it("catches up to the sync checkpoint in batches and hands off the blocks sync committed meanwhile in the tail", async () => {
-    const { runner, commits, tails, logger } = setup({ module: "gov", fromHeight: 1, batchSize: 40, syncCheckpoints: [100, 100, 103] });
+    const { runner, commits, tails, logger } = setup({ module: "gov", fromHeight: 1, batchSize: 40, syncCheckpoints: [100, 100, 100, 103] });
 
     await runner.start();
 
@@ -210,7 +240,7 @@ describe(ModuleReplayRunnerService.name, () => {
       fromHeight: 1,
       toHeight: 120,
       batchSize: 60,
-      syncCheckpoints: [undefined, undefined, 125]
+      syncCheckpoints: [undefined, undefined, undefined, 125]
     });
 
     await runner.start();
