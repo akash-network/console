@@ -47,6 +47,7 @@ interface BidOffer {
 
 interface OrderInput {
   owner?: string;
+  dseq?: string;
   gpus: GpuRequest[];
   bids?: { height: number; price: string; denom?: string; offer?: BidOffer }[];
   lease?: { height: number; price: string; denom?: string };
@@ -161,6 +162,28 @@ describe(GpuPricesJob.name, () => {
       ["nvidia/a100/ram/80Gi/interface/sxm", "lease", "nvidia", "a100", "80Gi", "sxm", 1, 0.6],
       ["nvidia/a100/ram/80Gi/interface/sxm", "bid", "nvidia", "a100", "80Gi", "sxm", 3, 1.8]
     ]);
+  });
+
+  it("matches a v1beta4 bid whose dseq the legacy codec stored as a Long, past the low word's sign bit and past 32 bits", async () => {
+    const { job, readPrices } = await setup({
+      days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
+      orders: [
+        {
+          dseq: "3000000000",
+          gpus: [{ vendor: "nvidia", model: null }],
+          bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/h100/ram/80Gi"], version: "v1beta4" } }]
+        },
+        {
+          dseq: "4294967297",
+          gpus: [{ vendor: "nvidia", model: null }],
+          bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/h100/ram/80Gi"], version: "v1beta4" } }]
+        }
+      ]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect((await readPrices()).map(row => [row.gpu, row.kind, row.count])).toEqual([["nvidia/h100/ram/80Gi", "bid", 2]]);
   });
 
   it("falls back to the requested gpu when the bid's message offers no single parsable gpu or belongs to another bid", async () => {
@@ -492,7 +515,7 @@ describe(GpuPricesJob.name, () => {
     const accountIds = new Map(accounts.map(account => [account.address, account.id]));
     const bidMessageTypeIds = await seedBidMessageTypes(db);
     for (const [index, order] of input.orders.entries()) {
-      await seedOrder(db, { accountIds, bidMessageTypeIds, messageTxIndex: index, dseq: String(index + 1), order });
+      await seedOrder(db, { accountIds, bidMessageTypeIds, messageTxIndex: index, dseq: order.dseq ?? String(index + 1), order });
     }
 
     const closeDay = async (day: { date: string; closeHeight: number; aktPrice: string | null }) => {
@@ -635,7 +658,12 @@ describe(GpuPricesJob.name, () => {
     ];
     return version === "v1beta5"
       ? { id: { owner, dseq, gseq: 1, oseq: 1, provider, bseq }, price: { denom: "uact", amount: "0" }, resourcesOffer }
-      : { order: { owner, dseq, gseq: 1, oseq: 1 }, provider, price: { denom: "uact", amount: "0" }, resourcesOffer };
+      : { order: { owner, dseq: toStoredLong(dseq), gseq: 1, oseq: 1 }, provider, price: { denom: "uact", amount: "0" }, resourcesOffer };
+  }
+
+  function toStoredLong(decimal: string) {
+    const value = BigInt(decimal);
+    return { low: Number(BigInt.asIntN(32, value & 0xffffffffn)), high: Number(value >> 32n), unsigned: true };
   }
 
   function buildDeployment(ownerAccountId: number, dseq: string) {

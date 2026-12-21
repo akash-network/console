@@ -158,6 +158,7 @@ function requestedGpu(): SQL {
 /** The one gpu the order's bid offered across its gpu resources, from the `vendor/<v>/model/<spec>` attribute of its `MsgCreateBid` resource offer. */
 function offeredGpu(): SQL {
   const bidId = (field: string) => sql`COALESCE(${Messages.body} -> 'id' ->> ${field}, ${Messages.body} -> 'order' ->> ${field})`;
+  const bidDseq = sql`COALESCE(${Messages.body} -> 'id' -> 'dseq', ${Messages.body} -> 'order' -> 'dseq')`;
   const attributeKey = sql`attribute ->> 'key'`;
   const offeredVendor = sql`substring(${attributeKey} FROM '^vendor/([^/]+)/model/')`;
   const offeredSpec = sql`substring(${attributeKey} FROM '^vendor/[^/]+/model/(.+)$')`;
@@ -176,13 +177,20 @@ function offeredGpu(): SQL {
       )}))
       AND COALESCE(${Messages.body} -> 'id' ->> 'provider', ${Messages.body} ->> 'provider') = (SELECT ${Accounts.address} FROM ${Accounts} WHERE ${Accounts.id} = orders.provider_account_id)
       AND ${bidId("owner")} = owner.address
-      AND ${bidId("dseq")} = ${Deployments.dseq}::text
+      AND ${decimalOfStoredUint64(bidDseq)} = ${Deployments.dseq}::text
       AND ${bidId("gseq")} = orders.gseq::text
       AND ${bidId("oseq")} = orders.oseq::text
       AND COALESCE(${Messages.body} -> 'id' ->> 'bseq', '0') = orders.bseq::text
       AND ${isPositiveResourceValue(sql`offer -> 'resources' -> 'gpu' -> 'units' ->> 'val'`)}
       AND ${attributeKey} LIKE 'vendor/%' AND attribute ->> 'value' = 'true'
   `;
+}
+
+/** The legacy v1beta4 codec stores a uint64 as a protobufjs `Long` (`{low, high, unsigned}`, `low` signed), where v1beta5 stores its decimal string. */
+function decimalOfStoredUint64(value: SQL): SQL {
+  return sql`CASE WHEN jsonb_typeof(${value}) = 'object'
+    THEN ((COALESCE((${value} ->> 'high')::bigint, 0) << 32) | (COALESCE((${value} ->> 'low')::bigint, 0) & 4294967295))::text
+    ELSE ${value} #>> '{}' END`;
 }
 
 /** Prefers the gpu the bid offered over the request, since an order asking for any model, or any memory of one, does not say which card it got. */
