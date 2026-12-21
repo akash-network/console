@@ -1,13 +1,18 @@
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
 import { AddressBalanceLedgerService } from "@src/services/address-balance-ledger/address-balance-ledger.service";
 
 const ADDRESS = "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv";
+const NOW = new Date("2026-12-21T12:00:00.000Z");
 
 describe("addressBalanceLedgerRouter", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("serves a page of the address's balance changes", async () => {
     const { app, ledger } = setup();
     const page = { changes: [], nextCursor: "100-3" };
@@ -41,7 +46,9 @@ describe("addressBalanceLedgerRouter", () => {
     ["a malformed cursor", "before=1234567"],
     ["a limit above 200", "limit=201"],
     ["a malformed denom", "denom=u%20akt"],
-    ["a window bound that is not a time", "from=yesterday"]
+    ["a window bound that is not a time", "from=yesterday"],
+    ["a window start in year zero", "from=0000-01-01T00:00:00Z"],
+    ["a window end before 1970", "to=1969-12-31T23:59:59Z"]
   ])("rejects %s", async (_case, query) => {
     const { app, ledger } = setup();
 
@@ -54,6 +61,93 @@ describe("addressBalanceLedgerRouter", () => {
 
     expect((await app.request("/v1/addresses/cosmos1abc/balance-history")).status).toBe(400);
     expect(ledger.listHistory).not.toHaveBeenCalled();
+  });
+
+  describe("GET /v1/addresses/{address}/balance-summary", () => {
+    it("totals the window it is given", async () => {
+      const { app, ledger } = setup();
+      const summary = { from: "2026-01-01T00:00:00.000Z", to: "2027-01-01T00:00:00.000Z", totals: [] };
+      ledger.summarize.mockResolvedValue(summary);
+
+      const response = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: summary });
+      expect(ledger.summarize).toHaveBeenCalledWith(ADDRESS, { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") });
+    });
+
+    it("defaults to the 30 days before now", async () => {
+      const { app, ledger } = setup();
+      vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+      ledger.summarize.mockResolvedValue({ from: "", to: "", totals: [] });
+
+      await app.request(`/v1/addresses/${ADDRESS}/balance-summary`);
+
+      expect(ledger.summarize).toHaveBeenCalledWith(ADDRESS, { from: new Date("2026-11-21T12:00:00.000Z"), to: NOW });
+    });
+
+    it("counts the default 30 days back from the end it is given", async () => {
+      const { app, ledger } = setup();
+      ledger.summarize.mockResolvedValue({ from: "", to: "", totals: [] });
+
+      await app.request(`/v1/addresses/${ADDRESS}/balance-summary?to=2026-03-31T00:00:00Z`);
+
+      expect(ledger.summarize).toHaveBeenCalledWith(ADDRESS, { from: new Date("2026-03-01T00:00:00Z"), to: new Date("2026-03-31T00:00:00Z") });
+    });
+
+    it("runs a window from the start it is given up to now", async () => {
+      const { app, ledger } = setup();
+      vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+      ledger.summarize.mockResolvedValue({ from: "", to: "", totals: [] });
+
+      await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=2026-12-01T00:00:00Z`);
+
+      expect(ledger.summarize).toHaveBeenCalledWith(ADDRESS, { from: new Date("2026-12-01T00:00:00Z"), to: NOW });
+    });
+
+    it("accepts a window of exactly 366 days and rejects a longer one", async () => {
+      const { app, ledger } = setup();
+      ledger.summarize.mockResolvedValue({ from: "", to: "", totals: [] });
+
+      const longest = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=2026-01-01T00:00:00Z&to=2027-01-02T00:00:00Z`);
+      const tooLong = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=2026-01-01T00:00:00Z&to=2027-01-02T00:00:00.001Z`);
+
+      expect(longest.status).toBe(200);
+      expect(tooLong.status).toBe(400);
+      expect(await tooLong.json()).toEqual(expect.objectContaining({ message: "The window spans at most 366 days" }));
+      expect(ledger.summarize).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects a window bound before 1970 and accepts one at its first instant", async () => {
+      const { app, ledger } = setup();
+
+      const yearZero = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z`);
+      const firstInstant = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=1970-01-01T00:00:00Z&to=1970-01-02T00:00:00Z`);
+
+      expect(yearZero.status).toBe(400);
+      expect(firstInstant.status).toBe(200);
+      expect(ledger.summarize).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["ends before it starts", "from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"],
+      ["is empty", "from=2026-12-01T00:00:00Z&to=2026-12-01T00:00:00Z"]
+    ])("rejects a window that %s", async (_case, query) => {
+      const { app, ledger } = setup();
+
+      const response = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?${query}`);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual(expect.objectContaining({ message: "The window must start before it ends" }));
+      expect(ledger.summarize).not.toHaveBeenCalled();
+    });
+
+    it("rejects an address that is not an akash account address", async () => {
+      const { app, ledger } = setup();
+
+      expect((await app.request("/v1/addresses/cosmos1abc/balance-summary")).status).toBe(400);
+      expect(ledger.summarize).not.toHaveBeenCalled();
+    });
   });
 
   function setup() {

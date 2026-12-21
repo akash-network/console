@@ -146,6 +146,14 @@ export const operations = {
       queryParams: ["denom", "from", "to", "limit", "before"],
       hasBody: false
     },
+    getAddressBalanceSummary: {
+      path: "/v1/addresses/{address}/balance-summary",
+      method: "get",
+      operationId: "getAddressBalanceSummary",
+      pathParams: ["address"],
+      queryParams: ["from", "to"],
+      hasBody: false
+    },
     listSearchResults: { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
     listValidators: { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
     getValidator: {

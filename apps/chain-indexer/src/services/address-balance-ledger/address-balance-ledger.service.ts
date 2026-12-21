@@ -1,12 +1,25 @@
 import { eq, sql } from "drizzle-orm";
+import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { Accounts, BalanceChanges, Blocks, Transactions } from "@src/db/schema";
-import type { AddressBalanceChange, ListAddressBalanceHistoryQuery, ListAddressBalanceHistoryResponse } from "@src/http-schemas/address-balance-ledger.schema";
+import type {
+  AddressBalanceChange,
+  BalanceSummaryTotal,
+  GetAddressBalanceSummaryResponse,
+  ListAddressBalanceHistoryQuery,
+  ListAddressBalanceHistoryResponse
+} from "@src/http-schemas/address-balance-ledger.schema";
+import { DEFAULT_BALANCE_SUMMARY_DAYS, MAX_BALANCE_SUMMARY_DAYS } from "@src/http-schemas/address-balance-ledger.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-or-after";
 import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
+
+export interface BalanceSummaryWindow {
+  from: Date;
+  to: Date;
+}
 
 interface BalanceChangeRow extends Record<string, unknown> {
   height: string | number;
@@ -20,9 +33,19 @@ interface BalanceChangeRow extends Record<string, unknown> {
   counterparty: string | null;
 }
 
+interface BalanceSummaryRow extends Record<string, unknown> {
+  reason: BalanceSummaryTotal["reason"];
+  denom: string;
+  received: string;
+  sent: string;
+  net: string;
+  count: string | number;
+}
+
 /**
  * An address's balance ledger: `balance_changes_account_height_idx` orders the address's changes by `(height, event_index)`, so a page is one
- * backward range scan started below the `before` cursor. Block times, hashes and counterparties are looked up for the page's rows alone.
+ * backward range scan started below the `before` cursor, and a window's totals one range of the same index. Block times, hashes and
+ * counterparties are looked up for the page's rows alone.
  */
 @singleton()
 export class AddressBalanceLedgerService {
@@ -67,11 +90,52 @@ export class AddressBalanceLedgerService {
     return { changes: page.map(toBalanceChange), nextCursor: rows.length > limit ? toCursor(page[page.length - 1]) : null };
   }
 
+  async summarize(address: string, { from, to }: BalanceSummaryWindow): Promise<GetAddressBalanceSummaryResponse["data"]> {
+    const window = { from: from.toISOString(), to: to.toISOString() };
+    const accountId = await this.#findAccountId(address);
+    if (accountId === undefined) {
+      return { ...window, totals: [] };
+    }
+
+    const rows = await this.#db.execute<BalanceSummaryRow>(sql`
+      SELECT ${BalanceChanges.reason} AS reason, ${BalanceChanges.denom} AS denom,
+             COALESCE(sum(${BalanceChanges.delta}) FILTER (WHERE ${BalanceChanges.delta} > 0), 0)::text AS received,
+             COALESCE(-sum(${BalanceChanges.delta}) FILTER (WHERE ${BalanceChanges.delta} < 0), 0)::text AS sent,
+             sum(${BalanceChanges.delta})::text AS net,
+             count(*) AS count
+      FROM ${BalanceChanges}
+      WHERE ${BalanceChanges.accountId} = ${accountId}
+        AND ${BalanceChanges.height} >= ${firstHeightAtOrAfter(from)}
+        AND ${BalanceChanges.height} < ${firstHeightAtOrAfter(to)}
+      GROUP BY ${BalanceChanges.reason}, ${BalanceChanges.denom}
+      ORDER BY ${BalanceChanges.reason}, ${BalanceChanges.denom}
+    `);
+
+    return { ...window, totals: rows.map(row => ({ ...row, count: Number(row.count) })) };
+  }
+
   /** The ledger is read by account id on its own, never joined to the address, so the planner orders the address's changes off the index instead of sorting them. */
   async #findAccountId(address: string): Promise<number | undefined> {
     const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
     return account?.id;
   }
+}
+
+const MILLISECONDS_PER_DAY = 86_400_000;
+
+/** Fills the summary window's open ends, a default span back from now, and refuses a window wider than a summary may add up. */
+export function resolveBalanceSummaryWindow(query: { from?: string; to?: string }, now: Date): BalanceSummaryWindow {
+  const to = query.to === undefined ? now : new Date(query.to);
+  const from = query.from === undefined ? new Date(to.getTime() - DEFAULT_BALANCE_SUMMARY_DAYS * MILLISECONDS_PER_DAY) : new Date(query.from);
+
+  if (from >= to) {
+    throw createError(400, "The window must start before it ends");
+  }
+  if (to.getTime() - from.getTime() > MAX_BALANCE_SUMMARY_DAYS * MILLISECONDS_PER_DAY) {
+    throw createError(400, `The window spans at most ${MAX_BALANCE_SUMMARY_DAYS} days`);
+  }
+
+  return { from, to };
 }
 
 function toCursor(row: BalanceChangeRow): string {
