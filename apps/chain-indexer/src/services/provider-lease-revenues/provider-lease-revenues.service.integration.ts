@@ -72,6 +72,7 @@ describe(ProviderLeaseRevenuesService.name, () => {
 
   it("runs under the slow-route statement timeout and hands the connection back with the session default", async () => {
     const { service, db } = await setup();
+    const [sessionDefault] = await db.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
     const recorded = recordTransactionStatementTimeouts(db);
 
     await service.list({ memo: "nothing", afterHeight: 0 });
@@ -79,7 +80,7 @@ describe(ProviderLeaseRevenuesService.name, () => {
 
     expect(recorded.timeouts).toEqual(["29s"]);
     const [session] = await db.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
-    expect(session.statement_timeout).toBe("0");
+    expect(session.statement_timeout).toBe(sessionDefault.statement_timeout);
   });
 
   async function setup() {
