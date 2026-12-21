@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
@@ -80,17 +82,66 @@ describe(AccountInterner.name, () => {
     expect(selectCount()).toBe(0);
   });
 
-  function setup(input?: { selectResults?: Array<Array<{ id: number; address: string }>>; insertReturning?: Array<{ id: number; address: string }> }) {
+  describe("cached ids", () => {
+    it("asks the database only for addresses it has not resolved before", async () => {
+      const { interner, selectedAddresses } = setup({ selectResults: [[{ id: 1, address: "akash1a" }], [{ id: 2, address: "akash1b" }]] });
+      await interner.resolve(["akash1a"]);
+
+      const ids = await interner.resolve(["akash1a", "akash1b"]);
+
+      expect(ids).toEqual(
+        new Map([
+          ["akash1a", 1],
+          ["akash1b", 2]
+        ])
+      );
+      expect(selectedAddresses()).toEqual([["akash1a"], ["akash1b"]]);
+    });
+
+    it("queries nothing when every address is cached", async () => {
+      const { interner, selectCount } = setup({ selectResults: [[{ id: 1, address: "akash1a" }]] });
+      await interner.resolve(["akash1a"]);
+
+      const ids = await interner.resolve(["akash1a"]);
+
+      expect(ids).toEqual(new Map([["akash1a", 1]]));
+      expect(selectCount()).toBe(1);
+    });
+
+    it("caches the ids of addresses it inserted", async () => {
+      const { interner, insertedRows, selectCount } = setup({ selectResults: [[]], insertReturning: [{ id: 3, address: "akash1new" }] });
+      await interner.resolve(["akash1new"]);
+
+      const ids = await interner.resolve(["akash1new"]);
+
+      expect(ids).toEqual(new Map([["akash1new", 3]]));
+      expect(insertedRows).toHaveLength(1);
+      expect(selectCount()).toBe(1);
+    });
+
+    it("caches nothing from a lookup that failed", async () => {
+      const { interner, selectCount } = setup({ selectResults: [new Error("connection reset"), [{ id: 1, address: "akash1a" }]] });
+      await expect(interner.resolve(["akash1a"])).rejects.toThrow("connection reset");
+
+      const ids = await interner.resolve(["akash1a"]);
+
+      expect(ids).toEqual(new Map([["akash1a", 1]]));
+      expect(selectCount()).toBe(2);
+    });
+  });
+
+  function setup(input?: { selectResults?: Array<Array<{ id: number; address: string }> | Error>; insertReturning?: Array<{ id: number; address: string }> }) {
     const selectResults = [...(input?.selectResults ?? [[]])];
     const insertedRows: Array<{ table: unknown; rows: unknown }> = [];
-    let selects = 0;
+    const selectWheres: unknown[] = [];
 
     const dbFake = {
       select: () => ({
         from: () => ({
-          where: () => {
-            selects++;
-            return Promise.resolve(selectResults.shift() ?? []);
+          where: (where: unknown) => {
+            selectWheres.push(where);
+            const result = selectResults.shift() ?? [];
+            return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
           }
         })
       }),
@@ -103,6 +154,11 @@ describe(AccountInterner.name, () => {
     };
 
     const interner = new AccountInterner(dbFake as unknown as ChainDatabase);
-    return { interner, insertedRows, selectCount: () => selects };
+    return {
+      interner,
+      insertedRows,
+      selectCount: () => selectWheres.length,
+      selectedAddresses: () => selectWheres.map(where => new PgDialect().sqlToQuery(where as SQL).params)
+    };
   }
 });

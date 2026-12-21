@@ -26,6 +26,18 @@ describe(PgClientService.name, () => {
     );
   });
 
+  it("turns off synchronous commit for the backfill role, which also runs module replays", () => {
+    const { client } = setup({ role: "backfill" });
+
+    expect(client.options.connection.synchronous_commit).toBe("off");
+  });
+
+  it.each(["api", "sync", "jobs"] as const)("keeps synchronous commit at the server default for the %s role", role => {
+    const { client } = setup({ role });
+
+    expect(client.options.connection.synchronous_commit).toBeUndefined();
+  });
+
   it.each(["api", "sync"] as const)("drops a %s query whose request was aborted before it reached the server", async role => {
     const { client } = setup({ role });
     const request = new AbortController();

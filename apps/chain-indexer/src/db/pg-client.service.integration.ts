@@ -115,6 +115,17 @@ describe(PgClientService.name, () => {
     await expect(restored).resolves.toEqual([]);
   });
 
+  it.each([
+    { role: "backfill", expected: "off" },
+    { role: "sync", expected: "on" }
+  ])("runs the $role role's sessions with synchronous_commit $expected", async ({ role, expected }) => {
+    const { client } = setup({ INDEXER_ROLE: role, BACKFILL_FROM_HEIGHT: "1", BACKFILL_TO_HEIGHT: "2" });
+
+    const [setting] = await client`SHOW synchronous_commit`;
+
+    expect(setting.synchronous_commit).toBe(expected);
+  });
+
   function setup(overrides: Record<string, string>) {
     const config = envSchema.parse({ POSTGRES_DB_URI: process.env.POSTGRES_DB_URI, INDEXER_ROLE: "sync", ...overrides });
     const { client } = new PgClientService(config);

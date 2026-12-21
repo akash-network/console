@@ -9,13 +9,11 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
 describe(LeaseExpiryStore.name, () => {
-  it("loads the expiries in the half-open height range with their rates per denom", async () => {
+  it("takes the expiries in the half-open height range with their rates per denom and leaves the rest", async () => {
     const { store, db } = await setup();
     await db.transaction(tx =>
-      store.save(
+      store.addLater(
         tx,
-        0,
-        0,
         new Map([
           [100n, contribution({ leaseCount: 1, cpuUnits: 500, rates: { uakt: 3 } })],
           [101n, contribution({ leaseCount: 2, cpuUnits: 900, rates: { uusdc: 4, uact: 5 } })],
@@ -24,18 +22,17 @@ describe(LeaseExpiryStore.name, () => {
       )
     );
 
-    const loaded = await db.transaction(tx => store.load(tx, 100, 101));
+    const taken = await db.transaction(tx => store.takeDue(tx, 100, 101));
 
-    expect(loaded).toEqual(new Map([[101n, contribution({ leaseCount: 2, cpuUnits: 900, rates: { uusdc: 4, uact: 5 } })]]));
+    expect(taken).toEqual(new Map([[101n, contribution({ leaseCount: 2, cpuUnits: 900, rates: { uusdc: 4, uact: 5 } })]]));
+    expect(await remainingHeights(db)).toEqual(["100", "102"]);
   });
 
   it("adds adjustments onto existing heights and removes heights left without a lease", async () => {
     const { store, db } = await setup();
     await db.transaction(tx =>
-      store.save(
+      store.addLater(
         tx,
-        0,
-        0,
         new Map([
           [200n, contribution({ leaseCount: 2, cpuUnits: 1000, rates: { uakt: 6 } })],
           [300n, contribution({ leaseCount: 1, cpuUnits: 100, rates: { uakt: 1 } })]
@@ -44,10 +41,8 @@ describe(LeaseExpiryStore.name, () => {
     );
 
     await db.transaction(tx =>
-      store.save(
+      store.addLater(
         tx,
-        0,
-        0,
         new Map([
           [200n, contribution({ leaseCount: -1, cpuUnits: -400, rates: { uakt: -2 } })],
           [300n, contribution({ leaseCount: -1, cpuUnits: -100, rates: { uakt: -1 } })]
@@ -55,38 +50,33 @@ describe(LeaseExpiryStore.name, () => {
       )
     );
 
-    const loaded = await db.transaction(tx => store.load(tx, 0, 1_000));
-    expect(loaded).toEqual(new Map([[200n, contribution({ leaseCount: 1, cpuUnits: 600, rates: { uakt: 4 } })]]));
+    const taken = await db.transaction(tx => store.takeDue(tx, 0, 1_000));
+    expect(taken).toEqual(new Map([[200n, contribution({ leaseCount: 1, cpuUnits: 600, rates: { uakt: 4 } })]]));
   });
 
-  it("deletes the rows of the heights just aggregated", async () => {
+  it("leaves a height without a lease alone when no adjustment touches it", async () => {
     const { store, db } = await setup();
-    await db.transaction(tx =>
-      store.save(
-        tx,
-        0,
-        0,
-        new Map([
-          [10n, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })],
-          [11n, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })],
-          [12n, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })]
-        ])
-      )
-    );
+    await db.insert(NetworkLeaseExpiries).values({ height: "400", leaseCount: 0 });
 
-    await db.transaction(tx => store.save(tx, 10, 11, new Map()));
+    await db.transaction(tx => store.addLater(tx, new Map([[500n, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })]])));
 
-    const remaining = await db.select({ height: NetworkLeaseExpiries.height }).from(NetworkLeaseExpiries).orderBy(NetworkLeaseExpiries.height);
-    expect(remaining).toEqual([{ height: "10" }, { height: "12" }]);
+    expect(await remainingHeights(db)).toEqual(["400", "500"]);
+  });
+
+  it("writes nothing for an empty set of adjustments", async () => {
+    const { store, db } = await setup();
+    await db.transaction(tx => store.addLater(tx, new Map([[10n, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })]])));
+
+    await db.transaction(tx => store.addLater(tx, new Map()));
+
+    expect(await remainingHeights(db)).toEqual(["10"]);
   });
 
   it("replaces the whole schedule", async () => {
     const { store, db } = await setup();
     await db.transaction(tx =>
-      store.save(
+      store.addLater(
         tx,
-        0,
-        0,
         new Map([
           [50n, contribution({ leaseCount: 3, cpuUnits: 30, rates: { uakt: 9 } })],
           [60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uakt: 1 } })]
@@ -96,20 +86,25 @@ describe(LeaseExpiryStore.name, () => {
 
     await db.transaction(tx => store.replaceAll(tx, new Map([[60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uact: 2 } })]])));
 
-    const loaded = await db.transaction(tx => store.load(tx, 0, 1_000));
-    expect(loaded).toEqual(new Map([[60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uact: 2 } })]]));
+    const taken = await db.transaction(tx => store.takeDue(tx, 0, 1_000));
+    expect(taken).toEqual(new Map([[60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uact: 2 } })]]));
   });
 
   it("keeps heights beyond the bigint range exact", async () => {
     const { store, db } = await setup();
     const farHeight = 123_456_789_012_345_678_901_234n;
-    await db.transaction(tx => store.save(tx, 0, 0, new Map([[farHeight, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })]])));
+    await db.transaction(tx => store.addLater(tx, new Map([[farHeight, contribution({ leaseCount: 1, cpuUnits: 1, rates: { uakt: 1 } })]])));
 
-    const loaded = await db.transaction(tx => store.load(tx, 0, Number.MAX_SAFE_INTEGER));
+    const taken = await db.transaction(tx => store.takeDue(tx, 0, Number.MAX_SAFE_INTEGER));
 
-    expect(loaded.size).toBe(0);
+    expect(taken.size).toBe(0);
     expect(await db.select({ height: NetworkLeaseExpiries.height }).from(NetworkLeaseExpiries)).toEqual([{ height: farHeight.toString() }]);
   });
+
+  async function remainingHeights(db: ChainDatabase) {
+    const rows = await db.select({ height: NetworkLeaseExpiries.height }).from(NetworkLeaseExpiries).orderBy(NetworkLeaseExpiries.height);
+    return rows.map(row => row.height);
+  }
 
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);

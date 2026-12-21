@@ -2,7 +2,7 @@ import { and, between, eq, isNull, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { AkashBlockChanges } from "@src/akash/akash-changes";
-import { collectAkashAddresses } from "@src/akash/akash-changes";
+import { collectAkashAddresses, isProviderRegistryChange } from "@src/akash/akash-changes";
 import { deriveAkashChanges } from "@src/akash/akash-deriver";
 import { AkashWriter } from "@src/akash/akash-writer.service";
 import { ProviderWriter } from "@src/akash/provider-writer.service";
@@ -120,6 +120,8 @@ export class BlockCommitterService {
   readonly #moduleRegistry = buildModuleAddressRegistry();
   readonly #balanceSnapshotHeight: number;
   readonly #messageTypes: TypeInterner;
+  /** The replay markers the last full commit read under the handoff lock; the next one plans with them, and its own locked read retries a plan they got wrong. */
+  #modulesUnderReplayHint: ReplayableModule[] | null = null;
 
   constructor(
     @inject(CHAIN_DB) db: ChainDatabase,
@@ -187,7 +189,7 @@ export class BlockCommitterService {
     this.#verifyContiguous(blocks);
 
     const replayModules = options.modules ?? null;
-    const akashExpected = replayModules ? replayModules.has("akash") : !(await this.#modulesUnderReplay(this.#db)).includes("akash");
+    const akashExpected = replayModules ? replayModules.has("akash") : !(await this.#expectedModulesUnderReplay()).includes("akash");
     const segments = akashExpected ? await this.#actMigration.segment(blocks) : null;
     const groups = segments ? segments.map(segment => segment.blocks) : [blocks];
 
@@ -220,6 +222,9 @@ export class BlockCommitterService {
 
       if (tailEnd > lastReplayedHeight) {
         applied.push(...(await this.#writeTail(tx, input, tailEnd)));
+      }
+      if (input.modules.has("provider")) {
+        await this.#networkStatsWriter.refreshProviderCount(tx);
       }
       await tx.delete(IndexerState).where(eq(IndexerState.stream, input.stream));
 
@@ -340,6 +345,9 @@ export class BlockCommitterService {
         await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
       }
       const modulesSkipped = includeCore ? await this.#modulesUnderReplay(tx) : [];
+      if (includeCore) {
+        this.#modulesUnderReplayHint = modulesSkipped;
+      }
       const writes = (module: ReplayableModule) => (replayModules ? replayModules.has(module) : !modulesSkipped.includes(module));
       if (writes("akash") && includeCore && segment === null) {
         throw new Error(`Module replay handoff raced the commit of ${blocks[0].height}-${lastHeight}; retrying`);
@@ -361,18 +369,23 @@ export class BlockCommitterService {
         await this.#govWriter.writeForBlocks(tx, blocks, accountIds);
       }
 
+      if (writes("provider")) {
+        await this.#providerWriter.write(tx, akashChanges, accountIds);
+      }
       let migrationOutcome: ActMigrationOutcome | null = null;
       const akashWritten = writes("akash");
       if (akashWritten) {
         const { networkDeltas } = await this.#akashWriter.write(tx, akashChanges, accountIds);
-        await this.#networkStatsWriter.write(tx, blocks, networkDeltas, { providerCountFrozen: modulesSkipped.includes("provider") });
+        await this.#networkStatsWriter.write(tx, blocks, networkDeltas, {
+          providerCountFrozen: modulesSkipped.includes("provider"),
+          providersChanged: akashChanges.some(block => block.changes.some(isProviderRegistryChange))
+        });
         migrationOutcome = segment ? await this.#actMigration.applySegment(tx, segment) : null;
         if (migrationOutcome) {
           await this.#networkStatsWriter.resyncActive(tx);
         }
-      }
-      if (writes("provider")) {
-        await this.#providerWriter.write(tx, akashChanges, accountIds);
+      } else if (writes("provider")) {
+        this.#networkStatsWriter.forgetProviderCount();
       }
       if (writes("bme")) {
         await this.#bmeWriter.write(tx, bmeChanges, accountIds);
@@ -415,6 +428,10 @@ export class BlockCommitterService {
 
   async #modulesUnderReplay(executor: ChainDatabase | ChainTransaction): Promise<ReplayableModule[]> {
     return await readModulesUnderReplay(executor);
+  }
+
+  async #expectedModulesUnderReplay(): Promise<ReplayableModule[]> {
+    return this.#modulesUnderReplayHint ?? (await this.#modulesUnderReplay(this.#db));
   }
 
   /**

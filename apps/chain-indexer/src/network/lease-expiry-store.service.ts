@@ -1,4 +1,4 @@
-import { and, gt, lte, sql } from "drizzle-orm";
+import { and, gt, inArray, lte, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { decFromString, decToString } from "@src/akash/dec";
@@ -12,26 +12,23 @@ const RATE_COLUMN_BY_DENOM = { uakt: "uaktRate", uusdc: "uusdcRate", uact: "uact
 /** Reads and writes the schedule of when active leases drop out of the network aggregates, keyed by predicted close height. */
 @singleton()
 export class LeaseExpiryStore {
-  async load(tx: ChainTransaction, afterHeight: number, throughHeight: number): Promise<Map<bigint, NetworkContribution>> {
+  /** Removes and returns the rows of the heights about to be aggregated, which the aggregation consumes. */
+  async takeDue(tx: ChainTransaction, afterHeight: number, throughHeight: number): Promise<Map<bigint, NetworkContribution>> {
     const rows = await tx
-      .select()
-      .from(NetworkLeaseExpiries)
-      .where(and(gt(NetworkLeaseExpiries.height, String(afterHeight)), lte(NetworkLeaseExpiries.height, String(throughHeight))));
+      .delete(NetworkLeaseExpiries)
+      .where(and(gt(NetworkLeaseExpiries.height, String(afterHeight)), lte(NetworkLeaseExpiries.height, String(throughHeight))))
+      .returning();
     return new Map(rows.map(row => [BigInt(row.height), toContribution(row)]));
   }
 
-  /** Drops the rows of the heights just aggregated and adds `laterAdjustments` onto their heights, removing any that no longer hold a lease. */
-  async save(tx: ChainTransaction, afterHeight: number, throughHeight: number, laterAdjustments: Map<bigint, NetworkContribution>): Promise<void> {
-    await tx
-      .delete(NetworkLeaseExpiries)
-      .where(and(gt(NetworkLeaseExpiries.height, String(afterHeight)), lte(NetworkLeaseExpiries.height, String(throughHeight))));
-
+  /** Adds `laterAdjustments` onto their heights and removes those that no longer hold a lease. */
+  async addLater(tx: ChainTransaction, laterAdjustments: Map<bigint, NetworkContribution>): Promise<void> {
     const rows = [...laterAdjustments].map(([height, contribution]) => toRow(height, contribution));
     if (rows.length === 0) {
       return;
     }
 
-    await tx
+    const upserted = await tx
       .insert(NetworkLeaseExpiries)
       .values(rows)
       .onConflictDoUpdate({
@@ -47,8 +44,13 @@ export class LeaseExpiryStore {
           uusdcRate: sql`${NetworkLeaseExpiries.uusdcRate} + excluded.uusdc_rate`,
           uactRate: sql`${NetworkLeaseExpiries.uactRate} + excluded.uact_rate`
         }
-      });
-    await tx.delete(NetworkLeaseExpiries).where(sql`${NetworkLeaseExpiries.leaseCount} = 0`);
+      })
+      .returning({ height: NetworkLeaseExpiries.height, leaseCount: NetworkLeaseExpiries.leaseCount });
+
+    const emptied = upserted.filter(row => row.leaseCount === 0).map(row => row.height);
+    if (emptied.length > 0) {
+      await tx.delete(NetworkLeaseExpiries).where(inArray(NetworkLeaseExpiries.height, emptied));
+    }
   }
 
   async replaceAll(tx: ChainTransaction, expiries: Map<bigint, NetworkContribution>): Promise<void> {
