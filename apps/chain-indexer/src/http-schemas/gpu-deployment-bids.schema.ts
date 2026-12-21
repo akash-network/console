@@ -10,6 +10,7 @@ export const ListGpuDeploymentBidsQuerySchema = z.object({
     .number()
     .int()
     .min(1)
+    .max(Number.MAX_SAFE_INTEGER)
     .openapi({ description: "Deployments created before this block, and bids placed before it, are left out", example: 1234000 }),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
     description: "Deployments to return",

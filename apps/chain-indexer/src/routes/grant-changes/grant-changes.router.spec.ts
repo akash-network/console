@@ -64,6 +64,8 @@ describe("grantChangesRouter", () => {
     const { app, grantChanges } = setup();
 
     expect((await app.request(`${PATH}?${MSG_TYPE}&afterHeight=0&beforeHeight=10001&beforeTxIndex=0`)).status).toBe(400);
+    expect((await app.request(`${PATH}?${MSG_TYPE}&afterHeight=9223372036854775808&beforeHeight=9223372036854775808&beforeTxIndex=0`)).status).toBe(400);
+    expect((await app.request(`${PATH}?${MSG_TYPE}&afterHeight=0&beforeHeight=10&beforeTxIndex=2147483648`)).status).toBe(400);
     expect(grantChanges.list).not.toHaveBeenCalled();
   });
 

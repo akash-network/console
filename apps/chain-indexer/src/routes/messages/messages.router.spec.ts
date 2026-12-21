@@ -38,6 +38,7 @@ describe("messagesRouter", () => {
     const { app, messageQuery } = setup();
 
     expect((await app.request(`/v1/messages?${TYPE}&fromHeight=1&toHeight=500001`)).status).toBe(400);
+    expect((await app.request(`/v1/messages?${TYPE}&fromHeight=9223372036854775808&toHeight=9223372036854775808`)).status).toBe(400);
     expect(messageQuery.listByType).not.toHaveBeenCalled();
   });
 

@@ -25,6 +25,7 @@ describe("walletFreezesRouter", () => {
 
     expect((await app.request(`${PATH}?firstHeight=1&lastHeight=500000`)).status).toBe(200);
     expect((await app.request(`${PATH}?firstHeight=1&lastHeight=500001`)).status).toBe(400);
+    expect((await app.request(`${PATH}?firstHeight=9223372036854775808&lastHeight=9223372036854775808`)).status).toBe(400);
     expect(walletFreezes.countFrozenByTransactions).toHaveBeenCalledTimes(1);
   });
 

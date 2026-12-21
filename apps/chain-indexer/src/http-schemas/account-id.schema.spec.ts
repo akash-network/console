@@ -15,6 +15,7 @@ describe(cursorPartsFitBigint.name, () => {
   it("refuses a cursor missing a checked part or holding a non-digit one", () => {
     expect(cursorPartsFitBigint("120", [0, 1])).toBe(false);
     expect(cursorPartsFitBigint("120-4x", [0, 1])).toBe(false);
+    expect(cursorPartsFitBigint("x1-0", [0, 1])).toBe(false);
   });
 
   it("ignores parts it was not asked to check", () => {

@@ -13,8 +13,8 @@ export const ListMessagesQuerySchema = z
       .string()
       .regex(/^\/[A-Za-z0-9_.]{1,200}$/, "Invalid message type url")
       .openapi({ description: "The message type to list", example: "/cosmos.authz.v1beta1.MsgGrant" }),
-    fromHeight: z.coerce.number().int().min(1).openapi({ description: "First block to list from, inclusive", example: 1234000 }),
-    toHeight: z.coerce.number().int().min(1).openapi({ description: "Last block to list from, inclusive", example: 1634000 }),
+    fromHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "First block to list from, inclusive", example: 1234000 }),
+    toHeight: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).openapi({ description: "Last block to list from, inclusive", example: 1634000 }),
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
       description: "Messages to return",
       example: DEFAULT_LIMIT,

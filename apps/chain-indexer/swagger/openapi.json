@@ -352,6 +352,7 @@
               "type": "integer",
               "minimum": 0,
               "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
               "description": "Block height",
               "example": 12121212
             },
@@ -1096,6 +1097,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "First block to list from, inclusive",
               "example": 1234000
             },
@@ -1108,6 +1110,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "Last block to list from, inclusive",
               "example": 1634000
             },
@@ -1842,6 +1845,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "Deployments created before this block, and bids placed before it, are left out",
               "example": 1234000
             },
@@ -2009,6 +2013,7 @@
               "type": "integer",
               "nullable": true,
               "minimum": 0,
+              "maximum": 9007199254740991,
               "description": "Changes in this block and before it are left out",
               "example": 1234000
             },
@@ -2021,6 +2026,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "The block of the transaction the changes stop before",
               "example": 1234100
             },
@@ -2034,6 +2040,7 @@
               "type": "integer",
               "nullable": true,
               "minimum": 0,
+              "maximum": 2147483647,
               "description": "That transaction's position in its block",
               "example": 0
             },
@@ -2137,6 +2144,7 @@
               "type": "integer",
               "nullable": true,
               "minimum": 0,
+              "maximum": 9007199254740991,
               "description": "Leases created in this block and before it are left out",
               "example": 18515430
             },
@@ -2196,6 +2204,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "The first block counted",
               "example": 29880227
             },
@@ -2208,6 +2217,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9007199254740991,
               "description": "The last block counted",
               "example": 29970000
             },
