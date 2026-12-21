@@ -14,6 +14,7 @@ interface RpcNodeState {
   inFlight: number;
   unhealthyUntil: number;
   consecutiveFailures: number;
+  consecutiveBehindTip: number;
   latencyEwmaMs: number | null;
 }
 
@@ -27,6 +28,9 @@ const LATENCY_EWMA_WEIGHT = 0.3;
 const TIP_RACE_WINDOW_BLOCKS = 2;
 
 const MAX_TIP_RACE_WAITS_PER_NODE = 3;
+
+/** A node still behind the tip after this many requests in a row is stuck rather than racing, so it is benched like any failing node. */
+const MAX_BEHIND_TIP_REQUESTS_BEFORE_BENCH = 3;
 
 const MAX_ERROR_DETAIL_LENGTH = 300;
 
@@ -92,6 +96,7 @@ export class RpcClientPool {
       inFlight: 0,
       unhealthyUntil: 0,
       consecutiveFailures: 0,
+      consecutiveBehindTip: 0,
       latencyEwmaMs: null
     }));
     this.#timeoutMs = config.RPC_TIMEOUT_MS;
@@ -197,6 +202,7 @@ export class RpcClientPool {
       recordLatency(node, Date.now() - startedAt);
       node.unhealthyUntil = 0;
       node.consecutiveFailures = 0;
+      node.consecutiveBehindTip = 0;
       return { result, node: node.name };
     } finally {
       node.inFlight--;
@@ -235,8 +241,12 @@ export class RpcClientPool {
 
   #recordFailure(node: RpcNodeState, path: string, error: unknown, height: number | undefined): void {
     if (this.#isTipRace(error, height)) {
+      node.consecutiveBehindTip++;
       this.#logger.info({ event: "RPC_NODE_BEHIND_TIP", node: node.name, path, knownTipHeight: this.#knownTipHeight, error });
-      return;
+      if (node.consecutiveBehindTip < MAX_BEHIND_TIP_REQUESTS_BEFORE_BENCH) {
+        return;
+      }
+      node.consecutiveBehindTip = 0;
     }
 
     if (error instanceof RpcResponseError && error.retryAfterMs !== null) {

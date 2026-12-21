@@ -369,6 +369,52 @@ describe(RpcClientPool.name, () => {
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
+    it("benches a node still behind the tip after three requests in a row", async () => {
+      const { pool, fetchMock, logger } = setup();
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.endsWith("/status")) {
+          return statusResponse("100");
+        }
+        return url.startsWith("http://node-a")
+          ? rpcErrorResponse("height 100 must be less than or equal to the current blockchain height 99")
+          : jsonResponse({ result: { height: "100" } });
+      });
+      await pool.getTipHeight();
+
+      for (let request = 0; request < 3; request++) {
+        await pool.getSourcedBlock(100);
+      }
+      fetchMock.mockClear();
+      await pool.getStatus();
+
+      expect(requestedUrls(fetchMock)).toEqual(["http://node-b/status"]);
+      expect(warnedEvents(logger)).toEqual(["RPC_NODE_FAILED"]);
+    });
+
+    it("starts counting again once a node behind the tip answers", async () => {
+      const { pool, fetchMock, logger } = setup();
+      let nodeAAnswers = false;
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.endsWith("/status")) {
+          return statusResponse("100");
+        }
+        return url.startsWith("http://node-a") && !nodeAAnswers
+          ? rpcErrorResponse("height 100 must be less than or equal to the current blockchain height 99")
+          : jsonResponse({ result: { height: "100" } });
+      });
+      await pool.getTipHeight();
+
+      await pool.getSourcedBlock(100);
+      await pool.getSourcedBlock(100);
+      nodeAAnswers = true;
+      await pool.getTipHeight();
+      nodeAAnswers = false;
+      await pool.getSourcedBlock(100);
+      await pool.getSourcedBlock(100);
+
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
     it.each([98, 102])("treats height %i, two blocks from the known tip, as the race", async height => {
       const { pool, fetchMock, logger } = setup();
       fetchMock
