@@ -5,6 +5,7 @@ import type { EnvConfig } from "@src/config/env.config";
 import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
+import { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -27,6 +28,7 @@ export class JobsRunnerService {
   readonly #govProposals: GovProposalsJob;
   readonly #signaturePruning: SignaturePruningJob;
   readonly #leaseMemoDeployments: LeaseMemoDeploymentsJob;
+  readonly #gpuPrices: GpuPricesJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -46,6 +48,7 @@ export class JobsRunnerService {
     @inject(GovProposalsJob) govProposals: GovProposalsJob,
     @inject(SignaturePruningJob) signaturePruning: SignaturePruningJob,
     @inject(LeaseMemoDeploymentsJob) leaseMemoDeployments: LeaseMemoDeploymentsJob,
+    @inject(GpuPricesJob) gpuPrices: GpuPricesJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -59,6 +62,7 @@ export class JobsRunnerService {
     this.#govProposals = govProposals;
     this.#signaturePruning = signaturePruning;
     this.#leaseMemoDeployments = leaseMemoDeployments;
+    this.#gpuPrices = gpuPrices;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -127,6 +131,14 @@ export class JobsRunnerService {
       run: signal => this.#leaseMemoDeployments.run(signal)
     });
     jobs.push("lease-memo-deployments");
+    scheduler.register({
+      name: "gpu-prices",
+      intervalMs: this.#config.GPU_PRICES_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#gpuPrices.run(signal)
+    });
+    jobs.push("gpu-prices");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

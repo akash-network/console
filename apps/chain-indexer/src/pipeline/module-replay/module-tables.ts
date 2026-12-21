@@ -17,6 +17,8 @@ import {
   DeploymentGroupResources,
   DeploymentGroups,
   Deployments,
+  GpuDailyPrices,
+  GpuPriceFoldedDays,
   LeaseMemoDeployments,
   Leases,
   NetworkBlockTotals,
@@ -54,6 +56,8 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
     tables: [
       DeploymentEvents,
       LeaseMemoDeployments,
+      GpuPriceFoldedDays,
+      GpuDailyPrices,
       Leases,
       Bids,
       DeploymentGroupResources,

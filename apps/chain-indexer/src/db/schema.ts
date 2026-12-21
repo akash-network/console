@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -1039,4 +1040,38 @@ export const DailyPrices = akashSchema.table(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },
   t => [primaryKey({ columns: [t.date, t.denom] })]
+);
+
+export const gpuPriceKind = akashSchema.enum("gpu_price_kind", ["lease", "bid"]);
+
+/** The UTC days the `gpu-prices` job has folded into `gpu_daily_prices`, with the AKT close it converted their uakt prices at, so a day whose close moves later is folded again. */
+export const GpuPriceFoldedDays = akashSchema.table("gpu_price_folded_days", {
+  date: date("date", { mode: "string" }).primaryKey(),
+  aktPriceUsed: numeric("akt_price_used", { precision: 38, scale: 18 })
+});
+
+/**
+ * Per UTC day, the prices of the orders that request a single gpu model, in USD per gpu per hour: the leases created that day (`lease`)
+ * and every bid placed that day, losing ones included (`bid`). `gpu` is the requested `vendor/model[/ram/<ram>][/interface/<interface>]`.
+ */
+export const GpuDailyPrices = akashSchema.table(
+  "gpu_daily_prices",
+  {
+    gpu: text("gpu").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    kind: gpuPriceKind("kind").notNull(),
+    vendor: text("vendor").notNull(),
+    model: text("model").notNull(),
+    ram: text("ram"),
+    interface: text("interface"),
+    count: integer("count").notNull(),
+    gpuUnits: bigint("gpu_units", { mode: "number" }).notNull(),
+    min: doublePrecision("min").notNull(),
+    p25: doublePrecision("p25").notNull(),
+    median: doublePrecision("median").notNull(),
+    p75: doublePrecision("p75").notNull(),
+    max: doublePrecision("max").notNull(),
+    weightedAverage: doublePrecision("weighted_average").notNull()
+  },
+  t => [primaryKey({ columns: [t.gpu, t.date, t.kind] }), index("gpu_daily_prices_date_idx").on(t.date)]
 );

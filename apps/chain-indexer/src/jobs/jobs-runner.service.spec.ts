@@ -6,6 +6,7 @@ import { envSchema } from "@src/config/env.config";
 import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
+import type { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
 import type { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobsRunnerService } from "@src/jobs/jobs-runner.service";
 import type { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -16,13 +17,13 @@ import type { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-
 import type { LoggerService } from "@src/providers/logging.provider";
 
 describe(JobsRunnerService.name, () => {
-  it("runs the price, keybase, escrow check, network info, gov proposals, signature pruning and lease memo deployments jobs at start and stops them on dispose", async () => {
-    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, signaturePruning, leaseMemoDeployments, recorder } = setup({
+  it("runs the price, keybase, escrow check, network info, gov proposals, signature pruning, lease memo deployments and gpu prices jobs at start and stops them on dispose", async () => {
+    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, signaturePruning, leaseMemoDeployments, gpuPrices, recorder } = setup({
       coinId: "akash-network"
     });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(7));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(8));
     await runner.dispose();
     await started;
 
@@ -33,6 +34,7 @@ describe(JobsRunnerService.name, () => {
     expect(govProposals.run).toHaveBeenCalledTimes(1);
     expect(signaturePruning.run).toHaveBeenCalledTimes(1);
     expect(leaseMemoDeployments.run).toHaveBeenCalledTimes(1);
+    expect(gpuPrices.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -40,6 +42,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("gov-proposals");
     expect(recorder.onStart).toHaveBeenCalledWith("signature-pruning");
     expect(recorder.onStart).toHaveBeenCalledWith("lease-memo-deployments");
+    expect(recorder.onStart).toHaveBeenCalledWith("gpu-prices");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -81,6 +84,19 @@ describe(JobsRunnerService.name, () => {
     expect(leaseMemoDeployments.run).toHaveBeenCalledTimes(2);
   });
 
+  it("folds the gpu prices again after their own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, gpuPrices } = setup({ coinId: "", gpuPricesIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(gpuPrices.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -119,7 +135,7 @@ describe(JobsRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "JOBS_STARTED",
-        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments"]
+        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments", "gpu-prices"]
       })
     );
   });
@@ -138,7 +154,7 @@ describe(JobsRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "JOBS_STARTED",
-        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments", "archive-compaction"]
+        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments", "gpu-prices", "archive-compaction"]
       })
     );
   });
@@ -163,6 +179,7 @@ describe(JobsRunnerService.name, () => {
     govProposalsIntervalMs?: number;
     signaturePruneIntervalMs?: number;
     leaseMemoDeploymentsIntervalMs?: number;
+    gpuPricesIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -173,7 +190,8 @@ describe(JobsRunnerService.name, () => {
       NETWORK_INFO_INTERVAL_MS: input.networkInfoIntervalMs,
       GOV_PROPOSALS_INTERVAL_MS: input.govProposalsIntervalMs,
       VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS: input.signaturePruneIntervalMs,
-      LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS: input.leaseMemoDeploymentsIntervalMs
+      LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS: input.leaseMemoDeploymentsIntervalMs,
+      GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -195,6 +213,8 @@ describe(JobsRunnerService.name, () => {
     signaturePruning.run.mockResolvedValue(undefined);
     const leaseMemoDeployments = mock<LeaseMemoDeploymentsJob>();
     leaseMemoDeployments.run.mockResolvedValue(undefined);
+    const gpuPrices = mock<GpuPricesJob>();
+    gpuPrices.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -209,6 +229,7 @@ describe(JobsRunnerService.name, () => {
       govProposals,
       signaturePruning,
       leaseMemoDeployments,
+      gpuPrices,
       archive,
       config,
       logger
@@ -224,6 +245,7 @@ describe(JobsRunnerService.name, () => {
       govProposals,
       signaturePruning,
       leaseMemoDeployments,
+      gpuPrices,
       logger
     };
   }
