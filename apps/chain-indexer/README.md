@@ -28,6 +28,8 @@ POSTGRES_DB_URI=postgres://user:password@localhost:5432/chain-indexer
 
 RPC endpoints default to the network's public nodes from `@akashnetwork/net`; override with a comma-separated `RPC_NODE_ENDPOINTS`. With no checkpoint in the database, sync starts at the current chain tip (set `SYNC_START_HEIGHT` to start elsewhere). Migrations run automatically on boot.
 
+Each request goes to the node with the lowest expected wait, which is its moving average latency times the requests it already has in flight. A node not measured yet goes first, so every node gets measured once. A node that fails is benched for `RPC_NODE_COOLDOWN_MS` (default 30 s), doubling on each failure in a row up to 15 minutes, and logs `RPC_NODE_FAILED`. A 429 or 503 with `Retry-After` benches the node for that long instead (capped at 15 minutes), logs `RPC_NODE_THROTTLED` and doesn't count as a failure. A load-balanced endpoint such as `rpc.akashnet.net` sometimes answers "height N must be less than or equal to the current blockchain height" for a block within two heights of the tip it reported a moment earlier, while that block is still propagating. The pool doesn't bench the node for that. It waits `RPC_TIP_RACE_RETRY_MS` (default 1 s) and asks the same node again, up to three times, then moves on to the next node, logging `RPC_NODE_BEHIND_TIP`.
+
 ```bash
 npm run dev
 ```
