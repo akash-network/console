@@ -73,7 +73,7 @@ describe(renderYearRecapEmail.name, () => {
     expect(html).toContain(">Longest-running deployment</p>");
   });
 
-  it("sets a stat wider than six characters smaller", () => {
+  it("sets the whole row smaller when one stat is wider than six characters, so the labels line up", () => {
     const html = render({
       stats: [
         { value: "Mar 2026", label: "Member since" },
@@ -82,6 +82,18 @@ describe(renderYearRecapEmail.name, () => {
     });
 
     expect(html).toMatch(/font-size:26px[^>]*>Mar 2026<\/p>/);
+    expect(html).toMatch(/font-size:26px[^>]*>152,34<\/p>/);
+  });
+
+  it("keeps the full size when every stat is six characters or fewer", () => {
+    const html = render({
+      stats: [
+        { value: "131", label: "Days you deployed" },
+        { value: "152,34", label: "Bids from providers" }
+      ]
+    });
+
+    expect(html).toMatch(/font-size:30px[^>]*>131<\/p>/);
     expect(html).toMatch(/font-size:30px[^>]*>152,34<\/p>/);
   });
 

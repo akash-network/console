@@ -79,7 +79,7 @@ export class YearRecapActivityRepository {
     return bids;
   }
 
-  /** Every lease that ran at some point in the range, including ones opened before it; a wildcard gpu request names no model. */
+  /** Every lease that ran at some point in the range, including ones opened before it; a gpu is named by its model alone, as `h100/ram/80Gi` also asks for memory, and a wildcard names none. */
   async findLeases(owner: string, range: HeightRange): Promise<RecapLease[]> {
     const leases = await this.#chainDb.query<Omit<RecapLease, "memoryBytes" | "storageBytes"> & { memoryBytes: string; storageBytes: string }>(
       `/* yearRecap:leases */
@@ -94,12 +94,12 @@ export class YearRecapActivityRepository {
         (l."ephemeralStorageQuantity" + l."persistentStorageQuantity") AS "storageBytes",
         COALESCE(
           (
-            SELECT array_agg(DISTINCT r."gpuModel")
+            SELECT array_agg(DISTINCT lower(split_part(r."gpuModel", '/', 1)))
             FROM "deploymentGroupResource" r
             WHERE r."deploymentGroupId" = l."deploymentGroupId"
               AND r."gpuUnits" > 0
               AND r."gpuModel" IS NOT NULL
-              AND r."gpuModel" NOT IN ('', '*')
+              AND split_part(r."gpuModel", '/', 1) NOT IN ('', '*')
           ),
           ARRAY[]::varchar[]
         ) AS "gpuModels"

@@ -105,7 +105,7 @@ describe(YearRecapActivityRepository.name, () => {
   });
 
   describe("findLeases", () => {
-    it("returns a lease with when it ran, where, and what it held", async () => {
+    it("returns a lease with when it ran, where, and what it held, naming each gpu by its model alone and leaving wildcards out", async () => {
       const { repository, recapYear } = setup();
       const owner = createAkashAddress();
       const provider = await createProvider({ ipCountry: "Germany" });
@@ -116,7 +116,7 @@ describe(YearRecapActivityRepository.name, () => {
         providerAddress: provider.owner,
         cpuUnits: 16000,
         gpuUnits: 2,
-        gpuModels: ["h100", "a100", "*"],
+        gpuModels: ["h100/ram/80Gi", "H100", "a100/interface/sxm", "*", "*/ram/80Gi"],
         memoryQuantity: 64 * GB,
         ephemeralStorageQuantity: 100 * GB,
         persistentStorageQuantity: 400 * GB

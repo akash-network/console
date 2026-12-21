@@ -67,11 +67,11 @@ function renderHero(view: YearRecapView): string {
           </tr></table>`;
 }
 
-function renderStat({ value, unit, label }: YearRecapStat, width: number): string {
+function renderStat({ value, unit, label }: YearRecapStat, width: number, fontSize: number): string {
   const unitHtml = unit ? `<span class="muted" style="font-size:14px;font-weight:500;letter-spacing:0;color:#a3a3a3;"> ${escape(unit)}</span>` : "";
 
   return `<td class="stat" valign="top" width="${width}%" style="padding-right:12px;">
-              <p class="strong" style="margin:0;font-family:${DISPLAY};font-weight:700;font-size:${value.length > 6 ? 26 : 30}px;line-height:1;letter-spacing:-0.03em;color:#f2f2f2;white-space:nowrap;">${escape(value)}${unitHtml}</p>
+              <p class="strong" style="margin:0;font-family:${DISPLAY};font-weight:700;font-size:${fontSize}px;line-height:1;letter-spacing:-0.03em;color:#f2f2f2;white-space:nowrap;">${escape(value)}${unitHtml}</p>
               <p class="muted" style="margin:4px 0 0;font-size:12px;line-height:1.35;color:#a3a3a3;">${escape(label)}</p>
             </td>`;
 }
@@ -80,11 +80,12 @@ function renderStats(stats: YearRecapStat[]): string {
   if (stats.length === 0) return "";
 
   const width = Math.floor(100 / stats.length);
+  const fontSize = stats.some(stat => stat.value.length > 6) ? 26 : 30;
 
   return `<tr><td style="${SECTION_GAP}">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="rule" style="border-top:1px solid #262626;border-bottom:1px solid #262626;"><tr><td class="stats-pad" style="padding:20px 0;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-            ${stats.map(stat => renderStat(stat, width)).join("\n            ")}
+            ${stats.map(stat => renderStat(stat, width, fontSize)).join("\n            ")}
             </tr></table>
           </td></tr></table>
         </td></tr>`;
