@@ -75,8 +75,9 @@ describe(SendYearRecapHandler.name, () => {
     expect(html).toContain("Biggest deployment");
     expect(html).toContain(">4 vCPU</span>");
     expect(html).toMatch(/>20,845<\/span> builders on Akash Console/);
-    expect(html).toContain(`<a href="${consoleUrl}" class="cta-link"`);
-    expect(html).toContain(`<a href="${consoleUrl}/user/settings"`);
+    const tags = `utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-${recapYear.year}&amp;utm_content=`;
+    expect(html).toContain(`<a href="${consoleUrl}/?${tags}open-console" class="cta-link"`);
+    expect(html).toContain(`<a href="${consoleUrl}/user/settings?${tags}email-preferences"`);
     expect(html).toContain('<a href="{{unsubscribeUrl}}"');
   });
 
