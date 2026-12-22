@@ -7,11 +7,14 @@ import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
 import { AkashBlockRepository } from "@src/block/repositories/akash-block/akash-block.repository";
 import { Memoize } from "@src/caching/helpers";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { blockPriceToUakt, blockPriceToUsd } from "@src/gpu/lib/block-price/block-price";
 import { decodeGpuBid } from "@src/gpu/lib/gpu-bid-decoder/gpu-bid-decoder";
 import { GpuRepository } from "@src/gpu/repositories/gpu.repository";
-import type { GpuBidType, GpuPriceModel, GpuProviderType, GpuWithPricesType, ProviderWithBestBid } from "@src/gpu/types/gpu.type";
+import { ProviderInventoryGpuNodesService } from "@src/gpu/services/provider-inventory-gpu-nodes/provider-inventory-gpu-nodes.service";
+import type { GpuBidType, GpuPriceModel, GpuProviderType, GpuType, GpuWithPricesType, ProviderWithBestBid } from "@src/gpu/types/gpu.type";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import { forEachInChunks } from "@src/utils/array/array";
 import { average, median, round, weightedAverage } from "@src/utils/math";
 import type { GpuConfig } from "../../config/env.config";
@@ -35,7 +38,9 @@ export class GpuPriceService {
     private readonly dayRepository: DayRepository,
     @inject(GPU_CONFIG) gpuConfig: GpuConfig,
     @inject(TYPE_REGISTRY) typeRegistry: Registry,
-    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService,
+    private readonly providerInventoryGpuNodesService: ProviderInventoryGpuNodesService
   ) {
     this.logger = createLogger({ context: GpuPriceService.name });
     this.#gpuConfig = gpuConfig;
@@ -47,11 +52,26 @@ export class GpuPriceService {
    * The prices are derived from recent bids made on the network.
    * This is a temporary solution and should be replaced with a more accurate pricing mechanism once provider pricing becomes queryable.
    */
-  @Memoize({ ttlInSeconds: minutesToSeconds(15) })
   async getGpuPrices(debug: boolean) {
-    // Get list of GPUs (model,vendor, ram, interface) and their availability
-    const gpus = await this.gpuRepository.getGpusForPricing();
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_GPUS,
+      route: "/v1/gpu-prices",
+      fromProviderInventory: () => this.getGpuPricesFromProviderInventory(debug),
+      fromLegacy: () => this.getGpuPricesFromChain(debug)
+    });
+  }
 
+  @Memoize({ ttlInSeconds: minutesToSeconds(15) })
+  private async getGpuPricesFromProviderInventory(debug: boolean) {
+    return await this.priceGpus(await this.providerInventoryGpuNodesService.getGpusForPricing(), debug);
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(15) })
+  private async getGpuPricesFromChain(debug: boolean) {
+    return await this.priceGpus(await this.gpuRepository.getGpusForPricing(), debug);
+  }
+
+  private async priceGpus(gpus: GpuType[], debug: boolean) {
     const daysToInclude = 31;
 
     // Get the height corresponding to the oldest time we want to include

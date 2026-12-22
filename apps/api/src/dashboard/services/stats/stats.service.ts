@@ -29,6 +29,8 @@ import type {
   SinkUnbondingsMilestone,
   SinkUnbondingsResponse
 } from "@src/dashboard/http-schemas/sink-unbondings/sink-unbondings.schema";
+import { fromInventoryNetworkCapacity, type NetworkCapacity } from "@src/dashboard/lib/network-capacity/network-capacity";
+import { DASHBOARD_CONFIG, type DashboardConfig } from "@src/dashboard/providers/config.provider";
 import type { SinkMigrationMilestone } from "@src/dashboard/providers/sink-migration-milestones.provider";
 import { SINK_MIGRATION_MILESTONES } from "@src/dashboard/providers/sink-migration-milestones.provider";
 import { StatsRepository } from "@src/dashboard/repositories/stats";
@@ -46,9 +48,10 @@ import {
 import { ConsoleTrialCreditSpendService, type SpendWindow } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
 import { FrozenWalletStatsService } from "@src/dashboard/services/frozen-wallet-stats/frozen-wallet-stats.service";
 import { DayRepository } from "@src/gpu/repositories/day.repository";
+import { ProviderInventoryCapacityHttpService } from "@src/provider/services/provider-inventory-capacity-http/provider-inventory-capacity-http.service";
 import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
-import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
+import { StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
 import { createLoggingExecutor } from "@src/utils/logging";
 import type { AuthorizedGraphDataName, DashboardGraphDataName, FrozenWalletGraphDataName, SinkGraphDataName } from "./stats.types";
@@ -216,7 +219,9 @@ export class StatsService {
     private readonly dayRepository: DayRepository,
     private readonly frozenWalletStatsService: FrozenWalletStatsService,
     private readonly providerInventoryGraphDataService: ProviderInventoryGraphDataService,
-    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService,
+    private readonly providerInventoryCapacityHttpService: ProviderInventoryCapacityHttpService,
+    @inject(DASHBOARD_CONFIG) private readonly dashboardConfig: DashboardConfig
   ) {}
 
   async getDashboardData() {
@@ -662,7 +667,7 @@ export class StatsService {
   }
 
   async getLegacyNetworkCapacity() {
-    const capacity = await this.getNetworkCapacity();
+    const capacity = await this.readNetworkCapacity("/v1/dashboard-data");
 
     return {
       activeProviderCount: capacity.activeProviderCount,
@@ -698,8 +703,28 @@ export class StatsService {
     };
   }
 
+  async getNetworkCapacity(): Promise<NetworkCapacity> {
+    return await this.readNetworkCapacity("/v1/network-capacity");
+  }
+
+  private async readNetworkCapacity(route: string): Promise<NetworkCapacity> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY,
+      route,
+      fromProviderInventory: () => this.getNetworkCapacityFromProviderInventory(),
+      fromLegacy: () => this.getNetworkCapacityFromChain()
+    });
+  }
+
   @Memoize({ ttlInSeconds: 15 })
-  async getNetworkCapacity(): Promise<{ resources: ProviderCapacityStats; activeProviderCount: number }> {
+  private async getNetworkCapacityFromProviderInventory(): Promise<NetworkCapacity> {
+    return fromInventoryNetworkCapacity(
+      await this.providerInventoryCapacityHttpService.findNetworkCapacity({ graceMinutes: this.dashboardConfig.PROVIDER_UPTIME_GRACE_PERIOD_MINUTES })
+    );
+  }
+
+  @Memoize({ ttlInSeconds: 15 })
+  private async getNetworkCapacityFromChain(): Promise<NetworkCapacity> {
     const providers = await this.statsRepository.findActiveProvidersWithSnapshots();
 
     const filteredProviders = uniqBy(providers, provider => provider.hostUri);
