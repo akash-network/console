@@ -123,9 +123,8 @@ export class ProposalQueryService {
 
   async #getBondedTokens(proposal: ProposalRow, networkInfo: NetworkInfoSnapshot | null): Promise<string | null> {
     if (proposal.status === "voting_period") return networkInfo?.bondedTokens ?? null;
-    if (proposal.finalTallyYes === null || !proposal.votingEndTime) return null;
 
-    return this.#getBondedTokensAt(proposal.votingEndTime);
+    return proposal.votingEndTime && (await this.#getBondedTokensAt(proposal.votingEndTime));
   }
 
   /** The bonded stake is the balance of the pool that holds it, whose genesis entry is too old to use for any vote. */

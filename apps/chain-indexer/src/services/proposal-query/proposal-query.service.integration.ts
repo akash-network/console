@@ -138,9 +138,9 @@ describe(ProposalQueryService.name, () => {
     expect((await service.getById(1))?.bondedTokens).toBe("2500");
   });
 
-  it("returns no bonded stake for a vote older than the balance ledger, nor for one without a tally", async () => {
+  it("returns no bonded stake for a vote older than the balance ledger, nor for a proposal that never went to a vote", async () => {
     const { service, insertBondedStake, insertProposal } = await setup();
-    await insertProposal({ id: 4, votingEndTime: new Date("2026-11-05T00:00:00Z") });
+    await insertProposal({ id: 4, votingEndTime: null });
     await insertBondedStake([{ height: 100, balance: "1000", reason: "genesis" }]);
 
     expect((await service.getById(1))?.bondedTokens).toBeNull();
@@ -164,15 +164,16 @@ describe(ProposalQueryService.name, () => {
     expect(await service.getById(5)).toMatchObject({ bondedTokens: null, expedited: null, failedReason: "out of gas", tallyRules: { threshold: "0.5" } });
   });
 
-  it("returns the running tally until the final one is known", async () => {
-    const { service, insertProposal } = await setup();
+  it("returns the running tally and the stake it is a share of until the final one is known", async () => {
+    const { service, insertProposal, insertBondedStake } = await setup();
     const liveTally = { yes: "9", abstain: "0", no: "1", noWithVeto: "0", height: 500, time: "2026-11-04T00:00:00.000Z" };
     await insertProposal({ id: 4, status: "voting_period", liveTally });
-    await insertProposal({ id: 5, status: "rejected", liveTally });
+    await insertProposal({ id: 5, status: "rejected", liveTally, votingEndTime: new Date("2026-11-05T00:00:00Z") });
+    await insertBondedStake([{ height: 90, balance: "2000" }]);
     await insertProposal({ id: 6, status: "rejected", liveTally, finalTallyYes: "9", finalTallyAbstain: "0", finalTallyNo: "1", finalTallyNoWithVeto: "0" });
 
     expect((await service.getById(4))?.liveTally).toEqual(liveTally);
-    expect(await service.getById(5)).toMatchObject({ liveTally, finalTally: null });
+    expect(await service.getById(5)).toMatchObject({ liveTally, finalTally: null, bondedTokens: "2000" });
     expect(await service.getById(6)).toMatchObject({ liveTally: null, finalTally: { yes: "9" } });
   });
 
