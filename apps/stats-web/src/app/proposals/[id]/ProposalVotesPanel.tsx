@@ -4,8 +4,9 @@ import { useState } from "react";
 
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel } from "@/components/stats/Panel";
+import { VoteLabel } from "@/components/VoteLabel";
 import type { ValidatorVoteFilter } from "@/lib/proposalVotes/proposalVotes";
-import { filterValidatorVotes, VOTE_LABELS, voteLabel } from "@/lib/proposalVotes/proposalVotes";
+import { filterValidatorVotes, VOTE_LABELS } from "@/lib/proposalVotes/proposalVotes";
 import { EMPTY_VALUE, formatAddress, formatCompact, formatDateTime, formatHash } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,6 @@ import { useProposalValidatorVotes, useProposalVotes } from "@/queries";
 import type { ProposalVote, VoteOption } from "@/services/explorer-api/explorer-api.service";
 
 const UAKT_PER_AKT = 1_000_000;
-const VOTE_COLORS: Record<VoteOption, string> = { yes: "bg-emerald-500", no: "bg-akash", no_with_veto: "bg-amber-500", abstain: "bg-faint" };
 const VALIDATOR_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-3 gap-y-1 md:gap-x-5 md:grid-cols-[minmax(0,1fr)_110px_170px_170px_110px]";
 const ACCOUNT_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-3 gap-y-1 md:gap-x-5 md:grid-cols-[minmax(0,1fr)_170px_170px_110px]";
 const OPTION_FILTERS = Object.entries(VOTE_LABELS) as Array<[VoteOption, string]>;
@@ -174,14 +174,7 @@ function VoteCells({ vote, noVoteLabel }: { vote: Omit<ProposalVote, "voter"> | 
   return (
     <>
       <span role="cell" className="flex items-center gap-1.5 max-md:justify-end">
-        {vote ? (
-          <>
-            <span className={cn("h-2 w-2 flex-none rounded-[2px]", VOTE_COLORS[vote.options[0].option])} aria-hidden />
-            {voteLabel(vote.options)}
-          </>
-        ) : (
-          <span className="text-faint">{noVoteLabel}</span>
-        )}
+        {vote ? <VoteLabel options={vote.options} /> : <span className="text-faint">{noVoteLabel}</span>}
       </span>
       <span role="cell" className="font-mono text-faint max-md:hidden">
         {vote?.datetime ? formatDateTime(new Date(vote.datetime).getTime()) : EMPTY_VALUE}

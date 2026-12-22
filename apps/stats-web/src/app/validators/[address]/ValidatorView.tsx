@@ -6,15 +6,19 @@ import { ValidatorBlocksPanel } from "./ValidatorBlocksPanel";
 import { ValidatorComparison } from "./ValidatorComparison";
 import { ValidatorFactsPanel } from "./ValidatorFactsPanel";
 import { ValidatorSigningPanel } from "./ValidatorSigningPanel";
+import { ValidatorVotesPanel } from "./ValidatorVotesPanel";
 
 import { Link } from "@/components/Link/Link";
+import { SectionNav } from "@/components/SectionNav";
 import { LoadError } from "@/components/stats/Panel";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 import { validatorStatusText } from "@/lib/validatorStatus/validatorStatus";
 import { useValidator } from "@/queries";
 
-export function ValidatorView({ operatorAddress }: { operatorAddress: string }) {
+export type ValidatorSection = "blocks" | "votes";
+
+export function ValidatorView({ operatorAddress, section }: { operatorAddress: string; section: ValidatorSection }) {
   const { data: validator, isError, refetch } = useValidator(operatorAddress);
 
   return (
@@ -23,8 +27,9 @@ export function ValidatorView({ operatorAddress }: { operatorAddress: string }) 
         ← All validators
       </Link>
 
-      {!validator && isError && <LoadError subject="this validator" onRetry={() => refetch()} />}
-      {!validator && !isError && <LoadingValidator />}
+      {validator === undefined && isError && <LoadError subject="this validator" onRetry={() => refetch()} />}
+      {validator === undefined && !isError && <LoadingValidator />}
+      {validator === null && <p className="py-20 text-center text-sm text-muted-foreground">There is no validator with this address.</p>}
 
       {validator && (
         <>
@@ -54,8 +59,22 @@ export function ValidatorView({ operatorAddress }: { operatorAddress: string }) 
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex min-w-0 flex-col gap-4">
-              <ValidatorSigningPanel validator={validator} />
-              <ValidatorBlocksPanel operatorAddress={operatorAddress} />
+              <SectionNav
+                label="Validator"
+                current={section}
+                sections={[
+                  { section: "blocks", label: "Blocks", href: UrlService.validator(operatorAddress) },
+                  { section: "votes", label: "Votes", href: UrlService.validatorVotes(operatorAddress) }
+                ]}
+              />
+              {section === "votes" ? (
+                <ValidatorVotesPanel operatorAddress={operatorAddress} />
+              ) : (
+                <>
+                  <ValidatorSigningPanel validator={validator} />
+                  <ValidatorBlocksPanel operatorAddress={operatorAddress} />
+                </>
+              )}
             </div>
             <ValidatorFactsPanel validator={validator} />
           </div>

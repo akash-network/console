@@ -1,4 +1,11 @@
-import type { BlockSignature, Validator, ValidatorDetail } from "@/services/explorer-api/explorer-api.service";
+import type {
+  BlockSignature,
+  ProposalStatus,
+  Validator,
+  ValidatorDetail,
+  ValidatorProposalVotes,
+  VoteOption
+} from "@/services/explorer-api/explorer-api.service";
 import type { ValidatorDetail as ConsoleApiValidatorDetail } from "@/types";
 
 const UPTIME_WINDOW = 10_000;
@@ -13,6 +20,18 @@ const EXPLORER_VALIDATORS: Validator[] = [
 
 const LATEST_COMMIT = 30_074_277;
 const PROPOSED_BLOCK_COUNT = 12;
+
+const VOTING_RECORD: ValidatorProposalVotes = {
+  createdTime: "2022-01-03T19:14:29.016Z",
+  possible: 3,
+  cast: 2,
+  proposals: [
+    votedProposalOf(60, "Fund the community call series", "voting_period", null),
+    votedProposalOf(59, null, "passed", "yes"),
+    votedProposalOf(57, "Mainnet upgrade 57", "passed", null),
+    votedProposalOf(56, "Mainnet upgrade 56", "rejected", "no_with_veto")
+  ]
+};
 
 const VALIDATOR_DETAILS: ValidatorDetail[] = [
   detailOf(EXPLORER_VALIDATORS[1], {
@@ -36,10 +55,22 @@ export const EXPLORER_VALIDATOR_RESPONSES = {
     VALIDATOR_DETAILS.flatMap(validator => [
       [`/explorer/v1/validators/${validator.operatorAddress}`, { data: validator }],
       [`/explorer/v1/validators/${validator.operatorAddress}/blocks`, validator.status === "bonded" ? listBlocks : { data: { blocks: [], nextCursor: null } }],
+      [`/explorer/v1/validators/${validator.operatorAddress}/proposal-votes`, { data: VOTING_RECORD }],
       [`/v1/validators/${validator.operatorAddress}`, toConsoleApiValidator(validator)]
     ])
   )
 };
+
+function votedProposalOf(id: number, title: string | null, status: ProposalStatus, option: VoteOption | null): ValidatorProposalVotes["proposals"][number] {
+  return {
+    id,
+    title,
+    status,
+    kind: "text",
+    votingEndTime: "2026-12-17T12:42:32.693Z",
+    vote: option && { options: [{ option, weight: "1.000000000000000000" }], height: 29_984_834, datetime: "2026-12-16T17:05:59.249Z" }
+  };
+}
 
 function listBlocks(searchParams: URLSearchParams) {
   const before = Number(searchParams.get("before") ?? Infinity);

@@ -6,11 +6,11 @@ import { ProposalResultPanel } from "./ProposalResultPanel";
 import { ProposalVotesPanel } from "./ProposalVotesPanel";
 
 import { Link } from "@/components/Link/Link";
+import { SectionNav } from "@/components/SectionNav";
 import { Eyebrow, LoadError, Panel } from "@/components/stats/Panel";
 import { UntrustedMarkdown } from "@/components/UntrustedMarkdown/UntrustedMarkdown";
 import { isOpenProposal, PROPOSAL_KIND_LABELS, proposalTitle } from "@/lib/proposals";
 import { UrlService } from "@/lib/urlUtils";
-import { cn } from "@/lib/utils";
 import { useProposal } from "@/queries";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
@@ -43,7 +43,14 @@ export function ProposalView({ id, section }: { id: number; section: ProposalSec
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex min-w-0 flex-col gap-4">
               <ProposalResultPanel proposal={proposal} />
-              <SectionNav id={id} section={section} />
+              <SectionNav
+                label="Proposal"
+                current={section}
+                sections={[
+                  { section: "description", label: "Description", href: UrlService.proposal(id) },
+                  { section: "votes", label: "Votes", href: UrlService.proposalVotes(id) }
+                ]}
+              />
               {section === "votes" ? <ProposalVotesPanel proposalId={id} isOpen={isOpenProposal(proposal)} /> : <ProposalContent proposal={proposal} />}
             </div>
             <ProposalFactsPanel proposal={proposal} />
@@ -51,32 +58,6 @@ export function ProposalView({ id, section }: { id: number; section: ProposalSec
         </>
       )}
     </div>
-  );
-}
-
-function SectionNav({ id, section }: { id: number; section: ProposalSection }) {
-  const links: Array<{ section: ProposalSection; label: string; href: string }> = [
-    { section: "description", label: "Description", href: UrlService.proposal(id) },
-    { section: "votes", label: "Votes", href: UrlService.proposalVotes(id) }
-  ];
-
-  return (
-    <nav aria-label="Proposal" className="flex gap-5 border-b text-[13px] font-medium">
-      {links.map(link => (
-        <Link
-          key={link.section}
-          href={link.href}
-          scroll={false}
-          aria-current={link.section === section ? "page" : undefined}
-          className={cn(
-            "-mb-px border-b-2 py-2.5 transition-colors hover:text-foreground hover:no-underline",
-            link.section === section ? "border-akash text-foreground" : "border-transparent text-muted-foreground"
-          )}
-        >
-          {link.label}
-        </Link>
-      ))}
-    </nav>
   );
 }
 

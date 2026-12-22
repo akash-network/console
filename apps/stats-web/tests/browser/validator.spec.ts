@@ -52,6 +52,32 @@ test.describe("Validator", () => {
     await expect(panel(page, "Addresses").getByRole("link", { name: "akash1borealis" })).toHaveAttribute("href", /\/addresses\/akash1borealis/);
   });
 
+  test("lists what it did with every proposal it could vote on", async ({ page }) => {
+    await page.goto(ACTIVE_VALIDATOR);
+    await page.getByRole("navigation", { name: "Validator" }).getByRole("link", { name: "Votes" }).click();
+
+    await expect(page).toHaveURL(/\/validators\/akashvaloper1borealis\/votes/);
+    await expect(panel(page, "Votes")).toContainText("Voted on 2 of the 3 proposals decided since it was created on Jan 3, 2022.");
+    await expect(voteRows(page)).toHaveText([
+      /^60Fund the community call series.*Not yet/,
+      /^59.*Yes/,
+      /^57Mainnet upgrade 57.*Did not vote/,
+      /^56.*No with veto/
+    ]);
+    await expect(voteRows(page).nth(2).getByRole("link")).toHaveAttribute("href", "/proposals/57");
+
+    await panel(page, "Votes").getByRole("button", { name: "Did not vote" }).click();
+    await expect(voteRows(page)).toHaveCount(2);
+    await panel(page, "Votes").getByRole("button", { name: "Abstain" }).click();
+    await expect(page.getByText("No vote matches this filter.")).toBeVisible();
+  });
+
+  test("says so when there is no such validator", async ({ page }) => {
+    await page.goto("/validators/akashvaloper1nobody/votes");
+
+    await expect(page.getByText("There is no validator with this address.")).toBeVisible();
+  });
+
   test("says since when a validator is jailed", async ({ page }) => {
     await page.goto(JAILED_VALIDATOR);
 
@@ -82,6 +108,13 @@ test.describe("Validator", () => {
     await expect(page.getByText("The previous page")).toBeVisible();
   });
 });
+
+function voteRows(page: Page) {
+  return page
+    .getByRole("table", { name: "Votes" })
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell") });
+}
 
 function panel(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
