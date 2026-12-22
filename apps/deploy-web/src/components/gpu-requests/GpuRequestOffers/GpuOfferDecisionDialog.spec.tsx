@@ -21,32 +21,34 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(dialog).toHaveTextContent("The 6 months term is for your information. Console doesn't enforce it.");
   });
 
-  it("says accepting creates a reservation in the team, labelled preview data, with the reservations flag on", () => {
+  it("says the reservation is set up after accepting, without promising it is created or invoiced, with the reservations flag on", () => {
     setup({ decision: "accept", isReservationsEnabled: true, teamName: "Acme Corp" });
 
-    const notice = screen.getByRole("region", { name: "This creates a reservation" });
+    const notice = screen.getByRole("region", { name: "Reservation" });
     expect(notice).toHaveTextContent(
-      "This creates a reservationPreview dataOnce it's set up, it appears under Reservations in your account switcher and is invoiced to Acme Corp each month."
+      "ReservationAccepting tells our team you took this offer. We set up the reservation for Acme Corp with you afterwards, and it appears under Reservations in your account switcher."
     );
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Console doesn't enforce it.");
   });
 
   it("says nothing about a reservation with the flag off", () => {
     setup({ decision: "accept", teamName: "Acme Corp" });
 
-    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Reservation" })).not.toBeInTheDocument();
     expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
   });
 
   it("says nothing about a reservation outside a team", () => {
     setup({ decision: "accept", isReservationsEnabled: true });
 
-    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Reservation" })).not.toBeInTheDocument();
   });
 
   it("says nothing about a reservation when declining", () => {
     setup({ decision: "decline", isReservationsEnabled: true, teamName: "Acme Corp" });
 
-    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Reservation" })).not.toBeInTheDocument();
   });
 
   it("accepts the offer and confirms it", async () => {
