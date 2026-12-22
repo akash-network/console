@@ -34,7 +34,7 @@ export const ProjectReservationStrip: FC<Props> = ({ deployments, dependencies: 
               · {freeGpuCount(reservation, leasesByDeployment)} of {reservation.gpuCount} GPUs free now
             </span>
           </span>
-          <Badge variant="outline">Preview</Badge>
+          <Badge variant="outline">Preview data</Badge>
           <Link href={UrlService.reservation(reservation.id)} className="text-[13px] underline-offset-4 hover:underline">
             View reservation
           </Link>

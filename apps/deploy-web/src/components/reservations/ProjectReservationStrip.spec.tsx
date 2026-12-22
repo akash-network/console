@@ -22,7 +22,7 @@ describe(ProjectReservationStrip.name, () => {
 
     expect(screen.getByText("32× H100")).toBeInTheDocument();
     expect(screen.getByText("· 24 of 32 GPUs free now")).toBeInTheDocument();
-    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.getByText("Preview data")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View reservation" })).toHaveAttribute("href", "/reservation?id=reservation-1");
   });
 

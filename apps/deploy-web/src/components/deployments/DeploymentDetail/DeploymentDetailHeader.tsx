@@ -193,7 +193,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
               label={
                 <span className="inline-flex items-center gap-1">
                   COST
-                  {!!costPerBlockUDenom && (
+                  {!!costPerBlockUDenom && !reservation && (
                     <d.CostBreakdownTooltip perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount}>
                       <Info width={12} height={12} className="text-muted-foreground" />
                     </d.CostBreakdownTooltip>
@@ -201,7 +201,13 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
                 </span>
               }
             >
-              {costPerBlockUDenom ? <d.CostRate perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount} hideBreakdownTooltip /> : "—"}
+              {reservation ? (
+                "Included in the reservation"
+              ) : costPerBlockUDenom ? (
+                <d.CostRate perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount} hideBreakdownTooltip />
+              ) : (
+                "—"
+              )}
             </SummaryItem>
             {runtimeLimitCountdown && (
               <SummaryItem

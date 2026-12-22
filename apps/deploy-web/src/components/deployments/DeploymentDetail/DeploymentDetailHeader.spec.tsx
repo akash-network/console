@@ -38,13 +38,15 @@ describe(DeploymentDetailHeader.name, () => {
     setup({ leases, dependencies: { useDeploymentReservation } });
 
     expect(screen.getByText("HARDWARE · ON 32× H100")).toBeInTheDocument();
+    expect(screen.getByText("Included in the reservation")).toBeInTheDocument();
     expect(useDeploymentReservation).toHaveBeenCalledWith(leases);
   });
 
-  it("titles no hardware for a deployment off any reservation", () => {
+  it("titles no hardware and shows no included cost for a deployment off any reservation", () => {
     setup({});
 
     expect(screen.queryByText(/^HARDWARE/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Included in the reservation")).not.toBeInTheDocument();
   });
 
   it("names who deployed it", () => {

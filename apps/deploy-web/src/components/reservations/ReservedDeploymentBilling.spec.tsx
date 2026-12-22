@@ -12,6 +12,7 @@ describe(ReservedDeploymentBilling.name, () => {
     setup({ hasRuntimeLimit: false });
 
     expect(screen.getByText("Included in your reservation")).toBeInTheDocument();
+    expect(screen.getByText("Preview data")).toBeInTheDocument();
     expect(screen.getByText("Runs on 6 of the 32 H100s reserved for your team. Nothing is drawn from a balance.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View reservation" })).toHaveAttribute("href", "/reservation?id=reservation-1");
     expect(screen.getByText("Runtime limit")).toBeInTheDocument();
