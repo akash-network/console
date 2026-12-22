@@ -14,5 +14,6 @@ type ExplorerApi = ReturnType<typeof createExplorerApi>;
 
 export type ProposalPage = Awaited<ReturnType<ExplorerApi["listProposals"]>>["data"];
 export type Proposal = ProposalPage["proposals"][number];
+export type ProposalDetail = Awaited<ReturnType<ExplorerApi["getProposal"]>>["data"];
 export type ProposalStatus = Proposal["status"];
 export type ProposalKind = Proposal["kind"];

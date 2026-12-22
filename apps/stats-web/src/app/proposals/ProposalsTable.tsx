@@ -96,7 +96,9 @@ export function ProposalsTable() {
                   {proposal.id}
                 </span>
                 <span role="cell" className="line-clamp-2 text-[13px] font-medium md:line-clamp-1" title={proposalTitle(proposal)}>
-                  {proposalTitle(proposal)}
+                  <Link href={UrlService.proposal(proposal.id)} className="text-foreground hover:text-akash hover:no-underline">
+                    {proposalTitle(proposal)}
+                  </Link>
                 </span>
                 <span role="cell" className="hidden text-xs text-muted-foreground md:block">
                   {PROPOSAL_KIND_LABELS[proposal.kind]}

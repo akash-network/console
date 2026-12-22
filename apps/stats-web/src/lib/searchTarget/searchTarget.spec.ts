@@ -11,6 +11,10 @@ describe(toSearchTarget.name, () => {
     expect(toSearchTarget("31284786")).toEqual({ type: "block", height: 31284786 });
   });
 
+  it("finds a proposal by its number after a hash sign", () => {
+    expect(toSearchTarget(" #354 ")).toEqual({ type: "proposal", id: 354 });
+  });
+
   it("finds a transaction by its hash in upper case", () => {
     const hash = "ab".repeat(32);
 
@@ -33,12 +37,22 @@ describe(toSearchTarget.name, () => {
     expect(toSearchTarget("  42  ")).toEqual({ type: "block", height: 42 });
   });
 
-  it.each(["", "   ", "12a", "ab".repeat(31), "ab".repeat(33), "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu", "akash1notavalidaddress"])(
-    "finds nothing for %j",
-    search => {
-      expect(toSearchTarget(search)).toBeNull();
-    }
-  );
+  it.each([
+    "",
+    "   ",
+    "12a",
+    "#",
+    "#0",
+    "#12a",
+    "a#12",
+    "#1234567890",
+    "ab".repeat(31),
+    "ab".repeat(33),
+    "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu",
+    "akash1notavalidaddress"
+  ])("finds nothing for %j", search => {
+    expect(toSearchTarget(search)).toBeNull();
+  });
 
   it("finds nothing for an address of another chain", () => {
     expect(toSearchTarget(toBech32("cosmos", new Uint8Array(20).fill(7)))).toBeNull();
