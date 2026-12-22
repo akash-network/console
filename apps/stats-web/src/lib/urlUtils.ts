@@ -18,6 +18,7 @@ export class UrlService {
   static validator = (address: string) => `/validators/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static proposals = (filters: ProposalFilters = {}) => `/proposals${appendSearchParams(filters)}`;
   static proposal = (id: number) => `/proposals/${id}`;
+  static proposalVotes = (id: number) => `/proposals/${id}/votes`;
   static bme = () => "/bme";
   static bmeGraph = (snapshot: string) => `/bme-graph/${snapshot}`;
   static solanaMigration = () => "/solana-migration";

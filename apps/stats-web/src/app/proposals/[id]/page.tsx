@@ -23,7 +23,7 @@ export default async function ProposalPage({ params }: ProposalPageProps) {
   return (
     <FeatureGate flag="block_explorer">
       <PageContainer>
-        <ProposalView id={id} />
+        <ProposalView id={id} section="description" />
       </PageContainer>
     </FeatureGate>
   );

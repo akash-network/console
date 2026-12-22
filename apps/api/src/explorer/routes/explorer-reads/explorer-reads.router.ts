@@ -16,7 +16,13 @@ import { cacheControlMiddleware } from "@src/middlewares/cacheControlMiddleware/
 type ReadName = keyof typeof operations.v1;
 type Read = (input: Record<string, string>, options: { signal: AbortSignal }) => Promise<unknown>;
 
-const EXPLORER_READS = ["listProposals", "getProposal", "listProposalVotes", "listProposalDeposits"] as const satisfies readonly ReadName[];
+const EXPLORER_READS = [
+  "listProposals",
+  "getProposal",
+  "listProposalVotes",
+  "listProposalValidatorVotes",
+  "listProposalDeposits"
+] as const satisfies readonly ReadName[];
 
 /** Shorter than a block, so a page that polls sees every new block while a busy page still costs the indexer one read. */
 const EXPLORER_CACHE = { maxAge: 5, staleWhileRevalidate: 30 };
