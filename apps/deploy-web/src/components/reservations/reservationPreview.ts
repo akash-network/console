@@ -55,7 +55,7 @@ export function previewUsage(reservations: TeamReservation[], now: Date): UsageP
 /** Reservation alerts have no API yet, so their states are derived from the previewed usage and the real term. */
 export function previewAlerts(reservations: TeamReservation[], usage: UsagePreview, now: Date): ReservationAlertPreview[] {
   const nextEnd = [...reservations].map(({ endsAt }) => endsAt).sort()[0];
-  const noticeAt = nextEnd ? termEnd(nextEnd).getTime() - ENDING_NOTICE_DAYS * DAY_MS : Infinity;
+  const noticeAt = nextEnd ? utcDayOf(new Date(nextEnd)) - ENDING_NOTICE_DAYS * DAY_MS : Infinity;
 
   return [
     { id: "idle", name: "Idle GPUs", when: "A reserved GPU sits idle for 24 hours", status: hasIdleGpuDay(usage) ? "TRIGGERED" : "OK" },

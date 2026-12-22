@@ -113,14 +113,15 @@ describe(previewAlerts.name, () => {
     ]);
   });
 
-  it("triggers the ending alert from 60 days before the soonest term ends", () => {
+  it("triggers the ending alert from 60 days before the soonest last day, the date its label names", () => {
     const usage = previewUsage([RESERVATION], NOW);
-    const endingIn60Days = { ...RESERVATION, endsAt: "2027-02-15T00:00:00.000Z" };
-    const endingIn61Days = { ...RESERVATION, endsAt: "2027-02-16T00:00:00.000Z" };
+    const lastDayIn60Days = { ...RESERVATION, endsAt: "2027-02-16T00:00:00.000Z" };
+    const lastDayIn61Days = { ...RESERVATION, endsAt: "2027-02-17T00:00:00.000Z" };
     const atMidnight = new Date("2026-12-18T00:00:00.000Z");
 
-    expect(statusOf(previewAlerts([RESERVATION, endingIn60Days], usage, atMidnight), "ending")).toBe("TRIGGERED");
-    expect(statusOf(previewAlerts([endingIn61Days, RESERVATION], usage, atMidnight), "ending")).toBe("OK");
+    expect(statusOf(previewAlerts([RESERVATION, lastDayIn60Days], usage, atMidnight), "ending")).toBe("TRIGGERED");
+    expect(statusOf(previewAlerts([lastDayIn61Days, RESERVATION], usage, atMidnight), "ending")).toBe("OK");
+    expect(statusOf(previewAlerts([lastDayIn61Days], usage, new Date("2026-12-18T23:59:59.999Z")), "ending")).toBe("OK");
     expect(statusOf(previewAlerts([], usage, atMidnight), "ending")).toBe("OK");
   });
 
