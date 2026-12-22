@@ -4622,6 +4622,48 @@
                           ],
                           "description": "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
                         },
+                        "expedited": {
+                          "type": "boolean",
+                          "nullable": true,
+                          "description": "An expedited proposal has a shorter vote and a higher threshold; null until copied from the chain"
+                        },
+                        "failedReason": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Why the chain could not execute a proposal that passed"
+                        },
+                        "bondedTokens": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The stake bonded when voting ended, or now while it is open, which turnout is a share of; null before voting and for votes older than the balance ledger"
+                        },
+                        "tallyRules": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "quorum": {
+                              "type": "string",
+                              "description": "Share of the bonded stake that has to vote",
+                              "example": "0.334000000000000000"
+                            },
+                            "threshold": {
+                              "type": "string",
+                              "description": "Share of the votes other than abstain that has to be yes",
+                              "example": "0.500000000000000000"
+                            },
+                            "vetoThreshold": {
+                              "type": "string",
+                              "description": "Share of the votes above which no with veto rejects the proposal",
+                              "example": "0.334000000000000000"
+                            }
+                          },
+                          "required": [
+                            "quorum",
+                            "threshold",
+                            "vetoThreshold"
+                          ],
+                          "description": "The chain's current rules for a proposal like this one; null until the network-info job has run"
+                        },
                         "votes": {
                           "type": "object",
                           "properties": {
@@ -4666,6 +4708,10 @@
                         "metadata",
                         "messages",
                         "finalTally",
+                        "expedited",
+                        "failedReason",
+                        "bondedTokens",
+                        "tallyRules",
                         "votes"
                       ],
                       "description": "`votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to"

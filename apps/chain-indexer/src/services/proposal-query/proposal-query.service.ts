@@ -1,8 +1,10 @@
-import { and, count, desc, eq, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, lt, lte, ne, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { voteOption } from "@src/db/schema";
-import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
+import { Accounts, BalanceChanges, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
+import { AKASH_ADDRESS_PREFIX } from "@src/genesis/genesis-address";
+import { tallyRulesOf } from "@src/gov/gov-params";
 import { readProposalContent } from "@src/gov/proposal-content";
 import type {
   ListProposalDepositsResponse,
@@ -13,10 +15,13 @@ import type {
   ProposalStatus,
   ProposalSummary
 } from "@src/http-schemas/proposals.schema";
+import { deriveModuleAddress } from "@src/pipeline/balance/module-address-registry";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
+import type { NetworkInfoSnapshot } from "@src/services/network-info/network-info.repository";
+import { NetworkInfoRepository } from "@src/services/network-info/network-info.repository";
 
 export interface ProposalsPage {
   status?: ProposalStatus;
@@ -54,6 +59,9 @@ const PROPOSAL_KIND = sql<ProposalKind>`CASE
 
 const LISTED_PROPOSAL_COLUMNS = { proposal: Proposals, proposer: Accounts.address, status: PROPOSAL_STATUS, kind: PROPOSAL_KIND };
 
+const BOND_DENOM = "uakt";
+const BONDED_POOL_ADDRESS = deriveModuleAddress("bonded_tokens_pool", AKASH_ADDRESS_PREFIX);
+
 const NO_PROPOSALS: Record<ProposalStatus, number> = { deposit_period: 0, voting_period: 0, passed: 0, rejected: 0, failed: 0, deposit_not_met: 0 };
 
 /**
@@ -64,10 +72,16 @@ const NO_PROPOSALS: Record<ProposalStatus, number> = { deposit_period: 0, voting
 export class ProposalQueryService {
   readonly #db: ChainDatabase;
   readonly #registry: Registry;
+  readonly #networkInfo: NetworkInfoRepository;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(TYPE_REGISTRY) registry: Registry) {
+  constructor(
+    @inject(CHAIN_DB) db: ChainDatabase,
+    @inject(TYPE_REGISTRY) registry: Registry,
+    @inject(NetworkInfoRepository) networkInfo: NetworkInfoRepository
+  ) {
     this.#db = db;
     this.#registry = registry;
+    this.#networkInfo = networkInfo;
   }
 
   async list({ status, kind, limit, before }: ProposalsPage): Promise<ListProposalsResponse["data"]> {
@@ -108,14 +122,47 @@ export class ProposalQueryService {
 
     const { proposal } = row;
     const content = readProposalContent(proposal.messages, this.#registry);
+    const [votes, networkInfo] = await Promise.all([this.#countVotes(id), this.#networkInfo.findLatest()]);
     return {
       ...toProposalSummary(row, proposal.title ?? content.title),
       summary: proposal.summary ?? content.summary,
       metadata: proposal.metadata,
       messages: content.messages,
       finalTally: toFinalTally(proposal),
-      votes: await this.#countVotes(id)
+      expedited: proposal.expedited,
+      failedReason: proposal.failedReason,
+      bondedTokens: await this.#getBondedTokens(proposal, networkInfo),
+      tallyRules: networkInfo && tallyRulesOf(networkInfo.params, proposal.expedited ?? false),
+      votes
     };
+  }
+
+  async #getBondedTokens(proposal: ProposalRow, networkInfo: NetworkInfoSnapshot | null): Promise<string | null> {
+    if (proposal.status === "voting_period") return networkInfo?.bondedTokens ?? null;
+    if (proposal.finalTallyYes === null || !proposal.votingEndTime) return null;
+
+    return this.#getBondedTokensAt(proposal.votingEndTime);
+  }
+
+  /** The bonded stake is the balance of the pool that holds it, whose genesis entry is too old to use for any vote. */
+  async #getBondedTokensAt(time: Date): Promise<string | null> {
+    const lastBlock = this.#db.select({ height: Blocks.height }).from(Blocks).where(lte(Blocks.datetime, time)).orderBy(desc(Blocks.datetime)).limit(1);
+    const pool = this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, BONDED_POOL_ADDRESS));
+    const [change] = await this.#db
+      .select({ balance: BalanceChanges.balanceAfter })
+      .from(BalanceChanges)
+      .where(
+        and(
+          eq(BalanceChanges.accountId, sql`(${pool})`),
+          eq(BalanceChanges.denom, BOND_DENOM),
+          lte(BalanceChanges.height, sql`(${lastBlock})`),
+          ne(BalanceChanges.reason, "genesis")
+        )
+      )
+      .orderBy(desc(BalanceChanges.height), desc(BalanceChanges.eventIndex))
+      .limit(1);
+
+    return change?.balance ?? null;
   }
 
   /** Null when no proposal has that id, so an unknown proposal is told apart from one nobody voted on. */

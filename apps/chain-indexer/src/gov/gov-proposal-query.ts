@@ -42,6 +42,8 @@ export interface ChainProposal {
   title: string | null;
   summary: string | null;
   metadata: string | null;
+  expedited: boolean;
+  failedReason: string | null;
   messages: EncodedMessage | EncodedMessage[];
   totalDeposit: FeeCoin[];
   submitTime: Date | null;
@@ -79,6 +81,8 @@ function toChainProposal(proposal: Proposal): ChainProposal {
     title: proposal.title || null,
     summary: proposal.summary || null,
     metadata: proposal.metadata || null,
+    expedited: proposal.expedited,
+    failedReason: proposal.failedReason || null,
     messages: toStoredMessages(proposal.messages),
     totalDeposit: proposal.totalDeposit.map(({ denom, amount }) => ({ denom, amount })),
     submitTime: toDateOrNull(proposal.submitTime),

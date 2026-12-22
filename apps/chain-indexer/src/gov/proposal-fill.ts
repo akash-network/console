@@ -6,7 +6,17 @@ export const ENDED_PROPOSAL_STATUSES: readonly ProposalStatus[] = ["passed", "re
 
 export type StoredProposal = Pick<
   typeof Proposals.$inferSelect,
-  "id" | "status" | "depositEndTime" | "votingStartTime" | "votingEndTime" | "finalTallyYes" | "finalTallyAbstain" | "finalTallyNo" | "finalTallyNoWithVeto"
+  | "id"
+  | "status"
+  | "expedited"
+  | "failedReason"
+  | "depositEndTime"
+  | "votingStartTime"
+  | "votingEndTime"
+  | "finalTallyYes"
+  | "finalTallyAbstain"
+  | "finalTallyNo"
+  | "finalTallyNoWithVeto"
 > & { hasMessages: boolean };
 
 export type ProposalFill = Partial<Omit<typeof Proposals.$inferInsert, "id" | "status">>;
@@ -27,6 +37,13 @@ export function proposalFill(stored: StoredProposal, chain: ChainProposal): Prop
     if (chainTime && chainTime.getTime() !== stored[field]?.getTime()) {
       fill[field] = chainTime;
     }
+  }
+
+  if (chain.expedited !== stored.expedited) {
+    fill.expedited = chain.expedited;
+  }
+  if (chain.failedReason && chain.failedReason !== stored.failedReason) {
+    fill.failedReason = chain.failedReason;
   }
 
   if (!stored.hasMessages) {

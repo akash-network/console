@@ -1,12 +1,16 @@
 import { toBase64 } from "@cosmjs/encoding";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
-import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
+import { Accounts, BalanceChanges, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
+import type { NetworkInfoRepository, NetworkInfoSnapshot } from "@src/services/network-info/network-info.repository";
 import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
+
+const BONDED_POOL_ADDRESS = "akash1fl48vsnmsdzcv85q5d2q4z5ajdha8yu3cqygqd";
 
 describe(ProposalQueryService.name, () => {
   it("lists proposals newest first with their proposer, times and deposit", async () => {
@@ -122,6 +126,50 @@ describe(ProposalQueryService.name, () => {
     expect(await service.getById(2)).toMatchObject({ finalTally: null, votes: { total: 0, yes: 0, abstain: 0, no: 0, noWithVeto: 0 } });
   });
 
+  it("returns the stake that was bonded in the last block before voting ended", async () => {
+    const { service, insertBondedStake } = await setup();
+    await insertBondedStake([
+      { height: 100, balance: "1000" },
+      { height: 110, balance: "2000" },
+      { height: 110, eventIndex: 1, balance: "2500" },
+      { height: 111, balance: "3000" }
+    ]);
+
+    expect((await service.getById(1))?.bondedTokens).toBe("2500");
+  });
+
+  it("returns no bonded stake for a vote older than the balance ledger, nor for one without a tally", async () => {
+    const { service, insertBondedStake, insertProposal } = await setup();
+    await insertProposal({ id: 4, votingEndTime: new Date("2026-11-05T00:00:00Z") });
+    await insertBondedStake([{ height: 100, balance: "1000", reason: "genesis" }]);
+
+    expect((await service.getById(1))?.bondedTokens).toBeNull();
+    await insertBondedStake([{ height: 110, balance: "2000" }]);
+    expect((await service.getById(4))?.bondedTokens).toBeNull();
+  });
+
+  it("returns the stake bonded now while voting is open, and the rules of an expedited vote", async () => {
+    const { service, networkInfo, insertProposal } = await setup();
+    const gov = { quorum: "0.334", threshold: "0.5", expedited_threshold: "0.667", veto_threshold: "0.335" };
+    networkInfo.findLatest.mockResolvedValue(mock<NetworkInfoSnapshot>({ bondedTokens: "7000", params: { gov } }));
+    await insertProposal({ id: 4, status: "voting_period", expedited: true });
+    await insertProposal({ id: 5, status: "failed", failedReason: "out of gas" });
+
+    expect(await service.getById(4)).toMatchObject({
+      bondedTokens: "7000",
+      expedited: true,
+      failedReason: null,
+      tallyRules: { quorum: "0.334", threshold: "0.667", vetoThreshold: "0.335" }
+    });
+    expect(await service.getById(5)).toMatchObject({ bondedTokens: null, expedited: null, failedReason: "out of gas", tallyRules: { threshold: "0.5" } });
+  });
+
+  it("returns no bonded stake or rules until the network info was read", async () => {
+    const { service } = await setup();
+
+    expect(await service.getById(2)).toMatchObject({ bondedTokens: null, tallyRules: null });
+  });
+
   it("returns null for a proposal that is not indexed", async () => {
     const { service } = await setup();
 
@@ -176,6 +224,7 @@ describe(ProposalQueryService.name, () => {
 
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
+    await db.delete(BalanceChanges);
     await db.delete(ProposalDeposits);
     await db.delete(Blocks);
     await db.delete(ProposalVotes);
@@ -243,6 +292,33 @@ describe(ProposalQueryService.name, () => {
       }
     };
 
-    return { service: new ProposalQueryService(db, registry), voters: { alice: alice.id, bob: bob.id }, insertProposal, encode };
+    const insertBondedStake = async (
+      changes: { height: number; balance: string; eventIndex?: number; reason?: typeof BalanceChanges.$inferInsert.reason }[]
+    ) => {
+      const [pool] = await db
+        .insert(Accounts)
+        .values({ address: BONDED_POOL_ADDRESS })
+        .onConflictDoUpdate({ target: Accounts.address, set: { address: BONDED_POOL_ADDRESS } })
+        .returning();
+      for (const { height, balance, eventIndex = 0, reason = "staking" } of changes) {
+        const datetime = new Date(height > 110 ? "2026-11-05T00:00:01Z" : "2026-11-05T00:00:00Z");
+        await db
+          .insert(Blocks)
+          .values({ height, datetime, hash: Buffer.from([height]), proposerAddress: "P", txCount: 0 })
+          .onConflictDoNothing();
+        await db.insert(BalanceChanges).values({ accountId: pool.id, denom: "uakt", delta: "1", balanceAfter: balance, reason, height, eventIndex });
+      }
+    };
+    const networkInfo = mock<NetworkInfoRepository>();
+    networkInfo.findLatest.mockResolvedValue(null);
+
+    return {
+      service: new ProposalQueryService(db, registry, networkInfo),
+      networkInfo,
+      voters: { alice: alice.id, bob: bob.id },
+      insertProposal,
+      insertBondedStake,
+      encode
+    };
   }
 });

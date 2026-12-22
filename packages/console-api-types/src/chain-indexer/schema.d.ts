@@ -2437,6 +2437,30 @@ export interface operations {
                 no: string;
                 noWithVeto: string;
               } | null;
+              /** @description An expedited proposal has a shorter vote and a higher threshold; null until copied from the chain */
+              expedited: boolean | null;
+              /** @description Why the chain could not execute a proposal that passed */
+              failedReason: string | null;
+              /** @description The stake bonded when voting ended, or now while it is open, which turnout is a share of; null before voting and for votes older than the balance ledger */
+              bondedTokens: string | null;
+              /** @description The chain's current rules for a proposal like this one; null until the network-info job has run */
+              tallyRules: {
+                /**
+                 * @description Share of the bonded stake that has to vote
+                 * @example 0.334000000000000000
+                 */
+                quorum: string;
+                /**
+                 * @description Share of the votes other than abstain that has to be yes
+                 * @example 0.500000000000000000
+                 */
+                threshold: string;
+                /**
+                 * @description Share of the votes above which no with veto rejects the proposal
+                 * @example 0.334000000000000000
+                 */
+                vetoThreshold: string;
+              } | null;
               votes: {
                 total: number;
                 yes: number;
