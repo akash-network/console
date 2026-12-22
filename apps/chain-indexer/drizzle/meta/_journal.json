@@ -330,6 +330,13 @@
       "when": 1797971102680,
       "tag": "0046_validator_rewards",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797976060897,
+      "tag": "0047_stake_changes",
+      "breakpoints": true
     }
   ]
 }

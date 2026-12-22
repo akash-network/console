@@ -25,6 +25,7 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { BlockSignaturesRow, BlockSignaturesWriter } from "@src/signatures/block-signatures-writer.service";
 import type { SinkWriter } from "@src/sink/sink-writer.service";
+import type { StakeChangeWriter } from "@src/staking/stake-change-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
 const NO_GOV_CHANGES = { proposals: [], votes: [], deposits: [], statusUpdates: [], votingStarts: [] };
@@ -543,7 +544,7 @@ describe(BlockCommitterService.name, () => {
       expect(stakingUnbondingWriter.write.mock.calls[0][2].get("akash1unbonder")).toBeDefined();
     });
 
-    it("leaves the unbonding log to a staking replay and writes only it for its batches", async () => {
+    it("leaves the unbonding log and the stake changes to a staking replay and writes only them for its batches", async () => {
       const underReplay = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["staking"] });
       const replaying = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
 
@@ -552,9 +553,32 @@ describe(BlockCommitterService.name, () => {
 
       expect(result.modulesSkipped).toEqual(["staking"]);
       expect(underReplay.stakingUnbondingWriter.write).not.toHaveBeenCalled();
+      expect(underReplay.stakeChangeWriter.write).not.toHaveBeenCalled();
       expect(underReplay.sinkWriter.write).toHaveBeenCalledTimes(1);
       expect(replaying.stakingUnbondingWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.stakeChangeWriter.write).toHaveBeenCalledTimes(1);
       expect(replaying.sinkWriter.write).not.toHaveBeenCalled();
+    });
+
+    it("hands the stake change writer every block's movements with the delegator and the validator interned", async () => {
+      const { committer, stakeChangeWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const block = buildBlock([MSG_SEND], 11);
+      const delegation = {
+        delegatorAddress: "akash1staker",
+        validatorAddress: "akashvaloper1dq9wvqemmpvanmwsdttajsn4hmtx5zk7cgw7cz",
+        amount: { denom: "uakt", amount: "70" }
+      };
+      Object.assign(block.transactions[0].messages[0], { typeUrl: "/cosmos.staking.v1beta1.MsgDelegate", body: delegation });
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10), block], { stream: "sync" });
+
+      const [, changes, accountIds] = stakeChangeWriter.write.mock.calls[0];
+      expect(changes).toEqual([
+        { height: 10, changes: [] },
+        { height: 11, changes: [expect.objectContaining({ type: "delegate", delegator: "akash1staker", amount: "70" })] }
+      ]);
+      expect(accountIds.get("akash1staker")).toBeDefined();
+      expect(accountIds.get("akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg")).toBeDefined();
     });
 
     it("hands the network stats writer the batch blocks and the akash writer's deltas", async () => {
@@ -1196,6 +1220,7 @@ describe(BlockCommitterService.name, () => {
     const bmeSupplyWriter = mock<BmeSupplyWriter>();
     const sinkWriter = mock<SinkWriter>();
     const stakingUnbondingWriter = mock<StakingUnbondingWriter>();
+    const stakeChangeWriter = mock<StakeChangeWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const signaturesWriter = mock<BlockSignaturesWriter>();
@@ -1220,6 +1245,7 @@ describe(BlockCommitterService.name, () => {
       bmeSupplyWriter,
       sinkWriter,
       stakingUnbondingWriter,
+      stakeChangeWriter,
       eventsWriter,
       signaturesWriter,
       networkStatsWriter,
@@ -1245,6 +1271,7 @@ describe(BlockCommitterService.name, () => {
       bmeSupplyWriter,
       sinkWriter,
       stakingUnbondingWriter,
+      stakeChangeWriter,
       eventsWriter,
       signaturesWriter,
       networkStatsWriter,

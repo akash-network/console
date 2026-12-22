@@ -27,6 +27,8 @@ import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 
+/** Modules whose tables are logs of what every block added, which nothing but the block itself can bring back. */
+const HISTORY_LOG_MODULES: ReadonlySet<ReplayableModule> = new Set(["events", "staking"]);
 const FETCH_RETRY_MAX_ATTEMPTS = 5;
 const FETCH_RETRY_BASE_MS = 1_000;
 
@@ -107,8 +109,8 @@ export class ModuleReplayRunnerService {
     if (syncCheckpoint !== null && fixedEnd !== undefined) {
       throw new Error("BACKFILL_TO_HEIGHT must be unset for a module replay while a sync checkpoint exists; the replay hands off at the sync checkpoint");
     }
-    if (module === "events" && this.#config.BACKFILL_RESET_MODULE) {
-      await this.#assertNoStoredBlockBelow(fromHeight);
+    if (HISTORY_LOG_MODULES.has(module) && this.#config.BACKFILL_RESET_MODULE) {
+      await this.#assertNoStoredBlockBelow(module, fromHeight);
     }
 
     let cursor: number;
@@ -161,12 +163,12 @@ export class ModuleReplayRunnerService {
     return false;
   }
 
-  /** A reset empties the whole event log, so a replay starting above a stored block would leave that block without events for good, and every read of it would report none. */
-  async #assertNoStoredBlockBelow(fromHeight: number): Promise<void> {
+  /** A reset empties the whole log, so a replay starting above a stored block would leave that block without its entries for good, and every read of it would report none. */
+  async #assertNoStoredBlockBelow(module: ReplayableModule, fromHeight: number): Promise<void> {
     const [earlierBlock] = await this.#db.select({ height: Blocks.height }).from(Blocks).where(lt(Blocks.height, fromHeight)).limit(1);
     if (earlierBlock) {
       throw new Error(
-        `BACKFILL_FROM_HEIGHT ${fromHeight} is above stored block ${earlierBlock.height}; a reset replay of the event log must start at the first stored block`
+        `BACKFILL_FROM_HEIGHT ${fromHeight} is above stored block ${earlierBlock.height}; a reset replay of the ${module} module must start at the first stored block`
       );
     }
   }

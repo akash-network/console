@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MSG_EXEC_TYPE_URL, toExecutedMessages } from "@src/pipeline/msg-exec";
+import { MSG_EXEC_TYPE_URL, toExecutedMessages, toExecutedMessageSlots } from "@src/pipeline/msg-exec";
 
 const VOTE = { typeUrl: "/cosmos.gov.v1.MsgVote", body: { voter: "akash1voter" } };
 const SEND = { typeUrl: "/cosmos.bank.v1beta1.MsgSend", body: { fromAddress: "akash1from" } };
@@ -32,6 +32,11 @@ describe(toExecutedMessages.name, () => {
   it("returns nothing for an exec without messages", () => {
     expect(toExecutedMessages({ typeUrl: MSG_EXEC_TYPE_URL, body: null })).toEqual([]);
     expect(toExecutedMessages({ typeUrl: MSG_EXEC_TYPE_URL, body: { msgs: "none" } })).toEqual([]);
+  });
+
+  it("keeps the place of an inner message the decoder could not read when asked for the slots", () => {
+    expect(toExecutedMessageSlots(exec({ typeUrl: VOTE.typeUrl }, inner(SEND)))).toEqual([null, { ...SEND, execPath: [1] }]);
+    expect(toExecutedMessageSlots({ typeUrl: MSG_EXEC_TYPE_URL, body: null })).toEqual([null]);
   });
 
   function exec(...msgs: unknown[]) {

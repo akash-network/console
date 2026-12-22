@@ -45,6 +45,9 @@ import { BlockSignaturesWriter } from "@src/signatures/block-signatures-writer.s
 import type { SinkBlockChanges } from "@src/sink/sink-deriver";
 import { collectSinkAddresses, deriveSinkChanges } from "@src/sink/sink-deriver";
 import { SinkWriter } from "@src/sink/sink-writer.service";
+import type { StakeChangeBlockChanges } from "@src/staking/stake-change-deriver";
+import { collectStakeChangeAddresses, deriveStakeChanges } from "@src/staking/stake-change-deriver";
+import { StakeChangeWriter } from "@src/staking/stake-change-writer.service";
 import type { StakingUnbondingBlockChanges } from "@src/staking/staking-unbonding-deriver";
 import { collectStakingUnbondingAddresses, deriveStakingUnbondings } from "@src/staking/staking-unbonding-deriver";
 import { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
@@ -114,6 +117,7 @@ export class BlockCommitterService {
   readonly #bmeSupplyWriter: BmeSupplyWriter;
   readonly #sinkWriter: SinkWriter;
   readonly #stakingUnbondingWriter: StakingUnbondingWriter;
+  readonly #stakeChangeWriter: StakeChangeWriter;
   readonly #networkStatsWriter: NetworkStatsWriter;
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
@@ -137,6 +141,7 @@ export class BlockCommitterService {
     @inject(BmeSupplyWriter) bmeSupplyWriter: BmeSupplyWriter,
     @inject(SinkWriter) sinkWriter: SinkWriter,
     @inject(StakingUnbondingWriter) stakingUnbondingWriter: StakingUnbondingWriter,
+    @inject(StakeChangeWriter) stakeChangeWriter: StakeChangeWriter,
     @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(BlockSignaturesWriter) signaturesWriter: BlockSignaturesWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
@@ -155,6 +160,7 @@ export class BlockCommitterService {
     this.#bmeSupplyWriter = bmeSupplyWriter;
     this.#sinkWriter = sinkWriter;
     this.#stakingUnbondingWriter = stakingUnbondingWriter;
+    this.#stakeChangeWriter = stakeChangeWriter;
     this.#eventsWriter = eventsWriter;
     this.#signaturesWriter = signaturesWriter;
     this.#messageTypes = new TypeInterner(db, MessageTypes);
@@ -336,8 +342,18 @@ export class BlockCommitterService {
     const bmeSupplyDeltas = blocks.flatMap((block, index) => deriveBmeSupplyDelta(block, bmeChanges[index].changes) ?? []);
     const sinkChanges = blocks.map(block => deriveSinkChanges(block));
     const stakingUnbondings = blocks.map(block => deriveStakingUnbondings(block));
+    const stakeChanges = blocks.map(block => deriveStakeChanges(block));
     const govChanges = blocks.map(block => deriveGovChanges(block));
-    const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges, sinkChanges, stakingUnbondings, govChanges);
+    const accountIds = await this.#internAccounts(
+      balanceChanges,
+      accountTxs,
+      akashChanges,
+      bmeChanges,
+      sinkChanges,
+      stakingUnbondings,
+      stakeChanges,
+      govChanges
+    );
     const balanceIntents = this.#resolveBalanceChanges(balanceChanges, accountIds);
     const accountTxRows = this.#resolveAccountTxs(accountTxs, accountIds);
 
@@ -399,6 +415,7 @@ export class BlockCommitterService {
       }
       if (writes("staking")) {
         await this.#stakingUnbondingWriter.write(tx, stakingUnbondings, accountIds);
+        await this.#stakeChangeWriter.write(tx, stakeChanges, accountIds);
       }
       if (writes("events")) {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);
@@ -510,7 +527,7 @@ export class BlockCommitterService {
 
   /**
    * Interns every address the batch touches — spenders, receivers, correlated counterparties, tx signers,
-   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes, the sink transfer owners and the unbonding delegators —
+   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes, the sink transfer owners, the unbonding delegators, and the delegators and validators of the stake changes —
    * on the base connection before the commit transaction, so the derived rows can reference their
    * account ids by foreign key.
    */
@@ -521,6 +538,7 @@ export class BlockCommitterService {
     bmeChanges: BmeBlockChanges[],
     sinkChanges: SinkBlockChanges[],
     stakingUnbondings: StakingUnbondingBlockChanges[],
+    stakeChanges: StakeChangeBlockChanges[],
     govChanges: GovChanges[]
   ): Promise<Map<string, number>> {
     const addresses = new Set<string>();
@@ -544,6 +562,9 @@ export class BlockCommitterService {
       addresses.add(address);
     }
     for (const address of collectStakingUnbondingAddresses(stakingUnbondings)) {
+      addresses.add(address);
+    }
+    for (const address of collectStakeChangeAddresses(stakeChanges)) {
       addresses.add(address);
     }
     for (const address of collectGovAddresses(govChanges)) {
