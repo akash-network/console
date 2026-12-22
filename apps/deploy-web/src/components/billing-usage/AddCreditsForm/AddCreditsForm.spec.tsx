@@ -2838,6 +2838,17 @@ describe(AddCreditsForm.name, () => {
       expect(loadFailedEvents(analyticsService)).toEqual([]);
     });
 
+    it("leaves a setup intent that fails after a stall to its own retry", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { rerender } = setup({ status: "pending" });
+      act(() => vi.advanceTimersByTime(30_000));
+
+      rerender({ status: "error" });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load the payment form/i);
+      expect(screen.queryByText(/card form didn't load/)).not.toBeInTheDocument();
+    });
+
     function setupPendingCardForm(overrides: Partial<SetupInput> = {}) {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const analyticsService = mock<AnalyticsService>();
