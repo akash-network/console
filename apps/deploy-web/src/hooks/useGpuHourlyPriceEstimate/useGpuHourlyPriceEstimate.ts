@@ -34,9 +34,10 @@ export function estimateGpuHourlyPriceUsd(services: ServiceType[], gpuPrices: Gp
 function findCheapestPricePerGpuUsd(acceptedModels: ProfileGpuModelType[], gpuPrices: GpuPrice[]): number | undefined {
   if (!acceptedModels.length || acceptedModels.some(accepted => !accepted.name)) return undefined;
 
-  const medians = gpuPrices.flatMap(gpu => (gpu.price && acceptedModels.some(accepted => isSameGpu(accepted, gpu)) ? [gpu.price.med] : []));
+  const mediansPerAcceptedModel = acceptedModels.map(accepted => gpuPrices.flatMap(gpu => (gpu.price && isSameGpu(accepted, gpu) ? [gpu.price.med] : [])));
+  if (mediansPerAcceptedModel.some(medians => !medians.length)) return undefined;
 
-  return medians.length ? Math.min(...medians) : undefined;
+  return Math.min(...mediansPerAcceptedModel.flat());
 }
 
 /** An SDL names an interface by family (`sxm`), the price list by generation (`SXM4`). */

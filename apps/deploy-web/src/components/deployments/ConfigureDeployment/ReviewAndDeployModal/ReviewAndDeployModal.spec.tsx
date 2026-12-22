@@ -94,6 +94,20 @@ describe(ReviewAndDeployModal.name, () => {
     expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd } }));
   });
 
+  it("quotes no price in the add credits sheet while a placement is still unpriced", async () => {
+    const { openAddCredits } = setup({
+      hasGpu: true,
+      isGpuLocked: true,
+      pricedCount: 1,
+      totalCount: 2,
+      fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 })
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd: undefined } }));
+  });
+
   it("does not claim trial coverage for a GPU deployment the trial doesn't include", () => {
     setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial", trialDurationHours: 12 }) });
 

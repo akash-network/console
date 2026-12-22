@@ -80,6 +80,13 @@ describe(estimateGpuHourlyPriceUsd.name, () => {
     { case: "a named model or any other", models: [{ vendor: "nvidia", name: "h100" }, { vendor: "nvidia" }] },
     { case: "no models", models: [] },
     { case: "a model nobody has priced", models: [{ vendor: "nvidia", name: "h200" }] },
+    {
+      case: "an unpriced model the service would accept alongside a priced one",
+      models: [
+        { vendor: "nvidia", name: "h200" },
+        { vendor: "nvidia", name: "h100" }
+      ]
+    },
     { case: "another vendor's model", models: [{ vendor: "amd", name: "h100" }] },
     { case: "a size the list doesn't have", models: [{ vendor: "nvidia", name: "h100", memory: "40Gi" }] }
   ])("gives no figure for $case", ({ models }) => {

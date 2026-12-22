@@ -124,11 +124,12 @@ export const ReviewAndDeployModal: FC<Props> = ({
    * Only deployable once every placement is selected and still has a live (priced) bid: a closed or stale
    * bid leaves a row unpriced and would fail at create-lease.
    */
-  const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const isEveryPlacementPriced = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount;
+  const canConfirm = isEveryPlacementPriced && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
   const preventDefault = (e: Event) => e.preventDefault();
 
   const addCreditsForGpu = () => {
-    const hourlyPriceUsd = fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
+    const hourlyPriceUsd = isEveryPlacementPriced && fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
     openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu: { hourlyPriceUsd } });
   };
 
