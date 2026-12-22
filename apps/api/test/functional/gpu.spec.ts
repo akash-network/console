@@ -8,9 +8,11 @@ import { faker } from "@faker-js/faker";
 import { sub } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { ListGpuResponse } from "@src/gpu/http-schemas/gpu.schema";
 import type { GpuSupplyResponse } from "@src/gpu/http-schemas/gpu-market.schema";
 import { app, initDb } from "@src/rest-app";
@@ -28,6 +30,8 @@ import {
   createProviderSnapshotNodeGpu,
   createTransaction
 } from "@test/seeders";
+import { createGpuDailyStats } from "@test/seeders/provider-daily-stats.seeder";
+import { interceptProviderInventoryDailyStats, interceptProviderInventoryFailure } from "@test/services/provider-inventory-daily-stats-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("GPU API", () => {
@@ -237,6 +241,15 @@ describe("GPU API", () => {
       gpuUtilization: 50
     };
 
+    beforeEach(() => {
+      enableFlags([]);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      nock.cleanAll();
+    });
+
     it("returns the last 30 days of GPU breakdown data by default", async () => {
       await setup();
 
@@ -288,6 +301,52 @@ describe("GPU API", () => {
 
       expect(response.status).toBe(400);
     });
+
+    it("keeps reading the chain database while the provider inventory flag is off", async () => {
+      await setup();
+      const { requests } = interceptProviderInventoryDailyStats({ gpuRows: [] });
+
+      const response = await app.request(`/v1/gpu-breakdown`);
+
+      expect(await response.json()).toEqual(todayRows);
+      expect(requests).toEqual([]);
+    });
+
+    it("serves the breakdown from provider inventory's gpu daily stats in the legacy shape while the flag is on", async () => {
+      await setup();
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GPU_BREAKDOWN]);
+      const { requests } = interceptProviderInventoryDailyStats({
+        gpuRows: [
+          createGpuDailyStats({ date, vendor: "nvidia", model: "h100", providerCount: 3, nodeCount: 5, totalGpus: 40, leasedGpus: 25, utilization: 62.5 }),
+          createGpuDailyStats({ date: dateBeforeDefaultWindow, vendor: "nvidia", model: "h100" })
+        ]
+      });
+
+      const response = await app.request(`/v1/gpu-breakdown?vendor=nvidia&model=h100`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([
+        { date: `${date}T00:00:00.000Z`, vendor: "nvidia", model: "h100", providerCount: 3, nodeCount: 5, totalGpus: 40, leasedGpus: 25, gpuUtilization: 62.5 }
+      ]);
+      expect(requests).toEqual([
+        { path: "/v1/gpu-daily-stats", query: { from: formatUTCDate(sub(now, { days: 29 })), to: date, vendor: "nvidia", model: "h100" } }
+      ]);
+    });
+
+    it("falls back to the chain database when provider inventory fails while the flag is on", async () => {
+      await setup();
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GPU_BREAKDOWN]);
+      interceptProviderInventoryFailure();
+
+      const response = await app.request(`/v1/gpu-breakdown`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(todayRows);
+    });
+
+    function enableFlags(flags: FeatureFlagValue[]) {
+      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+    }
   });
 
   describe("GET /v1/gpu-prices", () => {

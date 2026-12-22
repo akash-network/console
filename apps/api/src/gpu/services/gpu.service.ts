@@ -4,6 +4,9 @@ import uniqBy from "lodash/uniqBy";
 import { inject, singleton } from "tsyringe";
 
 import { Memoize, memoizeAsync } from "@src/caching/helpers";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
 import type { ProviderConfigGpusType } from "@src/types/gpu";
 import { type GpuBreakdownQuery } from "../http-schemas/gpu.schema";
 import { GPU_MODELS_HTTP_CLIENT } from "../providers/gpu-models-client.provider";
@@ -18,7 +21,9 @@ export class GpuService {
   constructor(
     private readonly gpuRepository: GpuRepository,
     private readonly gpuFormattingService: GpuFormattingService,
-    @inject(GPU_MODELS_HTTP_CLIENT) private readonly httpClient: HttpClient
+    @inject(GPU_MODELS_HTTP_CLIENT) private readonly httpClient: HttpClient,
+    private readonly providerInventoryGraphDataService: ProviderInventoryGraphDataService,
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService
   ) {}
 
   async getGpuList({
@@ -108,7 +113,16 @@ export class GpuService {
     return uniqBy(models, ({ vendor, model }) => `${vendor}/${model}`);
   }
 
-  readonly getGpuBreakdown = memoizeAsync((query: GpuBreakdownQuery) => this.gpuRepository.getGpuBreakdown(query), {
+  async getGpuBreakdown(query: GpuBreakdownQuery) {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_GPU_BREAKDOWN,
+      route: "/v1/gpu-breakdown",
+      fromProviderInventory: () => this.providerInventoryGraphDataService.getGpuBreakdown(query),
+      fromLegacy: () => this.getLegacyGpuBreakdown(query)
+    });
+  }
+
+  private readonly getLegacyGpuBreakdown = memoizeAsync((query: GpuBreakdownQuery) => this.gpuRepository.getGpuBreakdown(query), {
     cacheItemLimit: GPU_BREAKDOWN_CACHE_ENTRIES,
     ttl: minutesToSeconds(5) * 1000,
     getCacheKey: query => JSON.stringify([query.vendor, query.model, query.startDate, query.endDate]),

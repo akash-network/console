@@ -9,7 +9,9 @@ export const FeatureFlags = {
   GPU_AVAILABILITY_ALERTS: "gpu_availability_alerts",
   GIT_DEPLOYMENTS: "git_deployments",
   TRIAL_GPU_DISABLED: "trial_gpu_disabled",
-  RESERVATIONS: "reservations"
+  RESERVATIONS: "reservations",
+  PROVIDER_INVENTORY_GRAPH_DATA: "provider_inventory_graph_data",
+  PROVIDER_INVENTORY_GPU_BREAKDOWN: "provider_inventory_gpu_breakdown"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];
