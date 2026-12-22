@@ -97,6 +97,9 @@ export const GetProposalResponseSchema = z.object({
     finalTally: TallySchema.nullable().openapi({
       description: "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
     }),
+    liveTally: TallySchema.extend({ height: z.number(), time: z.string() })
+      .nullable()
+      .openapi({ description: "The chain's running tally, copied every minute while voting is open; null otherwise" }),
     expedited: z
       .boolean()
       .nullable()

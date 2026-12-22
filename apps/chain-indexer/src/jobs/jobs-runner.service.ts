@@ -10,6 +10,7 @@ import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
 import { LeaseMemoDeploymentsJob } from "@src/jobs/lease-memo-deployments/lease-memo-deployments.job";
+import { LiveTallyJob } from "@src/jobs/live-tally/live-tally.job";
 import { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
@@ -26,6 +27,7 @@ export class JobsRunnerService {
   readonly #archiveCompaction: ArchiveCompactionJob;
   readonly #networkInfo: NetworkInfoJob;
   readonly #govProposals: GovProposalsJob;
+  readonly #liveTally: LiveTallyJob;
   readonly #signaturePruning: SignaturePruningJob;
   readonly #leaseMemoDeployments: LeaseMemoDeploymentsJob;
   readonly #gpuPrices: GpuPricesJob;
@@ -46,6 +48,7 @@ export class JobsRunnerService {
     @inject(ArchiveCompactionJob) archiveCompaction: ArchiveCompactionJob,
     @inject(NetworkInfoJob) networkInfo: NetworkInfoJob,
     @inject(GovProposalsJob) govProposals: GovProposalsJob,
+    @inject(LiveTallyJob) liveTally: LiveTallyJob,
     @inject(SignaturePruningJob) signaturePruning: SignaturePruningJob,
     @inject(LeaseMemoDeploymentsJob) leaseMemoDeployments: LeaseMemoDeploymentsJob,
     @inject(GpuPricesJob) gpuPrices: GpuPricesJob,
@@ -60,6 +63,7 @@ export class JobsRunnerService {
     this.#archiveCompaction = archiveCompaction;
     this.#networkInfo = networkInfo;
     this.#govProposals = govProposals;
+    this.#liveTally = liveTally;
     this.#signaturePruning = signaturePruning;
     this.#leaseMemoDeployments = leaseMemoDeployments;
     this.#gpuPrices = gpuPrices;
@@ -115,6 +119,14 @@ export class JobsRunnerService {
       run: signal => this.#govProposals.run(signal)
     });
     jobs.push("gov-proposals");
+    scheduler.register({
+      name: "live-tally",
+      intervalMs: this.#config.LIVE_TALLY_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#liveTally.run(signal)
+    });
+    jobs.push("live-tally");
     scheduler.register({
       name: "signature-pruning",
       intervalMs: this.#config.VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS,

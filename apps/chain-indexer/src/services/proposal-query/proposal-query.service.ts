@@ -128,6 +128,7 @@ export class ProposalQueryService {
       metadata: proposal.metadata,
       messages: content.messages,
       finalTally: toFinalTally(proposal),
+      liveTally: proposal.status === "voting_period" ? proposal.liveTally : null,
       expedited: proposal.expedited,
       failedReason: proposal.failedReason,
       bondedTokens: await this.#getBondedTokens(proposal, networkInfo),

@@ -4622,6 +4622,39 @@
                           ],
                           "description": "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
                         },
+                        "liveTally": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "yes": {
+                              "type": "string"
+                            },
+                            "abstain": {
+                              "type": "string"
+                            },
+                            "no": {
+                              "type": "string"
+                            },
+                            "noWithVeto": {
+                              "type": "string"
+                            },
+                            "height": {
+                              "type": "number"
+                            },
+                            "time": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "yes",
+                            "abstain",
+                            "no",
+                            "noWithVeto",
+                            "height",
+                            "time"
+                          ],
+                          "description": "The chain's running tally, copied every minute while voting is open; null otherwise"
+                        },
                         "expedited": {
                           "type": "boolean",
                           "nullable": true,
@@ -4708,6 +4741,7 @@
                         "metadata",
                         "messages",
                         "finalTally",
+                        "liveTally",
                         "expedited",
                         "failedReason",
                         "bondedTokens",

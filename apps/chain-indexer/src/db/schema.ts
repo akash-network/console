@@ -364,6 +364,16 @@ export interface WeightedVoteOption {
   weight: string;
 }
 
+/** The chain's running tally of a proposal in voting, as of one height. */
+export interface LiveTally {
+  yes: string;
+  abstain: string;
+  no: string;
+  noWithVeto: string;
+  height: number;
+  time: string;
+}
+
 /**
  * Governance proposals, keyed by their on-chain id (assigned in the `submit_proposal` event, not the message).
  * `title`/`summary` are populated for gov v1 proposals; a v1beta1 proposal keeps its legacy content under
@@ -390,6 +400,7 @@ export const Proposals = cosmosSchema.table("proposals", {
   finalTallyAbstain: numeric("final_tally_abstain", { precision: 38, scale: 0 }),
   finalTallyNo: numeric("final_tally_no", { precision: 38, scale: 0 }),
   finalTallyNoWithVeto: numeric("final_tally_no_with_veto", { precision: 38, scale: 0 }),
+  liveTally: jsonb("live_tally").$type<LiveTally>(),
   submitHeight: bigint("submit_height", { mode: "number" })
 });
 

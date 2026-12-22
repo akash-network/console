@@ -147,6 +147,11 @@ const rawEnvSchema = z.object({
     .int()
     .positive()
     .default(10 * 60 * 1_000),
+  LIVE_TALLY_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 1_000),
   /** How many of the latest committed heights validator uptime covers; the signatures of older heights are not written by a backfill and are pruned by the jobs role. */
   VALIDATOR_SIGNATURE_WINDOW_BLOCKS: z.coerce.number().int().positive().default(10_000),
   VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS: z.coerce
