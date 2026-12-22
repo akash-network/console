@@ -12,3 +12,4 @@ export * from "./useSinkDashboardData";
 export * from "./useSinkTransfers";
 export * from "./useSinkUnbondings";
 export * from "./useGpuPrices";
+export * from "./useProposalsQuery";
