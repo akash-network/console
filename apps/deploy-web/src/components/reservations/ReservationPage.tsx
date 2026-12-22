@@ -13,7 +13,7 @@ import { useFlag } from "@src/hooks/useFlag";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { UrlService } from "@src/utils/urlUtils";
-import { describeHardware, formatCents, formatDay, hasEnded, timeLeft, useNow } from "./reservationFormat";
+import { describeHardware, formatCents, formatDay, hasEnded, hasStarted, timeLeft, useNow } from "./reservationFormat";
 
 export const DEPENDENCIES = { Layout, SettingsLayout, useFlag, useTeamReservationsQuery, useNow, useSelectedReservationId, useActiveOrganization };
 
@@ -37,9 +37,11 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
         headerActions={
           hasReservation && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="sm" variant="outline">
-                <Link href={UrlService.newGpuRequestForReservation(reservation.id)}>Request more capacity</Link>
-              </Button>
+              {!hasEnded(reservation.endsAt, now) && (
+                <Button asChild size="sm" variant="outline">
+                  <Link href={UrlService.newGpuRequestForReservation(reservation.id)}>Request more capacity</Link>
+                </Button>
+              )}
               <Button asChild size="sm">
                 <Link href={UrlService.newDeployment()}>New deployment</Link>
               </Button>
@@ -134,10 +136,10 @@ function ReservationStatus({ reservation, now }: { reservation: TeamReservation;
       </Badge>
     );
   }
-  const hasStarted = new Date(reservation.startsAt).getTime() <= now.getTime();
+  const isActive = hasStarted(reservation.startsAt, now);
   return (
-    <Badge variant={hasStarted ? "success" : "outline"} className="shrink-0">
-      {hasStarted ? "Active" : `Starts ${formatDay(reservation.startsAt)}`}
+    <Badge variant={isActive ? "success" : "outline"} className="shrink-0">
+      {isActive ? "Active" : `Starts ${formatDay(reservation.startsAt)}`}
     </Badge>
   );
 }

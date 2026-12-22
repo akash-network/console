@@ -12,8 +12,9 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
 import { UrlService } from "@src/utils/urlUtils";
+import { hasEnded, hasStarted, useNow } from "./reservationFormat";
 
-export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useProvidersByAddresses };
+export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useProvidersByAddresses, useNow };
 
 type Props = { children: ReactNode; dependencies?: typeof DEPENDENCIES };
 
@@ -29,7 +30,9 @@ export const ReservationProvidersTabs: FC<Props> = ({ children, dependencies: d 
   const isEnabled = d.useFlag("reservations");
   const { data: reservations } = d.useTeamReservationsQuery();
   const [tab, setTab] = useState<ProvidersTab>("all");
-  const reserved = isEnabled ? groupByProvider(reservations ?? []) : [];
+  const now = d.useNow();
+  const inEffect = (reservations ?? []).filter(({ startsAt, endsAt }) => hasStarted(startsAt, now) && !hasEnded(endsAt, now));
+  const reserved = isEnabled ? groupByProvider(inEffect) : [];
   const { data: providers } = d.useProvidersByAddresses(
     reserved.map(({ address }) => address),
     { enabled: reserved.length > 0 }

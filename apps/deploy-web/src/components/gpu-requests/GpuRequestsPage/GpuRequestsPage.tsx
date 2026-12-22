@@ -9,7 +9,7 @@ import { GpuAlertsSection } from "@src/components/gpu-alerts/GpuAlertsSection/Gp
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
 import { capacityRequestPrefill } from "@src/components/reservations/reservationCapacityRequest";
-import { useNow } from "@src/components/reservations/reservationFormat";
+import { hasEnded, useNow } from "@src/components/reservations/reservationFormat";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import { useUser } from "@src/hooks/useUser";
@@ -57,7 +57,9 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, capacityForReservationId
   const isReservationsEnabled = d.useFlag("reservations");
   const { data: reservations } = d.useTeamReservationsQuery();
   const now = d.useNow();
-  const reservationToExtend = isReservationsEnabled ? reservations?.find(({ id }) => id === capacityForReservationId) : undefined;
+  const reservationToExtend = isReservationsEnabled
+    ? reservations?.find(({ id, endsAt }) => id === capacityForReservationId && !hasEnded(endsAt, now))
+    : undefined;
   const newestFirst = [...(requests ?? [])].sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 
   return (

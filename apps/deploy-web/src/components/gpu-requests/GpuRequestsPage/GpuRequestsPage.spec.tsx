@@ -137,10 +137,11 @@ describe(GpuRequestsPage.name, () => {
     expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
   });
 
-  it("opens no request form for a reservation the team doesn't have, none asked for, or with the reservations flag off", () => {
+  it("opens no request form for a reservation the team doesn't have, none asked for, one that ended, or with the reservations flag off", () => {
     setup({ capacityForReservationId: "unknown", reservations: [RESERVATION] });
     setup({ reservations: [RESERVATION] });
     setup({ capacityForReservationId: "reservation-1", reservations: [RESERVATION], isReservationsEnabled: false });
+    setup({ capacityForReservationId: "reservation-1", reservations: [{ ...RESERVATION, endsAt: "2026-12-17T00:00:00.000Z" }] });
 
     expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
   });

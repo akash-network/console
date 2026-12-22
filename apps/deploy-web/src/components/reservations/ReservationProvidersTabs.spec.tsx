@@ -80,6 +80,28 @@ describe(ReservationProvidersTabs.name, () => {
     expect(screen.queryByText("explorer")).not.toBeInTheDocument();
   });
 
+  it("pins and counts only reservations that have started and not ended", () => {
+    setup({
+      reservations: [
+        RESERVATION,
+        { ...RESERVATION, id: "reservation-ended", gpuCount: 8, endsAt: "2026-12-20T00:00:00.000Z" },
+        { ...RESERVATION, id: "reservation-upcoming", gpuCount: 4, startsAt: "2027-01-01T00:00:00.000Z" },
+        { ...RESERVATION, id: "reservation-ended-elsewhere", providerAddress: "akash1other", endsAt: "2026-12-20T00:00:00.000Z" }
+      ]
+    });
+
+    const rows = within(screen.getByRole("table", { name: "Providers in your reservation" }))
+      .getAllByRole("row")
+      .slice(1);
+    expect(rows.map(row => row.textContent)).toEqual(["akash1providerIn your reservationakash1provider—H10016 reserved—"]);
+  });
+
+  it("shows only the explorer when every reservation has ended", () => {
+    setup({ reservations: [{ ...RESERVATION, endsAt: "2026-12-20T00:00:00.000Z" }] });
+
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
   function setup(input: { reservations?: TeamReservation[]; providers?: ApiProviderList[]; isEnabled?: boolean }) {
     const useProvidersByAddresses = vi.fn<typeof DEPENDENCIES.useProvidersByAddresses>(() => ({
       data: input.providers ?? [],
@@ -89,7 +111,8 @@ describe(ReservationProvidersTabs.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
       useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
-      useProvidersByAddresses
+      useProvidersByAddresses,
+      useNow: () => new Date("2026-12-22T12:00:00.000Z")
     };
 
     render(

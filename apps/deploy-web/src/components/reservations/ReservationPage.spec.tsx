@@ -38,6 +38,13 @@ describe(ReservationPage.name, () => {
     expect(screen.queryByText("Active")).not.toBeInTheDocument();
   });
 
+  it("offers no more capacity on a reservation that ended", () => {
+    setup({ reservations: [{ ...RESERVATION, startsAt: "2025-12-01T00:00:00.000Z", endsAt: "2026-12-17T00:00:00.000Z" }] });
+
+    expect(screen.queryByRole("link", { name: "Request more capacity" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "New deployment" })).toBeInTheDocument();
+  });
+
   it("keeps a reservation active through its last day", () => {
     setup({ reservations: [{ ...RESERVATION, startsAt: "2025-12-01T00:00:00.000Z", endsAt: "2026-12-18T00:00:00.000Z" }] });
 

@@ -33,6 +33,10 @@ export function termEnd(endsAt: string): Date {
   return new Date(Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), lastDay.getUTCDate() + 1));
 }
 
+export function hasStarted(startsAt: string, now: Date): boolean {
+  return new Date(startsAt).getTime() <= now.getTime();
+}
+
 export function hasEnded(endsAt: string, now: Date): boolean {
   return termEnd(endsAt).getTime() <= now.getTime();
 }
