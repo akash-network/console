@@ -2,7 +2,7 @@ import type { RequestTerm } from "@src/components/gpu-requests/gpuQuoteDraft/gpu
 import type { DraftAnswers } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
 import { answersForGpuModel, snapGpuCount } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import { formatDay, termEnd } from "./reservationFormat";
+import { formatDay, monthsLeft } from "./reservationFormat";
 
 export type CapacityRequestPrefill = { initialAnswers: DraftAnswers; initialTerm: RequestTerm; note: string };
 
@@ -14,8 +14,8 @@ const TERMS_BY_MONTHS: [number, RequestTerm][] = [
 
 /** The request form offers fixed terms, so more capacity asks for the longest one that doesn't outlast the reservation. */
 export function capacityRequestPrefill(reservation: TeamReservation, now: Date): CapacityRequestPrefill {
-  const monthsLeft = wholeMonthsBetween(now, termEnd(reservation.endsAt));
-  const term = TERMS_BY_MONTHS.find(([months]) => monthsLeft >= months)?.[1] ?? "month_to_month";
+  const months = monthsLeft(reservation.endsAt, now);
+  const term = TERMS_BY_MONTHS.find(([termMonths]) => months >= termMonths)?.[1] ?? "month_to_month";
 
   const modelAnswers = answersForGpuModel(reservation.gpuModel);
   const hardware = reservation.gpuCount > 0 ? `${reservation.gpuCount}× ${reservation.gpuModel}` : reservation.gpuModel;
@@ -29,9 +29,4 @@ export function capacityRequestPrefill(reservation: TeamReservation, now: Date):
     initialTerm: term,
     note: gpuCount === reservation.gpuCount ? `${note}.` : `${note}, rounded up to ${gpuCount} GPUs.`
   };
-}
-
-function wholeMonthsBetween(from: Date, to: Date): number {
-  const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth());
-  return to.getUTCDate() < from.getUTCDate() ? months - 1 : months;
 }

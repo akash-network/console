@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { capacityRequestPrefill } from "./reservationCapacityRequest";
+import { timeLeft } from "./reservationFormat";
 
 describe(capacityRequestPrefill.name, () => {
   it("starts from the reservation's model and GPU count and says so", () => {
@@ -39,15 +40,22 @@ describe(capacityRequestPrefill.name, () => {
   });
 
   it.each([
-    ["2028-12-17", "24_months"],
-    ["2028-12-16", "12_months"],
-    ["2027-12-17", "12_months"],
-    ["2027-12-16", "6_months"],
-    ["2027-06-17", "6_months"],
-    ["2027-06-16", "month_to_month"],
+    ["2028-12-18", "24_months"],
+    ["2028-12-17", "12_months"],
+    ["2027-12-18", "12_months"],
+    ["2027-12-17", "6_months"],
+    ["2027-06-18", "6_months"],
+    ["2027-06-17", "month_to_month"],
     ["2026-12-01", "month_to_month"]
   ])("asks for the longest term that doesn't outlast a reservation ending %s", (endsAt, term) => {
     expect(capacityRequestPrefill({ ...RESERVATION, endsAt: `${endsAt}T00:00:00.000Z` }, NOW).initialTerm).toBe(term);
+  });
+
+  it("never asks for more months than the reservation page shows left", () => {
+    const endsAt = "2027-06-17T00:00:00.000Z";
+
+    expect(timeLeft(endsAt, NOW)).toBe("5 months");
+    expect(capacityRequestPrefill({ ...RESERVATION, endsAt }, NOW).initialTerm).toBe("month_to_month");
   });
 });
 
