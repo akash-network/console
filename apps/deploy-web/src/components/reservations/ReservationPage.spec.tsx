@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import type { OrganizationRole } from "@src/types/organization";
 import type { DEPENDENCIES } from "./ReservationPage";
 import { ReservationPage } from "./ReservationPage";
 
@@ -75,12 +76,38 @@ describe(ReservationPage.name, () => {
     expect(screen.getByText("This team has no reservation.")).toBeInTheDocument();
   });
 
+  it("says the team has no reservation when the query was never asked", () => {
+    setup({});
+    expect(screen.getByText("This team has no reservation.")).toBeInTheDocument();
+  });
+
   it("hides a reservation while the flag is off", () => {
     setup({ reservations: [RESERVATION], isEnabled: false });
 
     expect(screen.getByText("This team has no reservation.")).toBeInTheDocument();
     expect(screen.queryByText("16× H100")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Request more capacity" })).not.toBeInTheDocument();
+  });
+
+  it.each(["member", "viewer"] as const)("tells a %s that only owners and billing members see the reservation, instead of saying there is none", role => {
+    setup({ role });
+
+    expect(screen.getByText("Ask a team owner or a billing member to see this team's reservation.")).toBeInTheDocument();
+    expect(screen.queryByText("This team has no reservation.")).not.toBeInTheDocument();
+  });
+
+  it.each(["owner", "admin", "billing"] as const)("shows the reservation to a %s", role => {
+    setup({ reservations: [RESERVATION], role });
+
+    expect(screen.getByRole("heading", { name: "16× H100" })).toBeInTheDocument();
+    expect(screen.queryByText(/Ask a team owner/)).not.toBeInTheDocument();
+  });
+
+  it("says there is no reservation to a member while the flag is off", () => {
+    setup({ role: "member", isEnabled: false });
+
+    expect(screen.getByText("This team has no reservation.")).toBeInTheDocument();
+    expect(screen.queryByText(/Ask a team owner/)).not.toBeInTheDocument();
   });
 
   it("says when the reservation can't be loaded", () => {
@@ -100,7 +127,14 @@ describe(ReservationPage.name, () => {
     return screen.getByText(label).nextElementSibling?.textContent;
   }
 
-  function setup(input: { reservations?: TeamReservation[]; selectedId?: string; isEnabled?: boolean; isLoading?: boolean; isError?: boolean }) {
+  function setup(input: {
+    reservations?: TeamReservation[];
+    selectedId?: string;
+    isEnabled?: boolean;
+    isLoading?: boolean;
+    isError?: boolean;
+    role?: OrganizationRole;
+  }) {
     const dependencies: typeof DEPENDENCIES = {
       Layout: (({ children }: { children: ReactNode }) => <>{children}</>) as typeof DEPENDENCIES.Layout,
       SettingsLayout: (({ children, description, headerActions }: { children: ReactNode; description?: ReactNode; headerActions?: ReactNode }) => (
@@ -111,7 +145,8 @@ describe(ReservationPage.name, () => {
         </>
       )) as typeof DEPENDENCIES.SettingsLayout,
       useSelectedReservationId: () => input.selectedId,
-      useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: mock({ name: "Acme Corp" }) }),
+      useActiveOrganization: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: mock({ name: "Acme Corp", role: input.role ?? "owner" }) }),
       useFlag: () => input.isEnabled ?? true,
       useTeamReservationsQuery: () =>
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), {

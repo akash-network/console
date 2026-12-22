@@ -8,6 +8,7 @@ import { NextSeo } from "next-seo";
 
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
+import { canViewBillingAndUsage } from "@src/components/organizations/organizationAccess";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
@@ -27,6 +28,8 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
   const now = d.useNow();
   const reservation = reservations?.find(({ id }) => id === selectedId) ?? reservations?.[0];
   const hasReservation = isEnabled && !!reservation;
+  /** The API answers the reservations list only to roles with billing access, so the query never asks for anyone else. */
+  const isHiddenFromRole = isEnabled && !!activeOrganization && !canViewBillingAndUsage(activeOrganization.role);
 
   return (
     <d.Layout disableContainer containerClassName="flex h-full flex-col justify-between">
@@ -49,7 +52,9 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
           )
         }
       >
-        {!isEnabled || (!isLoading && !isError && !reservations?.length) ? (
+        {isHiddenFromRole ? (
+          <p className="text-sm text-muted-foreground">{"Ask a team owner or a billing member to see this team's reservation."}</p>
+        ) : !isEnabled || (!isLoading && !isError && !reservations?.length) ? (
           <p className="text-sm text-muted-foreground">This team has no reservation.</p>
         ) : isLoading ? (
           <Skeleton className="h-28 w-full" />
