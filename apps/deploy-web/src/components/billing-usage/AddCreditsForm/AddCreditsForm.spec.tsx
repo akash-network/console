@@ -2263,6 +2263,22 @@ describe(AddCreditsForm.name, () => {
         expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
       });
 
+      it.each([
+        { state: "slow", waitedMs: 10_000, notice: /taking longer than usual/ },
+        { state: "stalled", waitedMs: 30_000, notice: /The card form didn't load/ }
+      ])("shows no $state card form when the pause arrives after a $state setup intent", ({ waitedMs, notice }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const input: SetupInput = { status: "pending" };
+        const { rerender } = setup(input);
+        act(() => vi.advanceTimersByTime(waitedMs));
+        expect(screen.getByText(notice)).toBeInTheDocument();
+
+        rerender({ status: "idle", recentRefusals: pause() });
+
+        expect(screen.queryByText(notice)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      });
+
       it("keeps the card form the payer already had open", () => {
         setup({ status: "success", clientSecret: "seti_secret", recentRefusals: pause() });
 

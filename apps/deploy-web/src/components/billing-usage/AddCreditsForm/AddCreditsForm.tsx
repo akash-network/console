@@ -227,8 +227,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const isPaused = refusals.pausedUntil !== null;
   const isCardFormWithheld = isPaused && !setupIntent;
   const isPaymentFormLoading = isNewCard && !isCardFormWithheld && setupIntentStatus !== "error" && paymentFormLoad.status === "loading";
-  const isPaymentFormSlow = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "slow";
-  const isPaymentFormStalled = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "stalled";
+  const isPaymentFormSlow = isNewCard && !isCardFormWithheld && setupIntentStatus !== "error" && paymentFormLoad.status === "slow";
+  const isPaymentFormStalled = isNewCard && !isCardFormWithheld && setupIntentStatus !== "error" && paymentFormLoad.status === "stalled";
   const isPaymentFormPending = isPaymentFormLoading || isPaymentFormSlow;
   const hasPaymentFormFailed = isNewCard && paymentFormLoad.status === "failed";
   const isPaymentFormBlocked =
