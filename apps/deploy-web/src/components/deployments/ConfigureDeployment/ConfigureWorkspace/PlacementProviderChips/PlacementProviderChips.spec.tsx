@@ -51,7 +51,19 @@ describe(PlacementProviderChips.name, () => {
     expect(useReviewRows).toHaveBeenCalledWith({ dseq: "42", placements, selections: { p1: "akash1a/1/1/1" } });
   });
 
-  function setup(input: { rows?: ReviewRow[]; activePlacementId?: string; selections?: Record<string, string> }) {
+  it("says a placement's provider is the recommended one", () => {
+    setup({ rows: [row("p1", "Dune")], selections: { p1: "bid-1" }, recommendedBidIds: ["bid-1"] });
+
+    expect(screen.getByRole("button", { name: /web/ })).toHaveTextContent("web· Dune· Recommended");
+  });
+
+  it("does not call a provider the user picked over the recommended one recommended", () => {
+    setup({ rows: [row("p1", "Dune")], selections: { p1: "bid-2" }, recommendedBidIds: ["bid-1"] });
+
+    expect(screen.queryByText(/Recommended/)).not.toBeInTheDocument();
+  });
+
+  function setup(input: { rows?: ReviewRow[]; activePlacementId?: string; selections?: Record<string, string>; recommendedBidIds?: string[] }) {
     const placements = [mock<PlacementType>({ id: "p1", name: "web" }), mock<PlacementType>({ id: "p2", name: "db" })];
     const onSelectPlacement = vi.fn();
     const useReviewRows = vi.fn(() => ({ rows: input.rows ?? [], pricedCount: 0, totalCount: placements.length }));
@@ -62,6 +74,7 @@ describe(PlacementProviderChips.name, () => {
         dseq="42"
         placements={placements}
         selections={input.selections ?? {}}
+        recommendedBidIds={input.recommendedBidIds}
         activePlacementId={input.activePlacementId ?? "p1"}
         onSelectPlacement={onSelectPlacement}
         dependencies={dependencies}

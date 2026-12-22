@@ -50,7 +50,42 @@ describe("findFirstReachableProvider", () => {
     expect(probe).toHaveBeenCalledTimes(PROVIDER_PROBE_CONCURRENCY);
   });
 
-  function setup(input: { count: number; reachable: string[] }) {
+  it("returns the quickest responder of a batch by default", async () => {
+    const { providers, probe } = setup({ count: 3, reachable: ["provider-1", "provider-2"], slow: ["provider-1"] });
+
+    await expect(findFirstReachableProvider(providers, probe)).resolves.toBe(providers[1]);
+  });
+
+  describe("when preferring list order", () => {
+    it("returns the earliest listed responder even when a later one answers first", async () => {
+      const { providers, probe } = setup({ count: 3, reachable: ["provider-1", "provider-2"], slow: ["provider-1"] });
+
+      await expect(findFirstReachableProvider(providers, probe, { preferListOrder: true })).resolves.toBe(providers[0]);
+    });
+
+    it("skips a listed provider that does not respond", async () => {
+      const { providers, probe } = setup({ count: 3, reachable: ["provider-2", "provider-3"] });
+
+      await expect(findFirstReachableProvider(providers, probe, { preferListOrder: true })).resolves.toBe(providers[1]);
+    });
+
+    it("moves to the next batch when nothing in the current one responds", async () => {
+      const target = `provider-${PROVIDER_PROBE_CONCURRENCY + 2}`;
+      const { providers, probe } = setup({ count: PROVIDER_PROBE_CONCURRENCY * 2, reachable: [target] });
+
+      const found = await findFirstReachableProvider(providers, probe, { preferListOrder: true });
+
+      expect(found?.owner).toBe(target);
+    });
+
+    it("returns null when no provider responds", async () => {
+      const { providers, probe } = setup({ count: 3, reachable: [] });
+
+      await expect(findFirstReachableProvider(providers, probe, { preferListOrder: true })).resolves.toBeNull();
+    });
+  });
+
+  function setup(input: { count: number; reachable: string[]; slow?: string[] }) {
     const providers = Array.from({ length: input.count }, (_, index) =>
       mock<ApiProviderList>({ owner: `provider-${index + 1}`, hostUri: `https://provider-${index + 1}.example` })
     );
@@ -59,7 +94,7 @@ describe("findFirstReachableProvider", () => {
     const probe = vi.fn(async (provider: ApiProviderList) => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await Promise.resolve();
+      await (input.slow?.includes(provider.owner) ? new Promise(resolve => setTimeout(resolve, 5)) : Promise.resolve());
       inFlight -= 1;
       if (!input.reachable.includes(provider.owner)) throw new Error(`${provider.owner} unreachable`);
     });

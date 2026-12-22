@@ -161,6 +161,10 @@ export const ConfigureWorkspace: FC<Props> = ({
   const [hasDeclinedSshKeyStep, setHasDeclinedSshKeyStep] = useState(false);
   const [imageFieldCue, setImageFieldCue] = useState(() => arrivalImageFieldCue(getValues("services"), selectedServiceId));
   const imageFieldCueContext = useMemo(() => ({ cue: imageFieldCue, onCueFollowed: () => setImageFieldCue(null) }), [imageFieldCue]);
+  const recommendedBidIds = useMemo(
+    () => [...flow.recommendedBidIds, ...Object.values(flow.recommendedPicks)],
+    [flow.recommendedBidIds, flow.recommendedPicks]
+  );
   const isHeldForSshKey = !blockedReason && hasDeclinedSshKeyStep && services.some(lacksRequiredSshKey);
   const chooseProviderBlockedReason = isHeldForSshKey ? SSH_KEY_REQUIRED_REASON : blockedReason;
   const chooseProviderBlockedAction = isHeldForSshKey ? { label: "Add SSH key", onClick: addSshKeyFromBlockedNotice } : undefined;
@@ -355,6 +359,7 @@ export const ConfigureWorkspace: FC<Props> = ({
                         dseq={flow.dseq}
                         placements={placements}
                         selections={flow.selections}
+                        recommendedBidIds={recommendedBidIds}
                         activePlacementId={selectedPlacement.id}
                         onSelectPlacement={pickForPlacement}
                       />
@@ -366,6 +371,8 @@ export const ConfigureWorkspace: FC<Props> = ({
                     dseq={flow.dseq}
                     selectedPlacementId={selectedPlacement.id}
                     selectedBidId={flow.selections[selectedPlacement.id]}
+                    recommendedBidIds={recommendedBidIds}
+                    cheapestRecommendedBidId={flow.recommendedPicks[selectedPlacement.id]}
                     onSelectProvider={onSelectProvider}
                     notice={
                       flow.noBidsReceived ? (

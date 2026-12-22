@@ -59,18 +59,21 @@ const PROVIDER_STATUS_PROBE_TIMEOUT_MS = 5000;
 export function useFirstReachableProvider(
   placementKey: string | null,
   providers: ApiProviderList[] | undefined | null,
-  options: Omit<UseQueryOptions<ApiProviderList | null>, "queryKey" | "queryFn"> = {}
+  { preferListOrder, ...options }: Omit<UseQueryOptions<ApiProviderList | null>, "queryKey" | "queryFn"> & { preferListOrder?: boolean } = {}
 ): UseQueryResult<ApiProviderList | null> {
   const { providerProxy } = useServices();
   const providerList = providers ?? [];
   return useQuery({
     queryKey: QueryKeys.getFirstReachableProviderKey(placementKey ?? ""),
     queryFn: () =>
-      findFirstReachableProvider(providerList, provider =>
-        providerProxy.request<ProviderStatus>("/status", {
-          providerIdentity: { owner: provider.owner, hostUri: provider.hostUri },
-          timeout: PROVIDER_STATUS_PROBE_TIMEOUT_MS
-        })
+      findFirstReachableProvider(
+        providerList,
+        provider =>
+          providerProxy.request<ProviderStatus>("/status", {
+            providerIdentity: { owner: provider.owner, hostUri: provider.hostUri },
+            timeout: PROVIDER_STATUS_PROBE_TIMEOUT_MS
+          }),
+        { preferListOrder }
       ),
     ...options
   });

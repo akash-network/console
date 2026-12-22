@@ -86,6 +86,7 @@ export type AnalyticsEvent =
   | "builder_mode_btn_clk"
   | "yml_mode_btn_clk"
   | "bid_selected"
+  | "bid_recommended"
   | "bids_received"
   | "bids_not_received"
   | "bids_received_after_timeout"
