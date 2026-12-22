@@ -1,16 +1,19 @@
+import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
+import type { GpuNodeRow } from "@src/gpu/lib/gpu-node-rows/gpu-node-rows";
 import type { GpuRepository } from "@src/gpu/repositories/gpu.repository";
+import type { ProviderInventoryGpuNodesService } from "@src/gpu/services/provider-inventory-gpu-nodes/provider-inventory-gpu-nodes.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import { TrialGpuAvailabilityService } from "./trial-gpu-availability.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
-
-type GpuNode = Awaited<ReturnType<GpuRepository["getGpuList"]>>[number];
 
 describe(TrialGpuAvailabilityService.name, () => {
   describe("getFreeTrialGpus", () => {
@@ -154,6 +157,36 @@ describe(TrialGpuAvailabilityService.name, () => {
       expect(gpuRepository.getGpuList).toHaveBeenCalledTimes(2);
     });
 
+    it("counts the free units of provider inventory's audited gpu nodes while the flag is on", async () => {
+      const { service, gpuRepository, providerInventoryGpuNodesService } = setup({
+        allowedAuditors: ["akash1auditor"],
+        gpuNodes: [],
+        isProviderInventoryGpusEnabled: true
+      });
+      providerInventoryGpuNodesService.getGpuList.mockResolvedValue([buildGpuNode({ vendor: "nvidia", modelName: "a10", allocatable: 4, allocated: 1 })]);
+
+      expect(await service.getFreeTrialGpus()).toEqual([{ vendor: "nvidia", model: "a10", freeUnits: 3 }]);
+      expect(providerInventoryGpuNodesService.getGpuList).toHaveBeenCalledExactlyOnceWith({ signedByAnyOf: ["akash1auditor"] });
+      expect(gpuRepository.getGpuList).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database without caching its answer as provider inventory's", async () => {
+      const { service, providerInventoryGpuNodesService, logger } = setup({
+        gpuNodes: [buildGpuNode({ vendor: "nvidia", modelName: "t4", allocatable: 1, allocated: 0 })],
+        isProviderInventoryGpusEnabled: true
+      });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryGpuNodesService.getGpuList
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue([buildGpuNode({ vendor: "nvidia", modelName: "a10", allocatable: 2, allocated: 0 })]);
+
+      expect(await service.getFreeTrialGpus()).toEqual([{ vendor: "nvidia", model: "t4", freeUnits: 1 }]);
+      expect(await service.getFreeTrialGpus()).toEqual([{ vendor: "nvidia", model: "a10", freeUnits: 2 }]);
+      expect(await service.getFreeTrialGpus()).toEqual([{ vendor: "nvidia", model: "a10", freeUnits: 2 }]);
+      expect(providerInventoryGpuNodesService.getGpuList).toHaveBeenCalledTimes(2);
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/trial-gpu-availability", error });
+    });
+
     it("propagates a failed read instead of reporting no gpus, and retries on the next call", async () => {
       const { service, gpuRepository } = setup({ gpuNodes: [] });
       gpuRepository.getGpuList.mockRejectedValueOnce(new Error("connection refused"));
@@ -164,20 +197,33 @@ describe(TrialGpuAvailabilityService.name, () => {
     });
   });
 
-  function setup(input: { gpuNodes: GpuNode[]; allowedAuditors?: string[]; blockedGpuModels?: string[]; isEveryGpuBlocked?: boolean }) {
+  function setup(input: {
+    gpuNodes: GpuNodeRow[];
+    allowedAuditors?: string[];
+    blockedGpuModels?: string[];
+    isEveryGpuBlocked?: boolean;
+    isProviderInventoryGpusEnabled?: boolean;
+  }) {
     const gpuRepository = mock<GpuRepository>();
     gpuRepository.getGpuList.mockResolvedValue(input.gpuNodes);
     const billingConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_LEASE_ALLOWED_AUDITORS: input.allowedAuditors ?? ["akash1auditor"],
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels ?? []
     });
+    const providerInventoryGpuNodesService = mock<ProviderInventoryGpuNodesService>();
+    const delegationFeatureFlags = mock<FeatureFlagsService>({
+      isEnabled: flag => flag === FeatureFlags.PROVIDER_INVENTORY_GPUS && !!input.isProviderInventoryGpusEnabled
+    });
+    const logger = mock<LoggerService>();
     const service = new TrialGpuAvailabilityService(
       gpuRepository,
       billingConfig,
-      new BlockedGpuService(billingConfig, mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false }))
+      new BlockedGpuService(billingConfig, mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false })),
+      new ProviderInventoryDelegationService(delegationFeatureFlags, () => logger),
+      providerInventoryGpuNodesService
     );
 
-    return { service, gpuRepository };
+    return { service, gpuRepository, providerInventoryGpuNodesService, logger };
   }
 
   async function mockCacheClock() {
@@ -191,7 +237,7 @@ describe(TrialGpuAvailabilityService.name, () => {
     };
   }
 
-  function buildGpuNode(overrides: { vendor: string | null; modelName: string | null; allocatable: number; allocated: number }): GpuNode {
+  function buildGpuNode(overrides: { vendor: string | null; modelName: string | null; allocatable: number; allocated: number }): GpuNodeRow {
     return {
       hostUri: faker.internet.url(),
       name: faker.string.alphanumeric(8),
@@ -199,6 +245,6 @@ describe(TrialGpuAvailabilityService.name, () => {
       interface: "pcie",
       memorySize: "16Gi",
       ...overrides
-    } as GpuNode;
+    } as GpuNodeRow;
   }
 });

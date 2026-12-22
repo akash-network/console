@@ -1,6 +1,9 @@
 import type { LoggerService } from "@akashnetwork/logging";
 import { inject, singleton } from "tsyringe";
 
+import type { RedialDelayBounds } from "@src/domain/offline-provider-redial/offline-provider-redial";
+import { isDueForRedial } from "@src/domain/offline-provider-redial/offline-provider-redial";
+import { LONGEST_UPTIME_WINDOW_DAYS } from "@src/domain/provider-uptime/provider-uptime";
 import { chunkify } from "@src/lib/generators/chunkify";
 import { providersGauge } from "@src/metrics/metrics";
 import type { EnvConfig } from "@src/providers/app-config.provider";
@@ -14,6 +17,9 @@ import { StreamLifecycleManagerService } from "@src/services/stream-lifecycle-ma
 import type { ChainProvider } from "@src/types/chain-provider";
 import { TimerService } from "../timer/timer.service";
 
+/** Ended incidents back to the start of the longest uptime window feed the uptime ratios, so a lower configured retention is raised to this. */
+const MIN_INCIDENT_RETENTION_DAYS = LONGEST_UPTIME_WINDOW_DAYS + 1;
+
 @singleton()
 export class DiscoverySchedulerService {
   readonly #logger: LoggerService;
@@ -23,6 +29,7 @@ export class DiscoverySchedulerService {
   readonly #lifecycle: StreamLifecycleManagerService;
   readonly #config: EnvConfig;
   readonly #timer: TimerService;
+  readonly #redialDelayBounds: RedialDelayBounds;
   #abortController: AbortController | null = null;
   #lastIncidentCleanupAt: number | null = null;
 
@@ -41,6 +48,7 @@ export class DiscoverySchedulerService {
     this.#lifecycle = lifecycle;
     this.#timer = timer;
     this.#config = config;
+    this.#redialDelayBounds = { minDelayMs: config.OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS, maxDelayMs: config.OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS };
     this.#logger = loggerFactory({ context: "DiscoveryScheduler" });
   }
 
@@ -129,41 +137,31 @@ export class DiscoverySchedulerService {
 
           const observedProvider = watchedProviders.get(provider.owner);
           const openIncident = openIncidentPerProvider.get(provider.owner);
-          const offlineSince = openIncident?.startedAt;
 
-          if (
-            !updatedProviders?.has(provider.owner) &&
-            openIncident &&
-            Date.now() - openIncident.startedAt.getTime() >= this.#config.DEAD_PROVIDER_UPDATED_THRESHOLD_MS
-          ) {
+          const isOfflineWithUnchangedRecord = !!openIncident && !updatedProviders?.has(provider.owner);
+
+          if (isOfflineWithUnchangedRecord && Date.now() - openIncident.startedAt.getTime() >= this.#config.DEAD_PROVIDER_UPDATED_THRESHOLD_MS) {
             deadProvidersCount++;
-            const isDueForReverification = Date.now() - openIncident.lastAttemptAt.getTime() >= this.#config.DEAD_PROVIDER_RETRY_INTERVAL_MS;
+          }
 
-            if (isDueForReverification && !observedProvider) {
-              this.#logger.debug({
-                event: "DISCOVERY_REVERIFY_DEAD_PROVIDER",
-                owner: provider.owner,
-                lastAttemptAt: openIncident.lastAttemptAt
-              });
+          if (isOfflineWithUnchangedRecord && !observedProvider) {
+            if (isDueForRedial(openIncident, this.#redialDelayBounds, Date.now())) {
+              this.#logger.debug({ event: "DISCOVERY_REDIAL_OFFLINE_PROVIDER", owner: provider.owner, lastAttemptAt: openIncident.lastAttemptAt });
               void this.#lifecycle.start({ ...provider, offlineSince: openIncident.startedAt }, signal);
               reverifiedProvidersCount++;
             } else {
-              this.#logger.debug({
-                event: "DISCOVERY_SKIP_PROVIDER",
-                owner: provider.owner,
-                reason: observedProvider ? "dead provider is already being dialled" : "dead provider was dialled recently enough"
-              });
+              this.#logger.debug({ event: "DISCOVERY_SKIP_PROVIDER", owner: provider.owner, reason: "offline provider is backing off" });
             }
             continue;
           }
 
           if (!observedProvider) {
             if (updatedProviders) {
-              void this.#lifecycle.start({ ...provider, offlineSince: offlineSince ?? null }, signal);
+              void this.#lifecycle.start({ ...provider, offlineSince: openIncident?.startedAt ?? null }, signal);
               startedProvidersCount++;
             }
           } else if (observedProvider.hostUri !== provider.hostUri) {
-            void this.#lifecycle.restart({ ...provider, offlineSince: offlineSince ?? null }, signal);
+            void this.#lifecycle.restart({ ...provider, offlineSince: openIncident?.startedAt ?? null }, signal);
             restartedProvidersCount++;
           }
         }
@@ -230,7 +228,7 @@ export class DiscoverySchedulerService {
       return;
     }
 
-    const retentionDays = this.#config.INCIDENT_RETENTION_DAYS;
+    const retentionDays = Math.max(this.#config.INCIDENT_RETENTION_DAYS, MIN_INCIDENT_RETENTION_DAYS);
     try {
       const deletedCount = await this.#incidentRepository.deleteEndedBefore(retentionDays);
       this.#lastIncidentCleanupAt = now;

@@ -54,7 +54,11 @@ describe(ProviderInventoryHttpService.name, () => {
   });
 
   function setup(input: { status?: number; body: unknown }) {
-    const config: ProviderConfig = { PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: 180, PROVIDER_INVENTORY_API_URL: INVENTORY_URL };
+    const config: ProviderConfig = {
+      PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: 180,
+      PROVIDER_INVENTORY_API_URL: INVENTORY_URL,
+      PROVIDER_INVENTORY_REQUEST_TIMEOUT_MS: 10_000
+    };
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(input.body), { status: input.status ?? 200 }));
 
     return { service: new ProviderInventoryHttpService(config), fetchMock };

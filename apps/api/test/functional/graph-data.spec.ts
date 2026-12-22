@@ -1,9 +1,12 @@
 import type { Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import { subDays } from "date-fns";
+import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { FrozenWalletDayRepository } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { AuthorizedGraphDataNames } from "@src/dashboard/services/stats/stats.types";
@@ -19,6 +22,8 @@ import {
   createSinkTotalsSnapshot,
   createSinkTransfer
 } from "@test/seeders";
+import { createProviderDailyStats } from "@test/seeders/provider-daily-stats.seeder";
+import { interceptProviderInventoryDailyStats, interceptProviderInventoryFailure } from "@test/services/provider-inventory-daily-stats-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("Graph Data", () => {
@@ -237,6 +242,15 @@ describe("Graph Data", () => {
     );
   });
 
+  beforeEach(() => {
+    enableFlags([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    nock.cleanAll();
+  });
+
   afterAll(async () => {
     await container.dispose();
   });
@@ -289,4 +303,57 @@ describe("Graph Data", () => {
       expect(response.status).toBe(404);
     });
   });
+
+  describe("GET /v1/graph-data/gpuUtilization", () => {
+    it("keeps reading the chain database while the provider inventory flag is off", async () => {
+      const { requests } = interceptProviderInventoryDailyStats({ providerDays: [] });
+
+      const response = await app.request("/v1/graph-data/gpuUtilization");
+
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as any).snapshots).toHaveLength(3);
+      expect(requests).toEqual([]);
+    });
+
+    it("serves the utilization of gpu providers from provider inventory's daily stats while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      const { requests } = interceptProviderInventoryDailyStats({
+        providerDays: [
+          createProviderDailyStats({ date: formatUTCDate(twoDaysAgo), gpu: { active: 1, pending: 0, available: 2 } }),
+          createProviderDailyStats({ date: formatUTCDate(yesterday), gpu: { active: 50, pending: 12.5, available: 37.5 } })
+        ]
+      });
+
+      const response = await app.request("/v1/graph-data/gpuUtilization");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currentValue: 62.5,
+        compareValue: 33.33,
+        snapshots: [
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 33.33 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 62.5 }
+        ]
+      });
+      expect(requests[0]).toEqual({ path: "/v1/provider-daily-stats", query: { from: "2021-03-08", to: expect.any(String), gpuProvidersOnly: "true" } });
+    });
+
+    it("falls back to the chain database when provider inventory fails while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      interceptProviderInventoryFailure();
+
+      const response = await app.request("/v1/graph-data/gpuUtilization");
+
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as any).snapshots.map((snapshot: { date: string }) => snapshot.date)).toEqual([
+        formatUTCDate(threeDaysAgo) + "T00:00:00.000Z",
+        formatUTCDate(twoDaysAgo) + "T00:00:00.000Z",
+        formatUTCDate(yesterday) + "T00:00:00.000Z"
+      ]);
+    });
+  });
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 });

@@ -18,6 +18,8 @@ export interface CpuInfo {
   model: string;
   /** Empty on nodes running an inventory operator that predates architecture reporting. */
   arch: string;
+  /** Absent on inventory stored before the vcore count was kept. */
+  vcores?: number;
 }
 
 export interface NodeState {
@@ -30,11 +32,22 @@ export interface NodeState {
   cpus: CpuInfo[];
 }
 
+export interface ReservedResources {
+  cpuMillicores: number | bigint;
+  memory: number | bigint;
+  gpu: number | bigint;
+  ephemeralStorage: number | bigint;
+  persistentStorage: number | bigint;
+}
+
 export interface ClusterState {
   nodes?: NodeState[];
   storage?: Record<string, { class: string; quantity: RawPair }>;
   leasedIp?: RawPair;
   reclamationWindow?: number;
+  leaseCount?: number;
+  deploymentCount?: number;
+  reservations?: { active: ReservedResources; pending: ReservedResources };
 }
 
 export interface RequestedStorage {

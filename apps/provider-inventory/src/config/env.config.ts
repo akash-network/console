@@ -41,17 +41,37 @@ export const envSchema = z.object({
     .nonnegative()
     .default(2 * 24 * 60 * ONE_MINUTE),
   OFFLINE_PROVIDER_RETRY_MAX_ATTEMPTS: z.coerce.number().int().positive().default(2),
-  DEAD_PROVIDER_RETRY_INTERVAL_MS: z.coerce
+  OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(ONE_MINUTE),
+  /** apps/api ignores outages not redialled within PROVIDER_OUTAGE_FRESHNESS_WINDOW_IN_H (3 h), so this plus one discovery interval must stay under it. */
+  OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS: z.coerce
     .number()
     .int()
     .nonnegative()
-    .default(60 * ONE_MINUTE),
-  INCIDENT_RETENTION_DAYS: z.coerce.number().int().positive().default(31),
+    .default(2 * 60 * ONE_MINUTE),
+  INCIDENT_RETENTION_DAYS: z.coerce.number().int().positive().default(32),
   INCIDENT_CLEANUP_INTERVAL_MS: z.coerce
     .number()
     .int()
     .nonnegative()
-    .default(24 * 60 * ONE_MINUTE)
+    .default(24 * 60 * ONE_MINUTE),
+  PROVIDER_ENRICHMENT_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(30 * ONE_MINUTE),
+  PROVIDER_ENRICHMENT_CONCURRENCY: z.coerce.number().int().positive().default(10),
+  PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  IP_GEOLOCATION_DATABASE_BASE_URL: z.string().url().default("https://download.db-ip.com/free"),
+  IP_GEOLOCATION_DATABASE_DOWNLOAD_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(5 * ONE_MINUTE),
+  PROVIDER_DAILY_STATS_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(15 * ONE_MINUTE)
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

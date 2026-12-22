@@ -1233,6 +1233,13 @@
       "when": 1797632231452,
       "tag": "0175_reservation_fundings",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1797830847400,
+      "tag": "0176_year_recap_sends",
+      "breakpoints": true
     }
   ]
 }

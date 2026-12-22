@@ -239,6 +239,39 @@ describe(ProviderShellProbeService.name, () => {
       expect(reported).toHaveLength(4);
     });
 
+    it("keeps every listening port when the connected sockets overflow the line cap", () => {
+      const reported = runNetlCollector({
+        tcp: [
+          "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3 1 0 0 0",
+          ...Array.from({ length: 90 }, (_, index) => {
+            const remoteHost = (index + 1).toString(16).padStart(2, "0").toUpperCase();
+            return `   ${index + 1}: 0100007F:1F90 ${remoteHost}0AB912:0016 01 00000000:00000000 00:00000000 00000000     0        0 2 1 0 0 0`;
+          })
+        ]
+      });
+
+      expect(reported).toContain("1 listen=8080");
+      expect(reported).toHaveLength(82);
+    });
+
+    it("keeps every connected socket when the listening ports overflow their own line cap", () => {
+      const reported = runNetlCollector({
+        tcp: [
+          ...Array.from({ length: 90 }, (_, index) => {
+            const listenPort = (9000 + index).toString(16).toUpperCase();
+            return `   ${index}: 00000000:${listenPort} 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3 1 0 0 0`;
+          }),
+          ...Array.from({ length: 10 }, (_, index) => {
+            const remoteHost = (index + 1).toString(16).padStart(2, "0").toUpperCase();
+            return `   ${90 + index}: 0100007F:9C4E ${remoteHost}0AB912:0016 02 00000000:00000000 00:00000000 00000000     0        0 2 1 0 0 0`;
+          })
+        ]
+      });
+
+      expect(reported.filter(line => line.endsWith(":0016 02"))).toHaveLength(10);
+      expect(reported.filter(line => line.includes("listen="))).toHaveLength(40);
+    });
+
     it("leaves out a socket that is neither established nor connecting", () => {
       const reported = runNetlCollector({
         tcp: ["   0: 0100007F:9C4E 140AB912:0D05 06 00000000:00000000 00:00000000 00000000     0        0 7 1 0 0 0"]
@@ -441,7 +474,7 @@ describe(ProviderShellProbeService.name, () => {
       writeFileSync(join(directory, name), [header, ...(procFiles[name] ?? [])].join("\n") + "\n");
     }
 
-    return runCollector("--netl", collector => collector.replace("/proc/net/tcp /proc/net/tcp6", `${directory}/tcp ${directory}/tcp6`)).map(line =>
+    return runCollector("--netl", collector => collector.replaceAll("/proc/net/tcp /proc/net/tcp6", `${directory}/tcp ${directory}/tcp6`)).map(line =>
       line.trim()
     );
   }

@@ -346,6 +346,11 @@
               "code": {
                 "type": "string"
               },
+              "html": {
+                "description": "A complete HTML document sent in place of the standard layout, with {{unsubscribeUrl}} and {{postalAddress}} in it filled in on send. Only for a promotional email, so `unsubscribe` is required with it",
+                "type": "string",
+                "minLength": 1
+              },
               "actions": {
                 "type": "array",
                 "items": {

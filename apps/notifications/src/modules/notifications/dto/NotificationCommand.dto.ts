@@ -34,6 +34,13 @@ export const EmailUnsubscribeSchema = z
 
 export type EmailUnsubscribe = z.infer<typeof EmailUnsubscribeSchema>;
 
+export const PreRenderedEmailHtmlSchema = z
+  .string()
+  .min(1)
+  .describe(
+    "A complete HTML document sent in place of the standard layout, with {{unsubscribeUrl}} and {{postalAddress}} in it filled in on send. Only for a promotional email, so `unsubscribe` is required with it"
+  );
+
 export const EmailRecipientSchema = z.string().email().describe("Sends the email to this address alone in place of the channel's addresses");
 
 const NotificationCommandSchema = z.object({
@@ -44,6 +51,7 @@ const NotificationCommandSchema = z.object({
     summary: z.string(),
     description: z.string(),
     code: z.string().optional(),
+    html: PreRenderedEmailHtmlSchema.optional(),
     actions: z
       .array(
         z.object({
