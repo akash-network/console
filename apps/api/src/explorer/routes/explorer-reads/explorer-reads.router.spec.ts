@@ -11,6 +11,10 @@ import type { ChainIndexerConfig } from "@src/chain-indexer/config/env.config";
 import type { ChainIndexerApiClient } from "@src/chain-indexer/providers/chain-indexer-api.provider";
 import { createExplorerReadsRouter } from "./explorer-reads.router";
 
+const NO_PROPOSALS = {
+  data: { proposals: [], statusCounts: { deposit_period: 0, voting_period: 0, passed: 0, rejected: 0, failed: 0, deposit_not_met: 0 }, nextCursor: null }
+};
+
 describe(createExplorerReadsRouter.name, () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -18,13 +22,12 @@ describe(createExplorerReadsRouter.name, () => {
 
   it("answers a list with what the indexer returned", async () => {
     const { router, api } = setup();
-    const body = { data: { proposals: [], nextCursor: null } };
-    api.v1.listProposals.mockResolvedValue(body);
+    api.v1.listProposals.mockResolvedValue(NO_PROPOSALS);
 
     const response = await router.request("/explorer/v1/proposals?status=passed&limit=5");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(body);
+    expect(await response.json()).toEqual(NO_PROPOSALS);
     expect(api.v1.listProposals).toHaveBeenCalledWith({ status: "passed", limit: "5" }, { signal: expect.any(AbortSignal) });
   });
 
@@ -39,7 +42,7 @@ describe(createExplorerReadsRouter.name, () => {
 
   it("lets browsers and the CDN reuse an answer for a few seconds", async () => {
     const { router, api } = setup();
-    api.v1.listProposals.mockResolvedValue({ data: { proposals: [], nextCursor: null } });
+    api.v1.listProposals.mockResolvedValue(NO_PROPOSALS);
 
     const response = await router.request("/explorer/v1/proposals");
 
