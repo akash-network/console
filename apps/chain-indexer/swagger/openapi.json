@@ -4355,7 +4355,9 @@
                                 "nullable": true
                               },
                               "submitHeight": {
-                                "type": "number"
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Null for a proposal the chain carried over in its genesis"
                               },
                               "submitTime": {
                                 "type": "string",
@@ -4524,7 +4526,9 @@
                           "nullable": true
                         },
                         "submitHeight": {
-                          "type": "number"
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Null for a proposal the chain carried over in its genesis"
                         },
                         "submitTime": {
                           "type": "string",

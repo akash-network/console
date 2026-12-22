@@ -368,7 +368,8 @@ export interface WeightedVoteOption {
  * Governance proposals, keyed by their on-chain id (assigned in the `submit_proposal` event, not the message).
  * `title`/`summary` are populated for gov v1 proposals; a v1beta1 proposal keeps its legacy content under
  * `messages`. The blocks give the voting start; the deposit end, voting end and final tally come from the chain's own copy
- * through the `gov-proposals` job, since neither the gov params nor the power-weighted tally is in the events.
+ * through the `gov-proposals` job, since neither the gov params nor the power-weighted tally is in the events. The same job
+ * adds the proposals the chain carried over in its genesis, which no block submitted, so `submit_height` is null for those.
  */
 export const Proposals = cosmosSchema.table("proposals", {
   id: bigint("id", { mode: "number" }).primaryKey(),
@@ -387,7 +388,7 @@ export const Proposals = cosmosSchema.table("proposals", {
   finalTallyAbstain: numeric("final_tally_abstain", { precision: 38, scale: 0 }),
   finalTallyNo: numeric("final_tally_no", { precision: 38, scale: 0 }),
   finalTallyNoWithVeto: numeric("final_tally_no_with_veto", { precision: 38, scale: 0 }),
-  submitHeight: bigint("submit_height", { mode: "number" }).notNull()
+  submitHeight: bigint("submit_height", { mode: "number" })
 });
 
 /** Latest vote per (proposal, voter) — a re-vote overwrites the prior one, mirroring chain state. */

@@ -7,10 +7,10 @@ import { MsgRecoverClient } from "cosmjs-types/ibc/core/client/v1/tx";
 import { toCanonicalJson } from "@src/pipeline/canonical-json";
 import type { Registry } from "@src/providers/type-registry.provider";
 
-const LEGACY_CONTENT_TYPE_URL = "/cosmos.gov.v1.MsgExecLegacyContent";
+export const LEGACY_CONTENT_TYPE_URL = "/cosmos.gov.v1.MsgExecLegacyContent";
 
 /** A code upload proposal carries a whole wasm binary, which no reader shows. */
-const MAX_CONTENT_BYTES = 256 * 1024;
+export const MAX_CONTENT_BYTES = 256 * 1024;
 
 /** Types the block decoder leaves undecoded, because in transactions their bodies are too bulky or of no use to a reader. */
 const TYPES_DECODED_ONLY_IN_PROPOSALS: ReadonlyMap<string, GeneratedType> = new Map<string, GeneratedType>([
@@ -34,7 +34,7 @@ export interface ProposalContent {
   messages: ProposalMessage[];
 }
 
-interface EncodedMessage {
+export interface EncodedMessage {
   typeUrl: string;
   value?: unknown;
 }
