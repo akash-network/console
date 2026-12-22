@@ -48,7 +48,7 @@ function UsageTiles({ usage, lastEnd, now }: { usage: UsagePreview; lastEnd: Tea
   const tiles = [
     { label: "GPU hours used", value: formatHours(usage.usedGpuHours), caption: `of ${formatHours(usage.reservedGpuHours)} reserved · ${usedShare}%` },
     { label: "Idle GPU hours", value: formatHours(usage.idleGpuHours), caption: "Reserved but not running" },
-    { label: "Beyond reservation", value: `${formatHours(usage.beyondGpuHours)} hrs`, caption: "Run past your reserved GPUs" },
+    { label: "Beyond reservation", value: `${formatHours(usage.beyondGpuHours)} GPU-hrs`, caption: "Run past your reserved GPUs" },
     { label: "Term left", value: timeLeft(lastEnd, now), caption: `Ends ${formatDay(lastEnd)}` }
   ];
 
@@ -113,7 +113,7 @@ function ProviderUsageList({ usage }: { usage: UsagePreview }) {
               <span className="hidden h-2 overflow-hidden rounded-full bg-muted sm:block">
                 <span className="block h-full bg-foreground" style={{ width: `${percent}%` }} />
               </span>
-              <span className="text-right font-mono text-[13px]">{`${formatHours(provider.usedGpuHours)} hrs`}</span>
+              <span className="text-right font-mono text-[13px]">{`${formatHours(provider.usedGpuHours)} GPU-hrs`}</span>
               <span className="hidden text-right font-mono text-xs text-muted-foreground sm:block">{`${percent}%`}</span>
             </li>
           );

@@ -20,7 +20,7 @@ describe(ReservationUsageSection.name, () => {
     expect(screen.getByText("Sample numbers built from your reservation, not your team's real usage yet.")).toBeInTheDocument();
     expect(tile("GPU hours used")).toHaveTextContent("5,702of 11,520 reserved · 49%");
     expect(tile("Idle GPU hours")).toHaveTextContent("5,818Reserved but not running");
-    expect(tile("Beyond reservation")).toHaveTextContent("0 hrsRun past your reserved GPUs");
+    expect(tile("Beyond reservation")).toHaveTextContent("0 GPU-hrsRun past your reserved GPUs");
     expect(tile("Term left")).toHaveTextContent("12 monthsEnds Dec 31, 2027");
   });
 
@@ -58,8 +58,8 @@ describe(ReservationUsageSection.name, () => {
 
     const rows = within(screen.getByRole("list", { name: "Usage by provider" })).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("akash1provider16× H1005,702 hrs49%");
-    expect(rows[1]).toHaveTextContent(/^akash1other8× A100[\d,]+ hrs\d+%$/);
+    expect(rows[0]).toHaveTextContent("akash1provider16× H1005,702 GPU-hrs49%");
+    expect(rows[1]).toHaveTextContent(/^akash1other8× A100[\d,]+ GPU-hrs\d+%$/);
   });
 
   it("lists a provider once per GPU model it holds, each row under its own key", () => {
