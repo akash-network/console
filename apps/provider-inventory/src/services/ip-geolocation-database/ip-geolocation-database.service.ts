@@ -1,9 +1,5 @@
 import type { LoggerService } from "@akashnetwork/logging";
 import type { CityResponse } from "maxmind";
-import { createWriteStream } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
@@ -87,15 +83,16 @@ export class IpGeolocationDatabaseService {
       throw new Error(`Could not download ${url}. Request failed with status code ${response.status}`);
     }
 
-    const directory = await mkdtemp(join(tmpdir(), "dbip-city-lite-"));
-    try {
-      const file = join(directory, `dbip-city-lite-${edition}.mmdb`);
-      await pipeline(Readable.fromWeb(response.body as ReadableStream), createGunzip(), createWriteStream(file));
-      return await readFile(file);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    return await gunzipToBuffer(Readable.fromWeb(response.body as ReadableStream));
   }
+}
+
+async function gunzipToBuffer(compressed: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  await pipeline(compressed, createGunzip(), async function collectChunks(decompressed: AsyncIterable<Buffer>) {
+    for await (const chunk of decompressed) chunks.push(chunk);
+  });
+  return Buffer.concat(chunks);
 }
 
 function toEdition(date: Date): string {
