@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { previewUsage } from "./reservationPreview";
@@ -60,6 +60,21 @@ describe(ReservationUsageSection.name, () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("akash1provider16× H1005,702 hrs49%");
     expect(rows[1]).toHaveTextContent(/^akash1other8× A100[\d,]+ hrs\d+%$/);
+  });
+
+  it("lists a provider once per GPU model it holds, each row under its own key", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({
+      reservations: [
+        { ...RESERVATION, gpuCount: 8 },
+        { ...RESERVATION, id: "reservation-2", gpuModel: "A100", gpuCount: 8 }
+      ]
+    });
+
+    const rows = within(screen.getByRole("list", { name: "Usage by provider" })).getAllByRole("listitem");
+    expect(rows.map(row => within(row).getByText(/×/).textContent)).toEqual(["8× H100", "8× A100"]);
+    expect(consoleError.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    consoleError.mockRestore();
   });
 
   function tile(label: string) {

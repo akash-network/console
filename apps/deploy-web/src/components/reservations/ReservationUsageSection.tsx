@@ -103,7 +103,7 @@ function ProviderUsageList({ usage }: { usage: UsagePreview }) {
           const percent = Math.round(provider.share * 100);
           return (
             <li
-              key={provider.providerAddress}
+              key={`${provider.providerAddress} ${provider.gpuModel}`}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-t px-4 py-3 first:border-t-0 sm:grid-cols-[220px_minmax(0,1fr)_110px_60px]"
             >
               <span className="flex min-w-0 flex-col gap-0.5">

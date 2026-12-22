@@ -66,6 +66,17 @@ describe(previewUsage.name, () => {
     expect(second.share).toBeCloseTo(second.usedGpuHours / (8 * 24 * PREVIEW_DAYS));
     expect(previewUsage([{ ...RESERVATION, startsAt: "2027-01-01T00:00:00.000Z" }], NOW).providers[0].share).toBe(0);
   });
+
+  it("keeps one row per GPU model when one provider holds reservations of two models", () => {
+    const otherModel = { ...RESERVATION, id: "reservation-2", gpuModel: "A100", gpuCount: 8 };
+
+    const usage = previewUsage([{ ...RESERVATION, gpuCount: 8 }, otherModel], NOW);
+
+    expect(usage.providers.map(({ providerAddress, gpuModel, gpuCount }) => ({ providerAddress, gpuModel, gpuCount }))).toEqual([
+      { providerAddress: "akash1provider", gpuModel: "H100", gpuCount: 8 },
+      { providerAddress: "akash1provider", gpuModel: "A100", gpuCount: 8 }
+    ]);
+  });
 });
 
 describe(previewAlerts.name, () => {

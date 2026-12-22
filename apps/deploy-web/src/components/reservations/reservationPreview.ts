@@ -94,7 +94,8 @@ function dailyUsageOf(reservation: TeamReservation, dayStarts: number[]): { used
 function usageByProvider(reservations: TeamReservation[], perReservation: { used: number; reserved: number }[][]): ProviderUsage[] {
   const byProvider = new Map<string, ProviderUsage & { reservedGpuHours: number }>();
   reservations.forEach((reservation, index) => {
-    const current = byProvider.get(reservation.providerAddress) ?? {
+    const key = `${reservation.providerAddress} ${reservation.gpuModel}`;
+    const current = byProvider.get(key) ?? {
       providerAddress: reservation.providerAddress,
       gpuModel: reservation.gpuModel,
       gpuCount: 0,
@@ -105,7 +106,7 @@ function usageByProvider(reservations: TeamReservation[], perReservation: { used
     current.gpuCount += reservation.gpuCount;
     current.usedGpuHours += sum(perReservation[index].map(day => day.used));
     current.reservedGpuHours += sum(perReservation[index].map(day => day.reserved));
-    byProvider.set(reservation.providerAddress, current);
+    byProvider.set(key, current);
   });
 
   return [...byProvider.values()].map(({ reservedGpuHours, ...provider }) => ({
