@@ -19,6 +19,10 @@ describe("envSchema", () => {
     expect(setup().GOV_PROPOSALS_INTERVAL_MS).toBe(600_000);
   });
 
+  it("copies the running tallies of open votes every minute by default", () => {
+    expect(setup().LIVE_TALLY_INTERVAL_MS).toBe(60_000);
+  });
+
   it("keeps the signatures of the latest ten thousand heights and prunes older ones every ten minutes by default", () => {
     const config = setup();
 

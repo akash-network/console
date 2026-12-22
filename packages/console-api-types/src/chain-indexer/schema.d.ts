@@ -2454,6 +2454,15 @@ export interface operations {
                 no: string;
                 noWithVeto: string;
               } | null;
+              /** @description The chain's running tally, copied every minute while voting is open; null otherwise */
+              liveTally: {
+                yes: string;
+                abstain: string;
+                no: string;
+                noWithVeto: string;
+                height: number;
+                time: string;
+              } | null;
               /** @description An expedited proposal has a shorter vote and a higher threshold; null until copied from the chain */
               expedited: boolean | null;
               /** @description Why the chain could not execute a proposal that passed */

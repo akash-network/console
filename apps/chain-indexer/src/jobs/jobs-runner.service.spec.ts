@@ -11,19 +11,34 @@ import type { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobsRunnerService } from "@src/jobs/jobs-runner.service";
 import type { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
 import type { LeaseMemoDeploymentsJob } from "@src/jobs/lease-memo-deployments/lease-memo-deployments.job";
+import type { LiveTallyJob } from "@src/jobs/live-tally/live-tally.job";
 import type { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import type { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import type { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
 import type { LoggerService } from "@src/providers/logging.provider";
 
 describe(JobsRunnerService.name, () => {
-  it("runs the price, keybase, escrow check, network info, gov proposals, signature pruning, lease memo deployments and gpu prices jobs at start and stops them on dispose", async () => {
-    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, signaturePruning, leaseMemoDeployments, gpuPrices, recorder } = setup({
-      coinId: "akash-network"
-    });
+  it("runs the live tally on its own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, liveTally } = setup({ coinId: "", liveTallyIntervalMs: 1_000 });
+
+    const running = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await running;
+    vi.useRealTimers();
+
+    expect(liveTally.run).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments and gpu prices jobs at start and stops them on dispose", async () => {
+    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, liveTally, signaturePruning, leaseMemoDeployments, gpuPrices, recorder } =
+      setup({
+        coinId: "akash-network"
+      });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(8));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(9));
     await runner.dispose();
     await started;
 
@@ -32,6 +47,7 @@ describe(JobsRunnerService.name, () => {
     expect(escrowCheck.run).toHaveBeenCalledTimes(1);
     expect(networkInfo.run).toHaveBeenCalledTimes(1);
     expect(govProposals.run).toHaveBeenCalledTimes(1);
+    expect(liveTally.run).toHaveBeenCalledTimes(1);
     expect(signaturePruning.run).toHaveBeenCalledTimes(1);
     expect(leaseMemoDeployments.run).toHaveBeenCalledTimes(1);
     expect(gpuPrices.run).toHaveBeenCalledTimes(1);
@@ -40,6 +56,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
     expect(recorder.onStart).toHaveBeenCalledWith("network-info");
     expect(recorder.onStart).toHaveBeenCalledWith("gov-proposals");
+    expect(recorder.onStart).toHaveBeenCalledWith("live-tally");
     expect(recorder.onStart).toHaveBeenCalledWith("signature-pruning");
     expect(recorder.onStart).toHaveBeenCalledWith("lease-memo-deployments");
     expect(recorder.onStart).toHaveBeenCalledWith("gpu-prices");
@@ -135,7 +152,7 @@ describe(JobsRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "JOBS_STARTED",
-        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments", "gpu-prices"]
+        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "live-tally", "signature-pruning", "lease-memo-deployments", "gpu-prices"]
       })
     );
   });
@@ -154,7 +171,17 @@ describe(JobsRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "JOBS_STARTED",
-        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "signature-pruning", "lease-memo-deployments", "gpu-prices", "archive-compaction"]
+        jobs: [
+          "keybase-identities",
+          "escrow-check",
+          "network-info",
+          "gov-proposals",
+          "live-tally",
+          "signature-pruning",
+          "lease-memo-deployments",
+          "gpu-prices",
+          "archive-compaction"
+        ]
       })
     );
   });
@@ -177,6 +204,7 @@ describe(JobsRunnerService.name, () => {
     archiveCompactionIntervalMs?: number;
     networkInfoIntervalMs?: number;
     govProposalsIntervalMs?: number;
+    liveTallyIntervalMs?: number;
     signaturePruneIntervalMs?: number;
     leaseMemoDeploymentsIntervalMs?: number;
     gpuPricesIntervalMs?: number;
@@ -189,6 +217,7 @@ describe(JobsRunnerService.name, () => {
       ARCHIVE_COMPACTION_INTERVAL_MS: input.archiveCompactionIntervalMs,
       NETWORK_INFO_INTERVAL_MS: input.networkInfoIntervalMs,
       GOV_PROPOSALS_INTERVAL_MS: input.govProposalsIntervalMs,
+      LIVE_TALLY_INTERVAL_MS: input.liveTallyIntervalMs,
       VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS: input.signaturePruneIntervalMs,
       LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS: input.leaseMemoDeploymentsIntervalMs,
       GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs
@@ -209,6 +238,8 @@ describe(JobsRunnerService.name, () => {
     networkInfo.run.mockResolvedValue(undefined);
     const govProposals = mock<GovProposalsJob>();
     govProposals.run.mockResolvedValue(undefined);
+    const liveTally = mock<LiveTallyJob>();
+    liveTally.run.mockResolvedValue(undefined);
     const signaturePruning = mock<SignaturePruningJob>();
     signaturePruning.run.mockResolvedValue(undefined);
     const leaseMemoDeployments = mock<LeaseMemoDeploymentsJob>();
@@ -227,6 +258,7 @@ describe(JobsRunnerService.name, () => {
       archiveCompaction,
       networkInfo,
       govProposals,
+      liveTally,
       signaturePruning,
       leaseMemoDeployments,
       gpuPrices,
@@ -243,6 +275,7 @@ describe(JobsRunnerService.name, () => {
       archiveCompaction,
       networkInfo,
       govProposals,
+      liveTally,
       signaturePruning,
       leaseMemoDeployments,
       gpuPrices,
