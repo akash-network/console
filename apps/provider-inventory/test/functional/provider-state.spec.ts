@@ -123,6 +123,14 @@ describe("provider state", () => {
       expect(response.status).toBe(400);
     });
 
+    it("rejects an owners filter carrying a NUL byte", async () => {
+      const { request } = await setup();
+
+      const response = await request("/v1/providers?owners=akash1%00a");
+
+      expect(response.status).toBe(400);
+    });
+
     it("keeps answering the list when one provider reports quantities beyond what JSON numbers carry", async () => {
       const { request, db } = await setup();
       const huge = 10n ** 40n;
@@ -159,6 +167,14 @@ describe("provider state", () => {
       const response = await request("/v1/providers/akash1unknown/inventory");
 
       expect(response.status).toBe(404);
+    });
+
+    it("answers 400 for an owner carrying a NUL byte", async () => {
+      const { request } = await setup();
+
+      const response = await request("/v1/providers/akash1%00unknown/inventory");
+
+      expect(response.status).toBe(400);
     });
 
     it("leaves the existing provider record route answering as before", async () => {

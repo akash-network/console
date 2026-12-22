@@ -60,6 +60,14 @@ describe("GET /v1/gpu-nodes", () => {
     expect(response.status).toBe(400);
   });
 
+  it("rejects a signedBy filter carrying a NUL byte", async () => {
+    const { request } = await setup();
+
+    const response = await request("/v1/gpu-nodes?signedBy=akash1%00auditor");
+
+    expect(response.status).toBe(400);
+  });
+
   it("also lists the nodes of a provider waiting for its stream to come back within the requested grace period", async () => {
     const { request, db } = await setup();
     await seedProvider(db, { owner: "akash1waiting", gpu: [4n, 0n], isOnlineSince: null });

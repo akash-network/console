@@ -22,6 +22,11 @@ describe("CommaSeparatedAddressesSchema", () => {
     expect(CommaSeparatedAddressesSchema.safeParse(addresses(201)).success).toBe(false);
   });
 
+  it("rejects an address carrying a control character", () => {
+    expect(CommaSeparatedAddressesSchema.safeParse("akash1a,akash1\u0000b").success).toBe(false);
+    expect(CommaSeparatedAddressesSchema.safeParse("akash1\u007fb").success).toBe(false);
+  });
+
   it("accepts an address of 128 characters and rejects a longer one", () => {
     expect(CommaSeparatedAddressesSchema.safeParse("a".repeat(128)).success).toBe(true);
     expect(CommaSeparatedAddressesSchema.safeParse("a".repeat(129)).success).toBe(false);
