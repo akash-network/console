@@ -15,8 +15,7 @@ import type { ChainTransaction } from "@src/providers/db.provider";
 
 /**
  * Persists governance entities inside the block transaction. Proposal ids and their proposer/voter/depositor
- * addresses are already interned by the committer (governance actors are always the message signer), so this
- * resolves account ids from the passed map rather than interning again. Proposals are inserted conflict-free
+ * addresses are already interned by the committer, so this resolves account ids from the passed map rather than interning again. Proposals are inserted conflict-free
  * (their id is assigned once) and their status is advanced only by the separate status updates, so re-committing
  * a block never regresses a proposal that has since entered voting or reached a terminal result.
  */

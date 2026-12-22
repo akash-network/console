@@ -20,6 +20,8 @@ import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, Message
 import { TypeInterner } from "@src/db/type-interner";
 import { EventsWriter } from "@src/events/events-writer.service";
 import { balanceSnapshotHeightOf } from "@src/genesis/balance-snapshot";
+import type { GovChanges } from "@src/gov/gov-deriver";
+import { collectGovAddresses, deriveGovChanges } from "@src/gov/gov-deriver";
 import { GovWriter } from "@src/gov/gov-writer.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import { AccountInterner, requireAccountId } from "@src/pipeline/balance/account-interner.service";
@@ -334,7 +336,15 @@ export class BlockCommitterService {
     const bmeSupplyDeltas = blocks.flatMap((block, index) => deriveBmeSupplyDelta(block, bmeChanges[index].changes) ?? []);
     const sinkChanges = blocks.map(block => deriveSinkChanges(block));
     const stakingUnbondings = blocks.map(block => deriveStakingUnbondings(block));
-    const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges, sinkChanges, stakingUnbondings);
+    const accountIds = await this.#internAccounts(
+      balanceChanges,
+      accountTxs,
+      akashChanges,
+      bmeChanges,
+      sinkChanges,
+      stakingUnbondings,
+      blocks.map(deriveGovChanges)
+    );
     const balanceIntents = this.#resolveBalanceChanges(balanceChanges, accountIds);
     const accountTxRows = this.#resolveAccountTxs(accountTxs, accountIds);
 
@@ -517,7 +527,8 @@ export class BlockCommitterService {
     akashChanges: AkashBlockChanges[],
     bmeChanges: BmeBlockChanges[],
     sinkChanges: SinkBlockChanges[],
-    stakingUnbondings: StakingUnbondingBlockChanges[]
+    stakingUnbondings: StakingUnbondingBlockChanges[],
+    govChanges: GovChanges[]
   ): Promise<Map<string, number>> {
     const addresses = new Set<string>();
 
@@ -540,6 +551,9 @@ export class BlockCommitterService {
       addresses.add(address);
     }
     for (const address of collectStakingUnbondingAddresses(stakingUnbondings)) {
+      addresses.add(address);
+    }
+    for (const address of collectGovAddresses(govChanges)) {
       addresses.add(address);
     }
 

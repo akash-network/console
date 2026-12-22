@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deriveGovChanges } from "@src/gov/gov-deriver";
+import { collectGovAddresses, deriveGovChanges } from "@src/gov/gov-deriver";
 import type { DecodedBlock, DecodedEvent } from "@src/pipeline/decoded-block";
 
 const MSG_SUBMIT_PROPOSAL = "/cosmos.gov.v1.MsgSubmitProposal";
@@ -8,6 +8,7 @@ const MSG_SUBMIT_PROPOSAL_V1BETA1 = "/cosmos.gov.v1beta1.MsgSubmitProposal";
 const MSG_VOTE = "/cosmos.gov.v1.MsgVote";
 const MSG_VOTE_WEIGHTED = "/cosmos.gov.v1.MsgVoteWeighted";
 const MSG_DEPOSIT = "/cosmos.gov.v1.MsgDeposit";
+const MSG_EXEC = "/cosmos.authz.v1beta1.MsgExec";
 const SUBMIT_TIME = new Date("2026-08-13T00:00:00Z");
 
 describe("deriveGovChanges", () => {
@@ -153,7 +154,7 @@ describe("deriveGovChanges", () => {
   it("starts voting from the event when the deposit is wrapped in an authz exec", () => {
     const changes = deriveGovChanges(
       block({
-        messages: [{ typeUrl: "/cosmos.authz.v1beta1.MsgExec", body: { grantee: "akash1grantee", msgs: [] } }],
+        messages: [{ typeUrl: MSG_EXEC, body: { grantee: "akash1grantee", msgs: [] } }],
         txEvents: [event("proposal_deposit", { voting_period_start: "12" })]
       })
     );
@@ -244,6 +245,64 @@ describe("deriveGovChanges", () => {
 
     expect(changes.votes).toEqual([{ proposalId: 7, voterAddress: "akash1voter", options: [{ option: "yes", weight: "1.000000000000000000" }], height: 100 }]);
     expect(changes.statusUpdates).toEqual([{ proposalId: 7, status: "voting_period", onlyFromDepositPeriod: true }]);
+  });
+
+  it("credits votes and deposits sent through authz to the accounts that granted it, not to the signer", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [
+          {
+            typeUrl: MSG_EXEC,
+            body: {
+              grantee: "akash1hot",
+              msgs: [
+                { typeUrl: MSG_VOTE, decoded: { proposalId: "7", voter: "akash1validator", option: 3 } },
+                { typeUrl: MSG_DEPOSIT, decoded: { proposalId: "8", depositor: "akash1granter", amount: [{ denom: "uakt", amount: "500" }] } }
+              ]
+            }
+          }
+        ],
+        signerAddresses: ["akash1hot"]
+      })
+    );
+
+    expect(changes.votes).toEqual([
+      { proposalId: 7, voterAddress: "akash1validator", options: [{ option: "no", weight: "1.000000000000000000" }], height: 100 }
+    ]);
+    expect(changes.deposits).toEqual([{ proposalId: 8, depositorAddress: "akash1granter", amount: [{ denom: "uakt", amount: "500" }], height: 100 }]);
+  });
+
+  it("gives each proposal submitted through one authz exec its own id", () => {
+    const submit = (title: string) => ({ typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1prop", title } });
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_EXEC, body: { msgs: [submit("A"), submit("B")] } }],
+        txEvents: [event("submit_proposal", { proposal_id: "10" }, 0), event("submit_proposal", { proposal_id: "11" }, 0)]
+      })
+    );
+
+    expect(changes.proposals.map(({ id, title }) => [id, title])).toEqual([
+      [10, "A"],
+      [11, "B"]
+    ]);
+  });
+
+  it("lists every address the changes refer to", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [
+          { typeUrl: MSG_SUBMIT_PROPOSAL, body: { proposer: "akash1prop", title: "A" } },
+          { typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } },
+          { typeUrl: MSG_DEPOSIT, body: { proposalId: "7", depositor: "akash1dep", amount: [{ denom: "uakt", amount: "500" }] } }
+        ],
+        txEvents: [event("submit_proposal", { proposal_id: "10" }, 0)]
+      })
+    );
+    const withoutProposer = deriveGovChanges(
+      block({ messages: [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: null }], txEvents: [event("submit_proposal", { proposal_id: "11" }, 0)] })
+    );
+
+    expect([...collectGovAddresses([changes, withoutProposer])]).toEqual(["akash1prop", "akash1voter", "akash1dep"]);
   });
 
   it("maps a weighted vote's options", () => {

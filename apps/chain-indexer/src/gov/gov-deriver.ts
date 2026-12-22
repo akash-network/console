@@ -1,6 +1,7 @@
 import type { FeeCoin, proposalStatus, voteOption, WeightedVoteOption } from "@src/db/schema";
 import { sumFeeCoins } from "@src/gov/coin-total";
-import type { DecodedBlock, DecodedEvent, DecodedMessage, DecodedTransaction } from "@src/pipeline/decoded-block";
+import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
+import { toExecutedMessages } from "@src/pipeline/msg-exec";
 
 export type ProposalStatus = (typeof proposalStatus.enumValues)[number];
 type VoteOptionValue = (typeof voteOption.enumValues)[number];
@@ -80,7 +81,7 @@ export interface GovChanges {
  * so does the `voting_period_start` attribute a submit or deposit emits, which also stamps the voting start time.
  * Messages in a failed transaction (`code !== 0`) are skipped, since cosmos rolls back all of its state changes
  * and the vote/deposit paths read the message body directly rather than correlating against an emitted event.
- * A submit whose decoded body is null (oversized or undecodable) still records a stub row from the event so
+ * A message sent through authz counts as if its granter had sent it. A submit whose decoded body is null (oversized or undecodable) still records a stub row from the event so
  * later votes and deposits are not orphaned.
  */
 export function deriveGovChanges(block: DecodedBlock): GovChanges {
@@ -92,7 +93,9 @@ export function deriveGovChanges(block: DecodedBlock): GovChanges {
     }
     const consumedSubmitEvents = new Set<DecodedEvent>();
     for (const message of tx.messages) {
-      addMessage(changes, message, tx, block, consumedSubmitEvents);
+      for (const { typeUrl, body } of toExecutedMessages(message)) {
+        addMessage(changes, { index: message.index, typeUrl, body }, tx, block, consumedSubmitEvents);
+      }
     }
     addVotingStarts(changes, tx, block);
   }
@@ -126,7 +129,13 @@ function aggregateDeposits(deposits: DerivedDeposit[]): DerivedDeposit[] {
   return [...byKey.values()];
 }
 
-function addMessage(changes: GovChanges, message: DecodedMessage, tx: DecodedTransaction, block: DecodedBlock, consumedSubmitEvents: Set<DecodedEvent>): void {
+function addMessage(
+  changes: GovChanges,
+  message: { index: number; typeUrl: string; body: unknown },
+  tx: DecodedTransaction,
+  block: DecodedBlock,
+  consumedSubmitEvents: Set<DecodedEvent>
+): void {
   if (SUBMIT_PROPOSAL.has(message.typeUrl)) {
     addProposal(changes, asRecord(message.body), message.index, tx, block, consumedSubmitEvents);
     return;
@@ -145,6 +154,17 @@ function addMessage(changes: GovChanges, message: DecodedMessage, tx: DecodedTra
   } else if (DEPOSIT.has(message.typeUrl)) {
     addDeposit(changes, asProposalId(body.proposalId), asString(body.depositor), asCoins(body.amount), block.height);
   }
+}
+
+/** Every address the rows of these changes refer to; a vote or deposit sent through authz names an account that signed nothing. */
+export function collectGovAddresses(blocks: GovChanges[]): Set<string> {
+  return new Set(
+    blocks.flatMap(({ proposals, votes, deposits }) => [
+      ...proposals.flatMap(({ proposerAddress }) => proposerAddress ?? []),
+      ...votes.map(({ voterAddress }) => voterAddress),
+      ...deposits.map(({ depositorAddress }) => depositorAddress)
+    ])
+  );
 }
 
 function addProposal(
@@ -232,12 +252,14 @@ function addBlockEvent(changes: GovChanges, event: DecodedEvent): void {
 /**
  * The `submit_proposal` event carries the assigned id, linked by `msg_index`. Older cosmos (mainnet
  * genesis-era) emits two events with no index — one with `proposal_id`, one with `proposal_type` /
- * `voting_period_start` — so fall back to the next unused event that actually has an id.
+ * `voting_period_start` — so fall back to the next unused event that actually has an id. Submits sent through one
+ * `MsgExec` share its index, so each takes the next unused event of that index.
  */
 function proposalIdFromEvent(tx: DecodedTransaction, messageIndex: number, consumedSubmitEvents: Set<DecodedEvent>): number | null {
   const events = tx.events.filter(event => event.type === "submit_proposal");
-  const matched = events.find(candidate => candidate.msgIndex === messageIndex);
+  const matched = events.find(candidate => candidate.msgIndex === messageIndex && !consumedSubmitEvents.has(candidate));
   if (matched) {
+    consumedSubmitEvents.add(matched);
     return asProposalId(matched.attributes.proposal_id);
   }
 

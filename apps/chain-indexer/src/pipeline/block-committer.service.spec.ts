@@ -27,6 +27,7 @@ import type { BlockSignaturesRow, BlockSignaturesWriter } from "@src/signatures/
 import type { SinkWriter } from "@src/sink/sink-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
+const MSG_EXEC = "/cosmos.authz.v1beta1.MsgExec";
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
 const MSG_DELETE_PROVIDER = "/akash.provider.v1beta4.MsgDeleteProvider";
 const SIGNATURES_ROW: BlockSignaturesRow = { height: 9, signedValidatorIds: [1], nilValidatorIds: [], missedValidatorIds: [2], unidentifiedMissedCount: 0 };
@@ -374,6 +375,18 @@ describe(BlockCommitterService.name, () => {
       expect(accountIds.get("akash1voter")).toBeDefined();
       const order = insertedRows.map(call => call.table);
       expect(order.indexOf(AccountTxs)).toBeLessThan(order.indexOf(IndexerState));
+    });
+
+    it("interns the account whose vote someone else sent through authz", async () => {
+      const { committer, govWriter } = setup({ selectResults: [[{ id: 7, type: MSG_EXEC }]] });
+      const block = buildBlock([MSG_EXEC], 10, { signerAddresses: ["akash1hot"] });
+      block.transactions[0].messages[0].body = {
+        msgs: [{ typeUrl: "/cosmos.gov.v1.MsgVote", decoded: { proposalId: "7", voter: "akash1validator", option: 1 } }]
+      };
+
+      await committer.commit(block);
+
+      expect(govWriter.writeForBlocks.mock.calls[0][2].get("akash1validator")).toBeDefined();
     });
 
     it("hands the akash writer the derived changes and interns the addresses they reference", async () => {
