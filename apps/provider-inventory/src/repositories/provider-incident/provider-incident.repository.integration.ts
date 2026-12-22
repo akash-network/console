@@ -356,6 +356,93 @@ describe(ProviderIncidentRepository.name, () => {
     });
   });
 
+  describe("findIncidentHistories", () => {
+    const until = new Date("2026-01-31T00:00:00.000Z");
+    const since = new Date("2026-01-01T00:00:00.000Z");
+
+    it("returns every tracked provider with when tracking started, including those without incidents", async () => {
+      const { repository, db } = setup();
+      const trackedSince = new Date("2025-12-01T00:00:00.000Z");
+      await db.insert(providerInventory).values([
+        { owner: "akash1b", hostUri: "https://b:8443", createdAt: trackedSince },
+        { owner: "akash1a", hostUri: "https://a:8443", createdAt: trackedSince }
+      ]);
+
+      const histories = await repository.findIncidentHistories({ since, until });
+
+      expect(histories).toEqual([
+        { owner: "akash1a", trackedSince, incidents: [] },
+        { owner: "akash1b", trackedSince, incidents: [] }
+      ]);
+    });
+
+    it("returns the incidents overlapping the period oldest first, open ones with no end", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+      await seedIncident(db, { provider: "akash1a", startedAt: new Date("2026-01-30T00:00:00Z"), endedAt: null });
+      await seedIncident(db, { provider: "akash1a", startedAt: new Date("2025-12-30T00:00:00Z"), endedAt: new Date("2026-01-02T00:00:00Z") });
+      await seedIncident(db, { provider: "akash1a", startedAt: new Date("2026-01-10T00:00:00Z"), endedAt: new Date("2026-01-10T01:00:00Z") });
+
+      const [history] = await repository.findIncidentHistories({ since, until });
+
+      expect(history.incidents).toEqual([
+        { startedAt: new Date("2025-12-30T00:00:00Z"), endedAt: new Date("2026-01-02T00:00:00Z") },
+        { startedAt: new Date("2026-01-10T00:00:00Z"), endedAt: new Date("2026-01-10T01:00:00Z") },
+        { startedAt: new Date("2026-01-30T00:00:00Z"), endedAt: null }
+      ]);
+    });
+
+    it("leaves out incidents that ended by the start of the period or started at or after its end", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+      await seedIncident(db, { provider: "akash1a", startedAt: new Date("2025-12-20T00:00:00Z"), endedAt: since });
+      await seedIncident(db, { provider: "akash1a", startedAt: until, endedAt: null });
+
+      const [history] = await repository.findIncidentHistories({ since, until });
+
+      expect(history.incidents).toEqual([]);
+    });
+
+    it("keeps an open incident that started before the period", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+      await seedIncident(db, { provider: "akash1a", startedAt: new Date("2025-11-01T00:00:00Z"), endedAt: null });
+
+      const [history] = await repository.findIncidentHistories({ since, until });
+
+      expect(history.incidents).toEqual([{ startedAt: new Date("2025-11-01T00:00:00Z"), endedAt: null }]);
+    });
+
+    it("leaves out incidents of providers the inventory no longer tracks", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+      await seedIncident(db, { provider: "akash1gone", startedAt: new Date("2026-01-10T00:00:00Z"), endedAt: null });
+
+      const histories = await repository.findIncidentHistories({ since, until });
+
+      expect(histories.map(history => history.owner)).toEqual(["akash1a"]);
+    });
+
+    it("returns only the requested provider when given an owner", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+      await seedProvider(db, { owner: "akash1b" });
+      await seedIncident(db, { provider: "akash1b", startedAt: new Date("2026-01-10T00:00:00Z"), endedAt: null });
+
+      const histories = await repository.findIncidentHistories({ since, until, owner: "akash1b" });
+
+      expect(histories).toHaveLength(1);
+      expect(histories[0]).toMatchObject({ owner: "akash1b", incidents: [{ startedAt: new Date("2026-01-10T00:00:00Z"), endedAt: null }] });
+    });
+
+    it("returns nothing for a provider the inventory does not track", async () => {
+      const { repository, db } = setup();
+      await seedProvider(db, { owner: "akash1a" });
+
+      expect(await repository.findIncidentHistories({ since, until, owner: "akash1unknown" })).toEqual([]);
+    });
+  });
+
   function setup() {
     const repository = container.resolve(ProviderIncidentRepository);
     const db = container.resolve<PostgresJsDatabase>(DRIZZLE_DB);
