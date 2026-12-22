@@ -131,6 +131,16 @@ E2E tests in deploy-web require:
 - Playwright browsers installed: `npx playwright install`
 - Test environment variables configured in `env/.env.test` file (see app-specific documentation)
 
+#### Browser Tests
+
+`apps/stats-web` runs its pages in Chromium against a stand-in API (`tests/browser/api-stub`). CI runs them on every pull request that changes the app, and they need no Docker services:
+
+```bash
+cd apps/stats-web
+npx playwright install chromium
+npm run test:browser
+```
+
 #### Running All Tests
 
 To run the app's full suite (unit, plus integration and functional where the app has them):
