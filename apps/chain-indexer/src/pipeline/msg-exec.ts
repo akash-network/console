@@ -12,14 +12,19 @@ export interface ExecutedMessage {
 }
 
 /** The messages a message runs: itself, or for a `MsgExec` the decoded ones inside it. An inner message the decoder could not read is left out. */
-export function toExecutedMessages({ typeUrl, body }: { typeUrl: string; body: unknown }, execPath: number[] = []): ExecutedMessage[] {
+export function toExecutedMessages(message: { typeUrl: string; body: unknown }): ExecutedMessage[] {
+  return toExecutedMessageSlots(message).filter(executed => executed !== null);
+}
+
+/** Like `toExecutedMessages`, with null in the place of a message the decoder could not read, so that a message's place doesn't change once it can. */
+export function toExecutedMessageSlots({ typeUrl, body }: { typeUrl: string; body: unknown }, execPath: number[] = []): Array<ExecutedMessage | null> {
   if (typeUrl !== MSG_EXEC_TYPE_URL || execPath.length >= MAX_EXEC_DEPTH) return [{ typeUrl, body, execPath }];
 
   const { msgs } = (body ?? {}) as { msgs?: unknown };
-  if (!Array.isArray(msgs)) return [];
+  if (!Array.isArray(msgs)) return [null];
 
   return msgs.flatMap((inner, position) => {
     const { typeUrl, decoded } = (inner ?? {}) as { typeUrl?: unknown; decoded?: unknown };
-    return typeof typeUrl === "string" && decoded ? toExecutedMessages({ typeUrl, body: decoded }, [...execPath, position]) : [];
+    return typeof typeUrl === "string" && decoded ? toExecutedMessageSlots({ typeUrl, body: decoded }, [...execPath, position]) : [null];
   });
 }

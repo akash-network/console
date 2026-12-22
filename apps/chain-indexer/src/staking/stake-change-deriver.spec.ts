@@ -55,7 +55,7 @@ describe(deriveStakeChanges.name, () => {
     ]);
   });
 
-  it("numbers the movements across the block, reads those sent through authz and skips failed transactions and other messages", () => {
+  it("reads the movements sent through authz and skips failed transactions and other messages", () => {
     const { typeUrl, body } = stakingMessage("MsgUndelegate");
     const block = buildBlock([
       { messages: [redelegation(), { typeUrl: "/cosmos.bank.v1beta1.MsgSend", body: { amount: [] } }] },
@@ -66,9 +66,20 @@ describe(deriveStakeChanges.name, () => {
     expect(deriveStakeChanges(block).changes.map(({ type, txIndex, ordinal }) => [type, txIndex, ordinal])).toEqual([
       ["redelegate_out", 0, 0],
       ["redelegate_in", 0, 1],
-      ["undelegate", 2, 2],
-      ["delegate", 2, 3]
+      ["undelegate", 2, 4],
+      ["delegate", 2, 6]
     ]);
+  });
+
+  it("gives a movement the same ordinal whether or not the messages before it can be read", () => {
+    const { typeUrl, body } = stakingMessage("MsgUndelegate");
+    const ordinalsAfter = (...before: Array<{ typeUrl: string; body: unknown }>) =>
+      deriveStakeChanges(buildBlock([{ messages: [...before, stakingMessage("MsgDelegate")] }])).changes.at(-1)?.ordinal;
+
+    expect(ordinalsAfter(redelegation({ amount: {} }))).toBe(ordinalsAfter(redelegation()));
+    expect(ordinalsAfter({ typeUrl: MSG_EXEC_TYPE_URL, body: { msgs: [{ typeUrl, decoded: null }] } })).toBe(
+      ordinalsAfter({ typeUrl: MSG_EXEC_TYPE_URL, body: { msgs: [{ typeUrl, decoded: body }] } })
+    );
   });
 
   it.each([

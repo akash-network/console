@@ -1,7 +1,8 @@
 import type { stakeChangeType } from "@src/db/schema";
 import { operatorToAccountAddress } from "@src/genesis/genesis-address";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
-import { toExecutedMessages } from "@src/pipeline/msg-exec";
+import type { ExecutedMessage } from "@src/pipeline/msg-exec";
+import { toExecutedMessageSlots } from "@src/pipeline/msg-exec";
 
 export interface StakeChange {
   ordinal: number;
@@ -32,18 +33,28 @@ const MOVEMENTS_BY_MESSAGE_TYPE: Record<string, (body: MessageBody) => Movement[
   "/cosmos.staking.v1beta1.MsgCreateValidator": delegateToOwnValidator
 };
 
-/** Reads the messages rather than the events, because the events of older chain versions don't name the delegator. */
-export function deriveStakeChanges(block: DecodedBlock): StakeChangeBlockChanges {
-  const movements = block.transactions
-    .filter(({ code }) => code === 0)
-    .flatMap(tx =>
-      tx.messages
-        .flatMap(message => toExecutedMessages(message))
-        .flatMap(({ typeUrl, body }) => MOVEMENTS_BY_MESSAGE_TYPE[typeUrl]?.((body ?? {}) as MessageBody) ?? [])
-        .map(movement => ({ ...movement, txIndex: tx.index }))
-    );
+/** A redelegation is the only message that moves stake at two validators. */
+const MAX_MOVEMENTS_PER_MESSAGE = 2;
 
-  return { height: block.height, changes: movements.map((movement, ordinal) => ({ ...movement, ordinal })) };
+/**
+ * Reads the messages rather than the events, because the events of older chain versions don't name the delegator. A movement is numbered by its message's place
+ * in the block, whatever the messages around it are, so a later version that reads more of them gives the stored ones the same ordinals.
+ */
+export function deriveStakeChanges(block: DecodedBlock): StakeChangeBlockChanges {
+  const executed = block.transactions
+    .filter(({ code }) => code === 0)
+    .flatMap(tx => tx.messages.flatMap(message => toExecutedMessageSlots(message)).map(message => ({ txIndex: tx.index, message })));
+
+  return {
+    height: block.height,
+    changes: executed.flatMap(({ txIndex, message }, place) =>
+      movementsOf(message).map((movement, index) => ({ ...movement, txIndex, ordinal: place * MAX_MOVEMENTS_PER_MESSAGE + index }))
+    )
+  };
+}
+
+function movementsOf(message: ExecutedMessage | null): Movement[] {
+  return (message && MOVEMENTS_BY_MESSAGE_TYPE[message.typeUrl]?.((message.body ?? {}) as MessageBody)) ?? [];
 }
 
 export function collectStakeChangeAddresses(blocks: StakeChangeBlockChanges[]): Set<string> {

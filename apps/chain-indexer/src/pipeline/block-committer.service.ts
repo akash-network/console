@@ -527,7 +527,7 @@ export class BlockCommitterService {
 
   /**
    * Interns every address the batch touches — spenders, receivers, correlated counterparties, tx signers,
-   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes, the sink transfer owners and the unbonding delegators —
+   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes, the sink transfer owners, the unbonding delegators, and the delegators and validators of the stake changes —
    * on the base connection before the commit transaction, so the derived rows can reference their
    * account ids by foreign key.
    */
