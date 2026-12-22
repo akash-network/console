@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import type { OrganizationOutput } from "@src/types/organization";
+import type { DEPENDENCIES } from "./useActiveReservations";
+import { isReservationActive, useActiveReservations } from "./useActiveReservations";
+
+import { renderHook } from "@testing-library/react";
+
+describe(useActiveReservations.name, () => {
+  it("returns the team's reservations running today, leaving out ended and upcoming ones", () => {
+    const { result } = setup({ reservations: [ENDED, ACTIVE, UPCOMING] });
+
+    expect(result.current).toEqual([ACTIVE]);
+  });
+
+  it("returns none while the flag is off, even when the team has a running reservation", () => {
+    const { result } = setup({ reservations: [ACTIVE], isEnabled: false });
+
+    expect(result.current).toEqual([]);
+  });
+
+  it("returns none for a personal account or with no organization", () => {
+    expect(setup({ reservations: [ACTIVE], organizationType: "personal" }).result.current).toEqual([]);
+    expect(setup({ reservations: [ACTIVE], organizationType: null }).result.current).toEqual([]);
+  });
+
+  it("returns none when the team's reservations have ended or not started, or haven't loaded", () => {
+    expect(setup({ reservations: [ENDED, UPCOMING] }).result.current).toEqual([]);
+    expect(setup({ reservations: undefined }).result.current).toEqual([]);
+  });
+
+  function setup(input: { reservations: TeamReservation[] | undefined; isEnabled?: boolean; organizationType?: OrganizationOutput["type"] | null }) {
+    const organizationType = input.organizationType === undefined ? "team" : input.organizationType;
+    const dependencies: typeof DEPENDENCIES = {
+      useFlag: () => input.isEnabled ?? true,
+      useActiveOrganization: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+          activeOrganization: organizationType ? mock<OrganizationOutput>({ type: organizationType }) : undefined
+        }),
+      useTeamReservationsQuery: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: input.reservations }),
+      useNow: () => NOW
+    };
+
+    return renderHook(() => useActiveReservations({ dependencies }));
+  }
+});
+
+describe(isReservationActive.name, () => {
+  it("is active from its first day through its last day, and not after", () => {
+    const reservation = { startsAt: "2026-12-01T00:00:00.000Z", endsAt: "2026-12-18T00:00:00.000Z" };
+
+    expect(isReservationActive(reservation, new Date("2026-12-01T00:00:00.000Z"))).toBe(true);
+    expect(isReservationActive(reservation, new Date("2026-11-30T23:59:59.999Z"))).toBe(false);
+    expect(isReservationActive(reservation, new Date("2026-12-18T23:59:59.999Z"))).toBe(true);
+    expect(isReservationActive(reservation, new Date("2026-12-19T00:00:00.000Z"))).toBe(false);
+  });
+});
+
+const NOW = new Date("2026-12-18T12:00:00.000Z");
+
+const ACTIVE: TeamReservation = {
+  id: "reservation-active",
+  providerAddress: "akash1provider",
+  gpuModel: "H100",
+  gpuCount: 16,
+  startsAt: "2026-01-01T00:00:00.000Z",
+  endsAt: "2027-12-31T00:00:00.000Z",
+  monthlyFeeCents: 100
+};
+
+const ENDED: TeamReservation = { ...ACTIVE, id: "reservation-ended", startsAt: "2025-01-01T00:00:00.000Z", endsAt: "2025-12-31T00:00:00.000Z" };
+
+const UPCOMING: TeamReservation = { ...ACTIVE, id: "reservation-upcoming", startsAt: "2027-01-01T00:00:00.000Z" };

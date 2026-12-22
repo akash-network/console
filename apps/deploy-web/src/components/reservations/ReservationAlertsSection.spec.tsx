@@ -1,34 +1,57 @@
 import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { DEPENDENCIES } from "./ReservationAlertsSection";
 import { ReservationAlertsSection } from "./ReservationAlertsSection";
+import { previewAlerts, previewUsage } from "./reservationPreview";
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 describe(ReservationAlertsSection.name, () => {
-  it("renders nothing with the flag off, no reservation, or while they load", () => {
-    expect(setup({ reservations: [RESERVATION], isEnabled: false }).container).toBeEmptyDOMElement();
+  it("renders nothing without a reservation running today, which is all the flag being off ever gives", () => {
     expect(setup({ reservations: [] }).container).toBeEmptyDOMElement();
-    expect(setup({ reservations: undefined }).container).toBeEmptyDOMElement();
   });
 
-  it("lists the idle, overage and ending alerts as a preview, on and not editable yet", () => {
+  it("lists the idle, overage and ending alerts as a preview that sends and saves nothing, all on", () => {
     setup({ reservations: [RESERVATION] });
 
     expect(screen.getByRole("heading", { name: "Reservation alerts" })).toBeInTheDocument();
     expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.getByText("A preview: these alerts don't send anything yet, and turning one on or off isn't saved.")).toBeInTheDocument();
+    expect(screen.getByText("3 of 3 enabled")).toBeInTheDocument();
     const rows = within(screen.getByRole("table", { name: "Reservation alerts" }))
       .getAllByRole("row")
       .slice(1);
     expect(rows.map(row => row.textContent)).toEqual([
-      "Idle GPUsA reserved GPU sits idle for 24 hoursTriggeredDefault",
-      "Usage beyond reservationAnything runs past your reserved GPUsTriggeredDefault",
-      "Reservation ending60 days before the term endsOkDefault"
+      "Idle GPUsA reserved GPU sits idle for 24 hoursTriggered",
+      "Usage beyond reservationAnything runs past your reserved GPUsTriggered",
+      "Reservation ending60 days before Dec 31, 2027Ok"
     ]);
     expect(screen.getByRole("checkbox", { name: "Enable Idle GPUs alert" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Enable Idle GPUs alert" })).toBeDisabled();
+  });
+
+  it("turns an alert off and on again in the page only", async () => {
+    setup({ reservations: [RESERVATION] });
+    const idle = screen.getByRole("checkbox", { name: "Enable Idle GPUs alert" });
+
+    await userEvent.click(idle);
+
+    expect(idle).not.toBeChecked();
+    expect(screen.getByText("2 of 3 enabled")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Enable Reservation ending alert" })).toBeChecked();
+
+    await userEvent.click(idle);
+
+    expect(idle).toBeChecked();
+    expect(screen.getByText("3 of 3 enabled")).toBeInTheDocument();
+  });
+
+  it("shows no preview label once the alerts are real", () => {
+    setup({ reservations: [RESERVATION], isPreview: false });
+
+    expect(screen.queryByText("Preview")).not.toBeInTheDocument();
+    expect(screen.queryByText(/don't send anything yet/)).not.toBeInTheDocument();
   });
 
   it("says balance alerts don't apply to reserved deployments", () => {
@@ -37,10 +60,11 @@ describe(ReservationAlertsSection.name, () => {
     expect(screen.getByText("Deployment Balance alerts don't apply to reserved deployments: they don't draw from a balance.")).toBeInTheDocument();
   });
 
-  function setup(input: { reservations?: TeamReservation[]; isEnabled?: boolean }) {
+  function setup(input: { reservations: TeamReservation[]; isPreview?: boolean }) {
     const dependencies: typeof DEPENDENCIES = {
-      useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
-      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
+      useActiveReservations: () => input.reservations,
+      useReservationUsagePreview: (reservations, now) => ({ data: previewUsage(reservations, now), isPreview: true }),
+      useReservationAlertsPreview: (reservations, usage, now) => ({ data: previewAlerts(reservations, usage, now), isPreview: input.isPreview ?? true }),
       useNow: () => new Date("2026-12-18T12:00:00.000Z")
     };
 

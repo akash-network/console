@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import { PREVIEW_DAYS, previewAlerts, previewUsage } from "./reservationPreview";
+import { PREVIEW_DAYS, previewAlerts, previewUsage, useReservationAlertsPreview, useReservationUsagePreview } from "./reservationPreview";
+
+import { renderHook } from "@testing-library/react";
 
 describe(previewUsage.name, () => {
   it("reserves every GPU for every hour of the last 30 days the term covers", () => {
@@ -73,7 +75,7 @@ describe(previewAlerts.name, () => {
     expect(alerts.map(({ name, when }) => ({ name, when }))).toEqual([
       { name: "Idle GPUs", when: "A reserved GPU sits idle for 24 hours" },
       { name: "Usage beyond reservation", when: "Anything runs past your reserved GPUs" },
-      { name: "Reservation ending", when: "60 days before the term ends" }
+      { name: "Reservation ending", when: "60 days before Dec 31, 2027" }
     ]);
   });
 
@@ -88,9 +90,34 @@ describe(previewAlerts.name, () => {
     expect(statusOf(previewAlerts([], usage, atMidnight), "ending")).toBe("OK");
   });
 
+  it("names the soonest last day in the ending alert, or the term when there is none", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+    const endingSooner = { ...RESERVATION, id: "reservation-2", endsAt: "2027-06-30T00:00:00.000Z" };
+
+    expect(previewAlerts([RESERVATION, endingSooner], usage, NOW).find(alert => alert.id === "ending")?.when).toBe("60 days before Jun 30, 2027");
+    expect(previewAlerts([], usage, NOW).find(alert => alert.id === "ending")?.when).toBe("60 days before the term ends");
+  });
+
   function statusOf(alerts: ReturnType<typeof previewAlerts>, id: string) {
     return alerts.find(alert => alert.id === id)?.status;
   }
+});
+
+describe(useReservationUsagePreview.name, () => {
+  it("hands back the previewed usage, marked as a preview", () => {
+    const { result } = renderHook(() => useReservationUsagePreview([RESERVATION], NOW));
+
+    expect(result.current).toEqual({ data: previewUsage([RESERVATION], NOW), isPreview: true });
+  });
+});
+
+describe(useReservationAlertsPreview.name, () => {
+  it("hands back the previewed alerts, marked as a preview", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+    const { result } = renderHook(() => useReservationAlertsPreview([RESERVATION], usage, NOW));
+
+    expect(result.current).toEqual({ data: previewAlerts([RESERVATION], usage, NOW), isPreview: true });
+  });
 });
 
 const NOW = new Date("2026-12-18T12:00:00.000Z");

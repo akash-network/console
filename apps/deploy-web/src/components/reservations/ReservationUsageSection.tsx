@@ -3,30 +3,30 @@ import type { FC } from "react";
 import { Badge, Card } from "@akashnetwork/ui/components";
 
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
-import { useFlag } from "@src/hooks/useFlag";
+import { useActiveReservations } from "@src/hooks/useActiveReservations";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { formatDay, timeLeft, useNow } from "./reservationFormat";
 import type { UsagePreview } from "./reservationPreview";
-import { PREVIEW_DAYS, previewUsage } from "./reservationPreview";
+import { PREVIEW_DAYS, useReservationUsagePreview } from "./reservationPreview";
 
-export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useNow };
+export const DEPENDENCIES = { useActiveReservations, useReservationUsagePreview, useNow };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
+/** Shown only to a team with a reservation running today and the reservations flag on; anyone else sees Usage as it was. */
 export const ReservationUsageSection: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
-  const isEnabled = d.useFlag("reservations");
-  const { data: reservations } = d.useTeamReservationsQuery();
+  const reservations = d.useActiveReservations();
   const now = d.useNow();
+  const { data: usage, isPreview } = d.useReservationUsagePreview(reservations, now);
 
-  if (!isEnabled || !reservations?.length) return null;
+  if (!reservations.length) return null;
 
-  const usage = previewUsage(reservations, now);
   const lastEnd = [...reservations].map(({ endsAt }) => endsAt).sort()[reservations.length - 1];
 
   return (
-    <SettingsSection title="Reservation" aside={<PreviewBadge />}>
+    <SettingsSection title="Reservation" aside={isPreview && <PreviewBadge />}>
       <div className="flex flex-col gap-4">
+        {isPreview && <p className="text-xs text-muted-foreground">Sample numbers built from your reservation, not your team&apos;s real usage yet.</p>}
         <UsageTiles usage={usage} lastEnd={lastEnd} now={now} />
         <DailyUsageChart usage={usage} />
         <ProviderUsageList usage={usage} />
@@ -38,7 +38,7 @@ export const ReservationUsageSection: FC<Props> = ({ dependencies: d = DEPENDENC
 function PreviewBadge() {
   return (
     <Badge variant="outline" title="Sample numbers until reservation usage is tracked">
-      Preview
+      Preview data
     </Badge>
   );
 }
@@ -48,7 +48,7 @@ function UsageTiles({ usage, lastEnd, now }: { usage: UsagePreview; lastEnd: Tea
   const tiles = [
     { label: "GPU hours used", value: formatHours(usage.usedGpuHours), caption: `of ${formatHours(usage.reservedGpuHours)} reserved · ${usedShare}%` },
     { label: "Idle GPU hours", value: formatHours(usage.idleGpuHours), caption: "Reserved but not running" },
-    { label: "Beyond reservation", value: `${formatHours(usage.beyondGpuHours)} hrs`, caption: "Billed on the next invoice" },
+    { label: "Beyond reservation", value: `${formatHours(usage.beyondGpuHours)} hrs`, caption: "Run past your reserved GPUs" },
     { label: "Term left", value: timeLeft(lastEnd, now), caption: `Ends ${formatDay(lastEnd)}` }
   ];
 

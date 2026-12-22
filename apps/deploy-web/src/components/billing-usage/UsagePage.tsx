@@ -27,10 +27,8 @@ export const UsagePage: FC = () => {
               />
             }
           >
-            <div className="space-y-8">
-              <ReservationUsageSection />
-              <UsageView {...props} />
-            </div>
+            <ReservationUsageSection />
+            <UsageView {...props} />
           </SettingsLayout>
         )}
       </UsageContainer>

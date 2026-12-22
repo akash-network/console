@@ -1,28 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import { previewUsage } from "./reservationPreview";
 import type { DEPENDENCIES } from "./ReservationUsageSection";
 import { ReservationUsageSection } from "./ReservationUsageSection";
 
 import { render, screen, within } from "@testing-library/react";
 
 describe(ReservationUsageSection.name, () => {
-  it("renders nothing with the flag off, no reservation, or while they load", () => {
-    expect(setup({ reservations: [RESERVATION], isEnabled: false }).container).toBeEmptyDOMElement();
+  it("renders nothing without a reservation running today, which is all the flag being off ever gives", () => {
     expect(setup({ reservations: [] }).container).toBeEmptyDOMElement();
-    expect(setup({ reservations: undefined }).container).toBeEmptyDOMElement();
   });
 
   it("labels the section a preview and shows hours used of reserved, idle hours, hours beyond and the term left", () => {
     setup({ reservations: [RESERVATION] });
 
     expect(screen.getByRole("heading", { name: "Reservation" })).toBeInTheDocument();
-    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.getByText("Preview data")).toBeInTheDocument();
+    expect(screen.getByText("Sample numbers built from your reservation, not your team's real usage yet.")).toBeInTheDocument();
     expect(tile("GPU hours used")).toHaveTextContent("5,702of 11,520 reserved · 49%");
     expect(tile("Idle GPU hours")).toHaveTextContent("5,818Reserved but not running");
-    expect(tile("Beyond reservation")).toHaveTextContent("58 hrsBilled on the next invoice");
+    expect(tile("Beyond reservation")).toHaveTextContent("58 hrsRun past your reserved GPUs");
     expect(tile("Term left")).toHaveTextContent("12 monthsEnds Dec 31, 2027");
+  });
+
+  it("shows no preview label once the data is real", () => {
+    setup({ reservations: [RESERVATION], isPreview: false });
+
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not your team's real usage yet/)).not.toBeInTheDocument();
   });
 
   it("reads the term left from the reservation that ends last, and 0% of nothing reserved yet", () => {
@@ -60,10 +66,10 @@ describe(ReservationUsageSection.name, () => {
     return screen.getByRole("group", { name: label });
   }
 
-  function setup(input: { reservations?: TeamReservation[]; isEnabled?: boolean }) {
+  function setup(input: { reservations: TeamReservation[]; isPreview?: boolean }) {
     const dependencies: typeof DEPENDENCIES = {
-      useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
-      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
+      useActiveReservations: () => input.reservations,
+      useReservationUsagePreview: (reservations, now) => ({ data: previewUsage(reservations, now), isPreview: input.isPreview ?? true }),
       useNow: () => new Date("2026-12-18T12:00:00.000Z")
     };
 

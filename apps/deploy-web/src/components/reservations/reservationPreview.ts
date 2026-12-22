@@ -1,5 +1,5 @@
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import { termEnd } from "./reservationFormat";
+import { formatDay, termEnd } from "./reservationFormat";
 
 export const PREVIEW_DAYS = 30;
 export const ENDING_NOTICE_DAYS = 60;
@@ -21,6 +21,8 @@ export type UsagePreview = {
   days: DailyUsage[];
   providers: ProviderUsage[];
 };
+
+export type PreviewResult<T> = { data: T; isPreview: boolean };
 
 export type AlertState = "OK" | "TRIGGERED";
 export type ReservationAlertPreview = { id: "idle" | "beyond" | "ending"; name: string; when: string; status: AlertState };
@@ -60,10 +62,20 @@ export function previewAlerts(reservations: TeamReservation[], usage: UsagePrevi
     {
       id: "ending",
       name: "Reservation ending",
-      when: `${ENDING_NOTICE_DAYS} days before the term ends`,
+      when: nextEnd ? `${ENDING_NOTICE_DAYS} days before ${formatDay(nextEnd)}` : `${ENDING_NOTICE_DAYS} days before the term ends`,
       status: now.getTime() >= noticeAt ? "TRIGGERED" : "OK"
     }
   ];
+}
+
+/** No API reports usage per reservation yet, so the page reads previewUsage through this hook until one does. */
+export function useReservationUsagePreview(reservations: TeamReservation[], now: Date): PreviewResult<UsagePreview> {
+  return { data: previewUsage(reservations, now), isPreview: true };
+}
+
+/** No API stores reservation alerts yet, so the page reads previewAlerts through this hook until one does. */
+export function useReservationAlertsPreview(reservations: TeamReservation[], usage: UsagePreview, now: Date): PreviewResult<ReservationAlertPreview[]> {
+  return { data: previewAlerts(reservations, usage, now), isPreview: true };
 }
 
 function dailyUsageOf(reservation: TeamReservation, dayStarts: number[]): { used: number; reserved: number }[] {
