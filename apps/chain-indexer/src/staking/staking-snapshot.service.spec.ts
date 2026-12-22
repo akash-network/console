@@ -1,5 +1,6 @@
 import { toBase64 } from "@cosmjs/encoding";
 import { PubKey as Ed25519PubKey } from "cosmjs-types/cosmos/crypto/ed25519/keys";
+import { QueryValidatorCommissionResponse, QueryValidatorOutstandingRewardsResponse } from "cosmjs-types/cosmos/distribution/v1beta1/query";
 import {
   QueryValidatorDelegationsResponse,
   QueryValidatorsResponse,
@@ -16,6 +17,7 @@ import type { LoggerService } from "@src/providers/logging.provider";
 import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 import { VALIDATOR_DELEGATIONS_PATH, VALIDATOR_UNBONDING_PATH, VALIDATORS_PATH } from "@src/staking/staking-query";
 import { StakingSnapshotService } from "@src/staking/staking-snapshot.service";
+import { VALIDATOR_COMMISSION_PATH, VALIDATOR_OUTSTANDING_REWARDS_PATH } from "@src/staking/validator-rewards-query";
 
 import { rowsFor } from "@test/fakes/build-tx-fake";
 
@@ -110,6 +112,23 @@ describe(StakingSnapshotService.name, () => {
         balance: "500000"
       }
     ]);
+  });
+
+  it("stores each validator's own outstanding rewards and commission, read at the snapshot height", async () => {
+    const { service, inserts, rpc } = setup({
+      [VALIDATORS_PATH]: [validatorsResponse(["a", "b", "c"].map(name => validator({ operatorAddress: `akashvaloper1${name}` })))],
+      [VALIDATOR_OUTSTANDING_REWARDS_PATH]: ["10", "20"].map(outstandingRewardsResponse),
+      [VALIDATOR_COMMISSION_PATH]: ["1", "2"].map(commissionResponse)
+    });
+
+    await service.snapshot(1000);
+
+    expect(rowsFor(inserts, Validators).map(row => [row.operatorAddress, row.outstandingRewards, row.accumulatedCommission])).toEqual([
+      ["akashvaloper1a", [{ denom: "uakt", amount: "10.000000000000000000" }], [{ denom: "uakt", amount: "1.000000000000000000" }]],
+      ["akashvaloper1b", [{ denom: "uakt", amount: "20.000000000000000000" }], [{ denom: "uakt", amount: "2.000000000000000000" }]],
+      ["akashvaloper1c", [], []]
+    ]);
+    expect(new Set(rpc.abciQuery.mock.calls.map(([, , height]) => height))).toEqual(new Set([1000]));
   });
 
   it("follows the pagination cursor across validator pages", async () => {
@@ -259,6 +278,20 @@ function delegationsResponse(delegations: { delegatorAddress: string; validatorA
       })
     ).finish()
   );
+}
+
+function outstandingRewardsResponse(uakt: string): string {
+  const response = QueryValidatorOutstandingRewardsResponse.fromPartial({
+    rewards: { rewards: [{ denom: "uakt", amount: uakt.padEnd(uakt.length + 18, "0") }] }
+  });
+  return toBase64(QueryValidatorOutstandingRewardsResponse.encode(response).finish());
+}
+
+function commissionResponse(uakt: string): string {
+  const response = QueryValidatorCommissionResponse.fromPartial({
+    commission: { commission: [{ denom: "uakt", amount: uakt.padEnd(uakt.length + 18, "0") }] }
+  });
+  return toBase64(QueryValidatorCommissionResponse.encode(response).finish());
 }
 
 function unbondingResponse(

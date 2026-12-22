@@ -4,7 +4,8 @@ import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
 import type { ValidatorProposalVotes } from "@src/http-schemas/validator-voting-record.schema";
-import type { Validator, ValidatorDetail } from "@src/http-schemas/validators.schema";
+import type { Validator, ValidatorBlocks, ValidatorDetail } from "@src/http-schemas/validators.schema";
+import { ValidatorBlocksService } from "@src/services/validator-blocks/validator-blocks.service";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
 import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
@@ -41,6 +42,10 @@ describe("validatorsRouter", () => {
       minSelfDelegation: "1",
       unbondingHeight: null,
       unbondingTime: null,
+      inactiveSince: null,
+      selfDelegation: "1000000",
+      outstandingRewards: [{ denom: "uakt", amount: "12.500000000000000000" }],
+      accumulatedCommission: null,
       delegatorCount: 3,
       recentBlocks: { window: 10000, proposed: 12, signatures: [{ height: 99, signature: "missed", proposed: false }] }
     };
@@ -52,6 +57,23 @@ describe("validatorsRouter", () => {
     expect(await found.json()).toEqual({ data: validator });
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual(expect.objectContaining({ code: "not_found" }));
+  });
+
+  it("lists the blocks a validator proposed and answers 404 for one that is not indexed", async () => {
+    const { app, validatorBlocks } = setup();
+    const blocks: ValidatorBlocks = { blocks: [{ height: 9, datetime: "2026-12-01T00:00:00.000Z", hash: "AB", transactionCount: 1 }], nextCursor: 9 };
+    validatorBlocks.list.mockResolvedValueOnce(blocks).mockResolvedValueOnce(null);
+
+    const found = await app.request(`/v1/validators/${OPERATOR}/blocks`);
+    const missing = await app.request(`/v1/validators/${OPERATOR}/blocks?limit=5&before=10`);
+
+    expect(await found.json()).toEqual({ data: blocks });
+    expect(missing.status).toBe(404);
+    expect(validatorBlocks.list.mock.calls).toEqual([
+      [OPERATOR, { limit: 20 }],
+      [OPERATOR, { limit: 5, before: 10 }]
+    ]);
+    expect((await app.request(`/v1/validators/${OPERATOR}/blocks?limit=101`)).status).toBe(400);
   });
 
   it("lists what a validator did with each proposal and answers 404 for one that is not indexed", async () => {
@@ -85,7 +107,9 @@ describe("validatorsRouter", () => {
     container.registerInstance(ValidatorQueryService, validatorQuery);
     const votingRecord = mock<ValidatorVotingRecordService>();
     container.registerInstance(ValidatorVotingRecordService, votingRecord);
-    return { app: createApp("api"), validatorQuery, votingRecord };
+    const validatorBlocks = mock<ValidatorBlocksService>();
+    container.registerInstance(ValidatorBlocksService, validatorBlocks);
+    return { app: createApp("api"), validatorQuery, votingRecord, validatorBlocks };
   }
 
   function buildValidator(): Validator {

@@ -280,7 +280,7 @@ describe("akash provider schema", () => {
     expect(config.columns.map(column => column.name)).toEqual(expect.arrayContaining(["value", "height"]));
   });
 
-  it("orders blocks by time in a b-tree and hashes their hash, so both the first block after an instant and a block by hash are one index lookup", () => {
+  it("orders blocks by time in a b-tree and hashes their hash, so the first block after an instant, a block by hash and the blocks one validator proposed are one index lookup", () => {
     const indexes = getTableConfig(Blocks).indexes.map(index => ({
       name: index.config.name,
       columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
@@ -289,7 +289,8 @@ describe("akash provider schema", () => {
 
     expect(indexes).toEqual([
       { name: "blocks_datetime_idx", columns: ["datetime"], method: "btree" },
-      { name: "blocks_hash_idx", columns: ["hash"], method: "hash" }
+      { name: "blocks_hash_idx", columns: ["hash"], method: "hash" },
+      { name: "blocks_proposer_address_height_idx", columns: ["proposer_address", "height"], method: "btree" }
     ]);
   });
 

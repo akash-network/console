@@ -38,7 +38,11 @@ export const Blocks = cosmosSchema.table(
     proposerAddress: text("proposer_address").notNull(),
     txCount: integer("tx_count").notNull()
   },
-  t => [index("blocks_datetime_idx").on(t.datetime), index("blocks_hash_idx").using("hash", t.hash)]
+  t => [
+    index("blocks_datetime_idx").on(t.datetime),
+    index("blocks_hash_idx").using("hash", t.hash),
+    index("blocks_proposer_address_height_idx").on(t.proposerAddress, t.height)
+  ]
 );
 
 export interface FeeCoin {
@@ -256,6 +260,9 @@ export const Validators = cosmosSchema.table("validators", {
   delegatorShares: numeric("delegator_shares", { precision: 38, scale: 18 }),
   unbondingHeight: bigint("unbonding_height", { mode: "number" }),
   unbondingTime: timestamp("unbonding_time", { withTimezone: true }),
+  /** Rewards the chain holds for the validator and its delegators, the validator's own commission included. */
+  outstandingRewards: jsonb("outstanding_rewards").$type<FeeCoin[]>(),
+  accumulatedCommission: jsonb("accumulated_commission").$type<FeeCoin[]>(),
   /** Resolved by the jobs role from the on-chain `identity` (a Keybase key suffix); the staking snapshot never touches these. */
   keybaseUsername: text("keybase_username"),
   keybaseAvatarUrl: text("keybase_avatar_url")

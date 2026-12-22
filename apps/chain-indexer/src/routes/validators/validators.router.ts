@@ -5,11 +5,14 @@ import { ListValidatorProposalVotesResponseSchema } from "@src/http-schemas/vali
 import {
   GetValidatorParamsSchema,
   GetValidatorResponseSchema,
+  ListValidatorBlocksQuerySchema,
+  ListValidatorBlocksResponseSchema,
   ListValidatorsQuerySchema,
   ListValidatorsResponseSchema
 } from "@src/http-schemas/validators.schema";
 import { createRoute } from "@src/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
+import { ValidatorBlocksService } from "@src/services/validator-blocks/validator-blocks.service";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
 import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
@@ -72,6 +75,39 @@ validatorsRouter.openapi(getValidatorRoute, async function routeGetValidator(c) 
     throw createError(404, "Validator not found");
   }
   return c.json({ data: validator }, 200);
+});
+
+const listValidatorBlocksRoute = createRoute({
+  method: "get",
+  path: "/v1/validators/{operatorAddress}/blocks",
+  operationId: "listValidatorBlocks",
+  summary: "List the blocks a validator proposed",
+  tags: ["Validators"],
+  request: {
+    params: GetValidatorParamsSchema,
+    query: ListValidatorBlocksQuerySchema
+  },
+  responses: {
+    200: {
+      description: "The blocks the validator proposed, newest first",
+      content: {
+        "application/json": {
+          schema: ListValidatorBlocksResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed validator has that operator address"
+    }
+  }
+});
+
+validatorsRouter.openapi(listValidatorBlocksRoute, async function routeListValidatorBlocks(c) {
+  const blocks = await container.resolve(ValidatorBlocksService).list(c.req.valid("param").operatorAddress, c.req.valid("query"));
+  if (!blocks) {
+    throw createError(404, "Validator not found");
+  }
+  return c.json({ data: blocks }, 200);
 });
 
 const listValidatorProposalVotesRoute = createRoute({

@@ -323,6 +323,13 @@
       "when": 1797969039356,
       "tag": "0045_proposal_live_tally",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797971102680,
+      "tag": "0046_validator_rewards",
+      "breakpoints": true
     }
   ]
 }
