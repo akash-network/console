@@ -53,7 +53,20 @@ export const envSchema = z.object({
     .number()
     .int()
     .nonnegative()
-    .default(24 * 60 * ONE_MINUTE)
+    .default(24 * 60 * ONE_MINUTE),
+  PROVIDER_ENRICHMENT_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(30 * ONE_MINUTE),
+  PROVIDER_ENRICHMENT_CONCURRENCY: z.coerce.number().int().positive().default(10),
+  PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  IP_GEOLOCATION_DATABASE_BASE_URL: z.string().url().default("https://download.db-ip.com/free"),
+  IP_GEOLOCATION_DATABASE_DOWNLOAD_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(5 * ONE_MINUTE)
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

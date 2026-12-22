@@ -43,6 +43,13 @@
       "when": 1787764005445,
       "tag": "0005_add_incident_last_attempt_at",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797794468181,
+      "tag": "0006_add_provider_versions_and_location",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ import { providerInventory } from "@src/model-schemas/provider-inventory/provide
 import { type Database, PG_CLIENT } from "@src/providers/postgres.provider";
 import type { ChainProvider } from "@src/types/chain-provider";
 import { ClusterState } from "@src/types/inventory";
+import type { ProviderLocation, ProviderToEnrich, ProviderVersions } from "@src/types/provider-enrichment";
 import { DbDriver } from "../db-driver/db-driver";
 import { mapToStoredClusterState } from "./stored-cluster-state-mapper/stored-cluster-state-mapper";
 
@@ -125,6 +126,49 @@ export class ProviderInventoryRepository {
         updatedAt: rawSql`now()`
       })
       .where(eq(providerInventory.owner, provider.owner));
+  }
+
+  async findOnlineProvidersToEnrich(): Promise<ProviderToEnrich[]> {
+    return await this.#driver
+      .getDb()
+      .select({ owner: providerInventory.owner, hostUri: providerInventory.hostUri, ip: providerInventory.ip })
+      .from(providerInventory)
+      .where(eq(providerInventory.isOnline, true))
+      .orderBy(providerInventory.owner);
+  }
+
+  /** Leaves `updated_at` alone because `bulkMarkOffline` reads it as the time of the last stream write. */
+  async updateVersions(owner: string, versions: ProviderVersions): Promise<void> {
+    await this.#driver
+      .getDb()
+      .update(providerInventory)
+      .set({ akashVersion: versions.akashVersion, cosmosSdkVersion: versions.cosmosSdkVersion, versionsCheckedAt: rawSql`now()` })
+      .where(eq(providerInventory.owner, owner));
+  }
+
+  async updateLocation(owner: string, location: ProviderLocation): Promise<void> {
+    await this.#driver
+      .getDb()
+      .update(providerInventory)
+      .set({
+        ip: location.ip,
+        ipRegion: location.region,
+        ipRegionCode: location.regionCode,
+        ipCountry: location.country,
+        ipCountryCode: location.countryCode,
+        ipLat: String(location.lat),
+        ipLon: String(location.lon),
+        locationCheckedAt: rawSql`now()`
+      })
+      .where(eq(providerInventory.owner, owner));
+  }
+
+  async markLocationChecked(owner: string): Promise<void> {
+    await this.#driver
+      .getDb()
+      .update(providerInventory)
+      .set({ locationCheckedAt: rawSql`now()` })
+      .where(eq(providerInventory.owner, owner));
   }
 
   async bulkUpsertProviders(providers: ChainProvider[]): Promise<Pick<ProviderInventory, "owner">[]> {

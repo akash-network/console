@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 import { jsonbBigint } from "@src/lib/jsonb-bigint/jsonb-bigint.column";
 
@@ -48,6 +48,19 @@ export const providerInventory = pgTable(
     selfAttributes: jsonbBigint("self_attributes").notNull().default([]),
     signedAttributes: jsonbBigint("signed_attributes").notNull().default([]),
     auditedBy: text("audited_by").array().notNull().default([]),
+
+    akashVersion: text("akash_version"),
+    cosmosSdkVersion: text("cosmos_sdk_version"),
+    versionsCheckedAt: timestamp("versions_checked_at", { withTimezone: true }),
+
+    ip: text("ip"),
+    ipRegion: text("ip_region"),
+    ipRegionCode: text("ip_region_code"),
+    ipCountry: text("ip_country"),
+    ipCountryCode: text("ip_country_code"),
+    ipLat: numeric("ip_lat"),
+    ipLon: numeric("ip_lon"),
+    locationCheckedAt: timestamp("location_checked_at", { withTimezone: true }),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
