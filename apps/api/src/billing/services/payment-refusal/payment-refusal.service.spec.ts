@@ -54,7 +54,7 @@ describe(PaymentRefusalService.name, () => {
       const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: REFUSALS_PER_PAYMENT_METHOD }, (_, index) =>
-          createTestPaymentIntent({
+          createConsolePaymentIntent({
             status: "requires_payment_method",
             created: secondsAgo(60 + index),
             payment_method: paymentMethodId,
@@ -72,7 +72,7 @@ describe(PaymentRefusalService.name, () => {
       const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
-          createTestPaymentIntent({
+          createConsolePaymentIntent({
             status: "requires_payment_method",
             created: secondsAgo(60 + index),
             payment_method: paymentMethodId,
@@ -88,7 +88,7 @@ describe(PaymentRefusalService.name, () => {
       const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: REFUSALS_PER_PAYMENT_METHOD }, (_, index) =>
-          createTestPaymentIntent({
+          createConsolePaymentIntent({
             status: "requires_payment_method",
             created: secondsAgo(60 + index),
             payment_method: paymentMethodId,
@@ -106,11 +106,34 @@ describe(PaymentRefusalService.name, () => {
       const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
-          refused({ paymentMethodId, secondsAgo: 60 + index, metadata: { [AUTO_RECHARGE_METADATA_KEY]: "true" } })
+          refused({ paymentMethodId, secondsAgo: 60 + index, metadata: { ...createConsoleMetadata(), [AUTO_RECHARGE_METADATA_KEY]: "true" } })
         )
       });
 
       expect(await service.findRecentRefusals(customerId)).toEqual({ refusedPaymentMethodIds: [], pausedUntil: null });
+    });
+
+    it("ignores refusals of payments Console did not create", async () => {
+      const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
+      const { service, customerId } = setup({
+        paymentIntents: Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refused({ paymentMethodId, secondsAgo: 60 + index, metadata: {} }))
+      });
+
+      expect(await service.findRecentRefusals(customerId)).toEqual({ refusedPaymentMethodIds: [], pausedUntil: null });
+    });
+
+    it("keeps refusals when the later payment that succeeded was not created by Console", async () => {
+      const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
+      const { service, customerId } = setup({
+        paymentIntents: [
+          succeeded({ secondsAgo: 30, metadata: {} }),
+          ...Array.from({ length: REFUSALS_PER_PAYMENT_METHOD }, (_, index) => refused({ paymentMethodId, secondsAgo: 60 + index }))
+        ]
+      });
+
+      const { refusedPaymentMethodIds } = await service.findRecentRefusals(customerId);
+
+      expect(refusedPaymentMethodIds).toEqual([paymentMethodId]);
     });
 
     it("forgets refusals once a later payment succeeds", async () => {
@@ -143,7 +166,7 @@ describe(PaymentRefusalService.name, () => {
       const paymentMethodId = `pm_${faker.string.alphanumeric(10)}`;
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
-          createTestPaymentIntent({ status: "requires_action", created: secondsAgo(60 + index), payment_method: paymentMethodId })
+          createConsolePaymentIntent({ status: "requires_action", created: secondsAgo(60 + index), payment_method: paymentMethodId })
         )
       });
 
@@ -176,7 +199,7 @@ describe(PaymentRefusalService.name, () => {
     it("counts a refusal without a known payment method towards the pause", async () => {
       const { service, customerId } = setup({
         paymentIntents: Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
-          createTestPaymentIntent({
+          createConsolePaymentIntent({
             status: "requires_payment_method",
             created: secondsAgo(60 + index),
             payment_method: null,
@@ -236,23 +259,32 @@ describe(PaymentRefusalService.name, () => {
   }
 
   function refused(input: { paymentMethodId: string; secondsAgo: number; metadata?: Record<string, string> }) {
-    return createTestPaymentIntent({
+    return createConsolePaymentIntent({
       id: `pi_${faker.string.alphanumeric(14)}`,
       status: "requires_payment_method",
       created: secondsAgo(input.secondsAgo),
       payment_method: null,
-      metadata: input.metadata ?? {},
+      metadata: input.metadata ?? createConsoleMetadata(),
       last_payment_error: { type: "card_error", code: "card_declined", payment_method: { id: input.paymentMethodId } as Stripe.PaymentMethod }
     });
   }
 
-  function succeeded(input: { secondsAgo: number }) {
-    return createTestPaymentIntent({
+  function succeeded(input: { secondsAgo: number; metadata?: Record<string, string> }) {
+    return createConsolePaymentIntent({
       id: `pi_${faker.string.alphanumeric(14)}`,
       status: "succeeded",
       created: secondsAgo(input.secondsAgo),
-      payment_method: `pm_${faker.string.alphanumeric(10)}`
+      payment_method: `pm_${faker.string.alphanumeric(10)}`,
+      metadata: input.metadata ?? createConsoleMetadata()
     });
+  }
+
+  function createConsolePaymentIntent(overrides: Partial<Stripe.PaymentIntent>) {
+    return createTestPaymentIntent({ metadata: createConsoleMetadata(), ...overrides });
+  }
+
+  function createConsoleMetadata() {
+    return { internal_transaction_id: faker.string.uuid() };
   }
 
   function setup(input: { paymentIntents: Stripe.PaymentIntent[]; now?: Date }) {
