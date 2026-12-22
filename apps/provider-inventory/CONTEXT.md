@@ -39,8 +39,12 @@ One continuous stretch of a provider not answering, stored as a row in `provider
 _Avoid_: downtime, outage record
 
 **dead provider**:
-A provider still registered on chain whose **incident** has been open longer than `DEAD_PROVIDER_UPDATED_THRESHOLD_MS` and whose chain record has not changed since. Dropped from the regular **discovery loop** so it cannot crowd out healthy providers, and re-dialled once every `DEAD_PROVIDER_RETRY_INTERVAL_MS` so a recovery still closes its incident.
+A provider still registered on chain whose **incident** has been open longer than `DEAD_PROVIDER_UPDATED_THRESHOLD_MS` and whose chain record has not changed since. Counted in the `dead` gauge. Like every provider with an open **incident**, it is re-dialled on the **redial backoff** so a recovery still closes its incident.
 _Avoid_: gone provider, stale provider
+
+**redial backoff**:
+How long the **discovery loop** waits before re-dialling an unreachable provider whose chain record has not changed: as long as its **incident** had lasted at the last attempt, so the gap doubles each time, kept between `OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS` and `OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS` and shortened by up to a fifth of random jitter. The cap must stay under the freshness window `apps/api` applies to `last_attempt_at`.
+_Avoid_: retry interval
 
 **ongoing outage**:
 What `GET /v1/provider-outages` reports — an open **incident** older than the age the caller asks for, paired with the provider's address and `host_uri`. Consumers (today: `apps/api`) use it to decide whether a deployment's provider has been dark long enough to act on.
