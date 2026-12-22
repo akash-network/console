@@ -10,10 +10,16 @@ export const DEPENDENCIES = { DeploymentAlerts };
 export interface DeploymentNotificationsSectionProps {
   deployment: DeploymentDto;
   isEnabled: boolean;
+  isReserved?: boolean;
   dependencies?: typeof DEPENDENCIES;
 }
 
-export const DeploymentNotificationsSection: FC<DeploymentNotificationsSectionProps> = ({ deployment, isEnabled, dependencies: d = DEPENDENCIES }) => {
+export const DeploymentNotificationsSection: FC<DeploymentNotificationsSectionProps> = ({
+  deployment,
+  isEnabled,
+  isReserved = false,
+  dependencies: d = DEPENDENCIES
+}) => {
   if (!isEnabled) {
     return (
       <div className="flex items-center gap-3 rounded-xl border bg-card px-5 py-4 text-[13px] text-muted-foreground sm:px-[22px]">
@@ -23,5 +29,13 @@ export const DeploymentNotificationsSection: FC<DeploymentNotificationsSectionPr
     );
   }
 
-  return <d.DeploymentAlerts deployment={deployment} onStateChange={() => undefined} />;
+  const alerts = <d.DeploymentAlerts deployment={deployment} onStateChange={() => undefined} />;
+  if (!isReserved) return alerts;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-[13px] text-muted-foreground">Low-balance alerts don&apos;t apply to reserved deployments.</p>
+      {alerts}
+    </div>
+  );
 };

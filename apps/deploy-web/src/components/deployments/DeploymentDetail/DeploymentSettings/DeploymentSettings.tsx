@@ -2,6 +2,9 @@
 import type { FC } from "react";
 
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
+import { ReservedDeploymentBilling } from "@src/components/reservations/ReservedDeploymentBilling";
+import { describeGpus, reservedGpuCount } from "@src/components/reservations/reservedDeployments";
+import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
 import { useUser } from "@src/hooks/useUser";
 import { useDeploymentSettingQuery } from "@src/queries/deploymentSettingsQuery";
@@ -14,6 +17,8 @@ export const DEPENDENCIES = {
   useUser,
   useDeploymentSettingQuery,
   DeploymentBillingSection,
+  ReservedDeploymentBilling,
+  useDeploymentReservation,
   DeploymentNotificationsSection,
   DeploymentDangerZone,
   useCanManageDeployment
@@ -33,22 +38,27 @@ export const DeploymentSettings: FC<DeploymentSettingsProps> = ({ deployment, le
   const { canManage } = d.useCanManageDeployment(deployment.dseq);
   const { data: settings } = d.useDeploymentSettingQuery({ dseq: deployment.dseq });
   const showsBillingSection = !!settings?.runtimeLimitHours;
+  const reservation = d.useDeploymentReservation(leases);
+  const reservedGpus = reservation && describeGpus(reservedGpuCount(reservation, leases ?? []), reservation.gpuModel);
 
   return (
     <div className="space-y-7">
-      {showsBillingSection && canManage && (
+      {(showsBillingSection || reservation) && canManage && (
         <SettingsSection title="Billing">
-          <d.DeploymentBillingSection deployment={deployment} leases={leases} onFundsChanged={onDeploymentChange} />
+          <div className="space-y-4">
+            {reservation && <d.ReservedDeploymentBilling reservation={reservation} leases={leases ?? []} hasRuntimeLimit={showsBillingSection} />}
+            {showsBillingSection && <d.DeploymentBillingSection deployment={deployment} leases={leases} onFundsChanged={onDeploymentChange} />}
+          </div>
         </SettingsSection>
       )}
 
       <SettingsSection title="Notifications">
-        <d.DeploymentNotificationsSection deployment={deployment} isEnabled={isAlertsEnabled} />
+        <d.DeploymentNotificationsSection deployment={deployment} isEnabled={isAlertsEnabled} isReserved={!!reservation} />
       </SettingsSection>
 
       {isActive && canManage && (
         <SettingsSection title="Danger zone" destructive>
-          <d.DeploymentDangerZone deployment={deployment} onClosed={onDeploymentChange} />
+          <d.DeploymentDangerZone deployment={deployment} onClosed={onDeploymentChange} reservedGpus={reservedGpus} />
         </SettingsSection>
       )}
     </div>

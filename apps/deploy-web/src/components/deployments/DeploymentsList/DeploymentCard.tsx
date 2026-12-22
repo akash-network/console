@@ -2,10 +2,13 @@
 import type { FC } from "react";
 import { useState } from "react";
 import { Card, Checkbox } from "@akashnetwork/ui/components";
+import { Server } from "lucide-react";
 import Link from "next/link";
 
 import { DeploymentGitSource } from "@src/components/apps/DeploymentGitSource/DeploymentGitSource";
 import { DeploymentProjectChip } from "@src/components/projects/DeploymentProjectChip/DeploymentProjectChip";
+import { reservationProviderName } from "@src/components/reservations/reservedDeployments";
+import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { useDeploymentStatus } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import type { ApiProviderList } from "@src/types/provider";
@@ -22,6 +25,7 @@ import { useDeploymentReachability } from "./useDeploymentReachability";
 export const DEPENDENCIES = {
   useDeploymentReachability,
   useDeploymentStatus,
+  useDeploymentReservation,
   DeploymentStatusBadge,
   DeploymentRecoveryAction,
   DeploymentBadges,
@@ -58,6 +62,7 @@ export const DeploymentCard: FC<DeploymentCardProps> = ({
 }) => {
   const { leases, workload, endpoints, isLoadingEndpoints, unreachableReason } = d.useDeploymentReachability({ deployment, providers });
   const status = d.useDeploymentStatus({ dseq: deployment.dseq, state: deployment.state, leases, workload });
+  const reservation = d.useDeploymentReservation(leases);
   const [isShowingEndpoints, setIsShowingEndpoints] = useState(false);
   const toggleEndpoints = () => setIsShowingEndpoints(current => !current);
   /** Endpoints can drop below the count that draws the toggle while the panel is open, which would strand it with nothing left to close it. */
@@ -73,6 +78,12 @@ export const DeploymentCard: FC<DeploymentCardProps> = ({
             </Link>
             <d.DeploymentProjectChip projectId={deployment.projectId} />
             <d.DeploymentGitSource dseq={deployment.dseq} />
+            {reservation && (
+              <span className="mt-1 inline-flex min-w-0 items-center gap-1.5 self-start text-xs text-muted-foreground">
+                <Server className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{reservationProviderName(providers, reservation.providerAddress)}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

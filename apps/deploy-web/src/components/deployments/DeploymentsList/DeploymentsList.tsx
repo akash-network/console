@@ -22,6 +22,7 @@ import { RecentActivity } from "@src/components/activity/RecentActivity/RecentAc
 import { ProjectScopeProvider } from "@src/components/projects/ProjectScope/ProjectScope";
 import { SectionLabel } from "@src/components/projects/SectionLabel/SectionLabel";
 import { ViewOnlyNotice } from "@src/components/projects/ViewOnlyNotice/ViewOnlyNotice";
+import { ProjectReservationStrip } from "@src/components/reservations/ProjectReservationStrip";
 import { LinkTo } from "@src/components/shared/LinkTo";
 import { AccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
 import { useBlockchainStatus } from "@src/context/BlockchainStatusProvider";
@@ -52,7 +53,8 @@ export const DEPENDENCIES = {
   useProjectsUi,
   useUnplacedApps,
   NextSeo,
-  AccountSpendGate
+  AccountSpendGate,
+  ProjectReservationStrip
 };
 
 /** Narrows the list to one project, with the project page's own title and side column. */
@@ -256,7 +258,11 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
             {project ? (
               <ProjectScopeProvider value={project.id}>
                 <WithSideColumn aside={project.aside}>
-                  <LabelledDeployments label="Deployments" activeTotal={model.activeTotal}>
+                  <LabelledDeployments
+                    label="Deployments"
+                    activeTotal={model.activeTotal}
+                    banner={<d.ProjectReservationStrip deployments={model.pageDeployments} />}
+                  >
                     {content}
                   </LabelledDeployments>
                 </WithSideColumn>
@@ -275,9 +281,10 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
   );
 };
 
-function LabelledDeployments({ label, activeTotal, children }: { label: string; activeTotal: number | null; children: ReactNode }) {
+function LabelledDeployments({ label, activeTotal, banner, children }: { label: string; activeTotal: number | null; banner?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={label} className="min-w-0">
+      {banner}
       <SectionLabel rightSlot={activeTotal !== null && <span className="whitespace-nowrap text-xs text-muted-foreground">{activeTotal} active</span>}>
         {label}
       </SectionLabel>

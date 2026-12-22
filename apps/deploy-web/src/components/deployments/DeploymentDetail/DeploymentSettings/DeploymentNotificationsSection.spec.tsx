@@ -21,12 +21,30 @@ describe("DeploymentNotificationsSection", () => {
     expect(screen.queryByText("alerts")).not.toBeInTheDocument();
   });
 
-  function setup(input: { isEnabled: boolean }) {
+  it("says low-balance alerts don't apply above the alerts of a reserved deployment", () => {
+    setup({ isEnabled: true, isReserved: true });
+
+    expect(screen.getByText("Low-balance alerts don't apply to reserved deployments.")).toBeInTheDocument();
+    expect(screen.getByText("alerts")).toBeInTheDocument();
+  });
+
+  it("says nothing about low-balance alerts for a deployment off any reservation", () => {
+    setup({ isEnabled: true });
+
+    expect(screen.queryByText(/Low-balance alerts/)).not.toBeInTheDocument();
+  });
+
+  function setup(input: { isEnabled: boolean; isReserved?: boolean }) {
     const DeploymentAlerts = vi.fn(() => <div>alerts</div>);
     const deployment = mock<DeploymentDto>({ dseq: "1786440078202", state: "active" });
 
     render(
-      <DeploymentNotificationsSection deployment={deployment} isEnabled={input.isEnabled} dependencies={MockComponents(DEPENDENCIES, { DeploymentAlerts })} />
+      <DeploymentNotificationsSection
+        deployment={deployment}
+        isEnabled={input.isEnabled}
+        isReserved={input.isReserved}
+        dependencies={MockComponents(DEPENDENCIES, { DeploymentAlerts })}
+      />
     );
   }
 });

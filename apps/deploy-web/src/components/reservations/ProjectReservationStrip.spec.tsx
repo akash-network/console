@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
+import type { DEPENDENCIES } from "./ProjectReservationStrip";
+import { ProjectReservationStrip } from "./ProjectReservationStrip";
+
+import { render, screen } from "@testing-library/react";
+
+describe(ProjectReservationStrip.name, () => {
+  it("says how many reserved GPUs are free once the project's deployments on it are taken off, as a preview", () => {
+    setup({
+      reservations: [RESERVATION],
+      deployments: [
+        deployment([lease({ provider: "akash1provider", gpuAmount: 6 })]),
+        deployment([lease({ provider: "akash1provider", gpuAmount: 2 })]),
+        deployment([lease({ provider: "akash1other", gpuAmount: 4 })]),
+        mock<ListedDeploymentDto>({ leases: undefined })
+      ]
+    });
+
+    expect(screen.getByText("32× H100")).toBeInTheDocument();
+    expect(screen.getByText("· 24 of 32 GPUs free now")).toBeInTheDocument();
+    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View reservation" })).toHaveAttribute("href", "/reservation?id=reservation-1");
+  });
+
+  it("draws one strip per active reservation", () => {
+    setup({ reservations: [RESERVATION, { ...RESERVATION, id: "reservation-2", gpuCount: 8, gpuModel: "A100" }], deployments: [] });
+
+    expect(screen.getAllByRole("link", { name: "View reservation" })).toHaveLength(2);
+    expect(screen.getByText("· 8 of 8 GPUs free now")).toBeInTheDocument();
+  });
+
+  it("draws nothing without an active reservation", () => {
+    const { container } = setup({ reservations: [], deployments: [deployment([lease({ provider: "akash1provider", gpuAmount: 6 })])] });
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  function setup(input: { reservations: TeamReservation[]; deployments: ListedDeploymentDto[] }) {
+    const dependencies: typeof DEPENDENCIES = { useActiveReservations: () => input.reservations };
+    return render(<ProjectReservationStrip deployments={input.deployments} dependencies={dependencies} />);
+  }
+});
+
+const RESERVATION: TeamReservation = {
+  id: "reservation-1",
+  providerAddress: "akash1provider",
+  gpuModel: "H100",
+  gpuCount: 32,
+  startsAt: "2026-01-01",
+  endsAt: "2027-12-31",
+  monthlyFeeCents: 100
+};
+
+function lease(input: { provider: string; gpuAmount: number }) {
+  return mock<LeaseDto>({ state: "active", ...input });
+}
+
+function deployment(leases: LeaseDto[]) {
+  return mock<ListedDeploymentDto>({ leases });
+}

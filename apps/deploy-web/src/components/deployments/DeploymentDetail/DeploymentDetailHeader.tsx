@@ -8,6 +8,8 @@ import { Info, Pencil } from "lucide-react";
 import { AskAssistantButton } from "@src/components/assistant/AskAssistantButton/AskAssistantButton";
 import { useLocalNotes } from "@src/components/LocalNoteManager";
 import { DeploymentProjectBreadcrumb } from "@src/components/projects/DeploymentProjectBreadcrumb/DeploymentProjectBreadcrumb";
+import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { ConfidentialComputeBadge } from "@src/components/shared/ConfidentialComputeBadge";
 import { CostBreakdownTooltip } from "@src/components/shared/CostBreakdownTooltip";
 import { CostRate } from "@src/components/shared/CostRate";
@@ -58,6 +60,7 @@ export const DEPENDENCIES = {
   useLeaseStatuses,
   useCanManageDeployment,
   useProviderCredentials,
+  useDeploymentReservation,
   CostRate,
   CostBreakdownTooltip,
   DeploymentVisitControl,
@@ -107,6 +110,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
   const teeTypes = d.useDeclaredTeeTypes(deployment);
   const interconnect = d.useDeclaredGpuInterconnect(deployment);
   const { canManage } = d.useCanManageDeployment(deployment.dseq);
+  const reservation = d.useDeploymentReservation(leases);
 
   const liveLeases = useMemo(() => leases?.filter(isLeaseLive) ?? [], [leases]);
   const liveLeaseItems = useMemo(
@@ -227,6 +231,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
               </div>
             )}
           </div>
+          {reservation && <div className="-mb-2 text-xs font-medium text-muted-foreground">HARDWARE · ON {describeHardware(reservation)}</div>}
           <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4 sm:gap-x-10">
             <SummaryItem label="GPU">
               <GpuLabel
