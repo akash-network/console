@@ -20,6 +20,16 @@ describe("ProvidersPage", () => {
     expect(screen.getByRole("link", { name: "Become a provider" })).toHaveAttribute("target", "_blank");
   });
 
+  it("hands the providers explorer to the reservation tabs, which pin the team's reserved providers", () => {
+    const { dependencies } = setup();
+
+    expect(dependencies.ReservationProvidersTabs).toHaveBeenCalledWith(
+      expect.objectContaining({ children: expect.objectContaining({ type: dependencies.ProvidersExplorer }) }),
+      expect.anything()
+    );
+    expect(dependencies.ProvidersExplorer).toHaveBeenCalled();
+  });
+
   it("describes the page for search engines at its canonical address", () => {
     const { dependencies } = setup();
 

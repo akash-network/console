@@ -21,6 +21,22 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(dialog).toHaveTextContent("The 6 months term is for your information. Console doesn't enforce it.");
   });
 
+  it("says accepting creates a reservation, as a preview, with the reservations flag on", () => {
+    setup({ decision: "accept", isReservationsEnabled: true });
+
+    const notice = screen.getByRole("region", { name: "This creates a reservation" });
+    expect(notice).toHaveTextContent(
+      "This creates a reservationPreviewOnce it's set up, it appears under Reservations in your account switcher and is invoiced to your team each month."
+    );
+  });
+
+  it("says nothing about a reservation with the flag off, or when declining", () => {
+    setup({ decision: "accept" });
+    setup({ decision: "decline", isReservationsEnabled: true });
+
+    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+  });
+
   it("accepts the offer and confirms it", async () => {
     const { user, accept, decline, enqueueSnackbar, onClose, analyticsService } = setup({ decision: "accept" });
     accept.mockImplementation((input, options) => options?.onSuccess?.(mock(), input, undefined));
@@ -104,7 +120,7 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  function setup(input: { decision: OfferDecision; isPending?: boolean }) {
+  function setup(input: { decision: OfferDecision; isPending?: boolean; isReservationsEnabled?: boolean }) {
     const accept = vi.fn<ReturnType<typeof DEPENDENCIES.useAcceptHardwareRequestOfferMutation>["mutate"]>();
     const decline = vi.fn<ReturnType<typeof DEPENDENCIES.useDeclineHardwareRequestOfferMutation>["mutate"]>();
     const enqueueSnackbar = vi.fn();
@@ -117,7 +133,8 @@ describe(GpuOfferDecisionDialog.name, () => {
       useDeclineHardwareRequestOfferMutation: () =>
         mock<ReturnType<typeof DEPENDENCIES.useDeclineHardwareRequestOfferMutation>>({ mutate: decline, isPending: input.decision === "decline" && isPending }),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
-      useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService })
+      useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
+      useFlag: flag => flag === "reservations" && !!input.isReservationsEnabled
     };
     const offer = buildGpuRequestOffer({
       id: "offer-1",
