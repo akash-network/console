@@ -7,7 +7,7 @@ import { useFlag } from "@/hooks/useFlag";
 import type { ValidatorDetail } from "@/types";
 
 export function ValidatorPageView({ validator }: { validator: ValidatorDetail }) {
-  if (useFlag("block_explorer")) return <ValidatorView operatorAddress={validator.operatorAddress} />;
+  if (useFlag("block_explorer")) return <ValidatorView operatorAddress={validator.operatorAddress} section="blocks" />;
 
   return (
     <>

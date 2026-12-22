@@ -19,6 +19,7 @@ export type ProposalVote = Awaited<ReturnType<ExplorerApi["listProposalVotes"]>>
 export type ValidatorVote = Awaited<ReturnType<ExplorerApi["listProposalValidatorVotes"]>>["data"][number];
 export type Validator = Awaited<ReturnType<ExplorerApi["listValidators"]>>["data"][number];
 export type ValidatorDetail = Awaited<ReturnType<ExplorerApi["getValidator"]>>["data"];
+export type ValidatorProposalVotes = Awaited<ReturnType<ExplorerApi["listValidatorProposalVotes"]>>["data"];
 export type BlockSignature = ValidatorDetail["recentBlocks"]["signatures"][number];
 export type VoteOption = ProposalVote["options"][number]["option"];
 export type ProposalStatus = Proposal["status"];

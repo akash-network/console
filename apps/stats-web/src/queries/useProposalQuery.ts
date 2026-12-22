@@ -1,6 +1,6 @@
-import { isApiError } from "@akashnetwork/openapi-sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
+import { nullWhenNotFound } from "./nullWhenNotFound";
 import { QueryKeys } from "./queryKeys";
 
 import { isResultPending } from "@/lib/proposals";
@@ -12,18 +12,11 @@ const VOTES_PER_PAGE = 50;
 const MAX_RETRIES = 3;
 const PENDING_RESULT_REFRESH_MS = 15_000;
 
-/** Resolves to null for a proposal that does not exist, which no retry would change. */
+/** Resolves to null for a proposal that does not exist. */
 export function useProposal(id: number) {
   return useQuery({
     queryKey: QueryKeys.getProposalKey(id),
-    queryFn: async ({ signal }) => {
-      try {
-        return (await createExplorerApi().getProposal({ id }, { signal })).data;
-      } catch (error) {
-        if (isApiError(error) && error.status === 404) return null;
-        throw error;
-      }
-    },
+    queryFn: async ({ signal }) => (await nullWhenNotFound(createExplorerApi().getProposal({ id }, { signal })))?.data ?? null,
     retry: MAX_RETRIES,
     refetchInterval: ({ state: { data } }) => (data && isResultPending(data) ? PENDING_RESULT_REFRESH_MS : false)
   });
