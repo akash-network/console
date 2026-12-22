@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { isOpenProposal, parseProposalFilters, proposalEndTime, proposalTitle } from "./proposals";
+import { isOpenProposal, parseProposalFilters, parseProposalId, proposalEndTime, proposalTitle } from "./proposals";
 
 import type { Proposal } from "@/services/explorer-api/explorer-api.service";
 
@@ -19,6 +19,13 @@ describe(isOpenProposal.name, () => {
     ["deposit_not_met", false]
   ] as const)("tells whether %s can still be decided", (status, isOpen) => {
     expect(isOpenProposal({ status })).toBe(isOpen);
+  });
+});
+
+describe(parseProposalId.name, () => {
+  it("reads only the number of a proposal", () => {
+    expect(parseProposalId("354")).toBe(354);
+    expect(["0", "", "12a", "-1", "1.5", "1234567890"].map(parseProposalId)).toEqual(Array(6).fill(undefined));
   });
 });
 

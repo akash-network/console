@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { useFlag } from "@/hooks/useFlag";
 import type { SearchTarget } from "@/lib/searchTarget/searchTarget";
 import { toSearchTarget } from "@/lib/searchTarget/searchTarget";
 import { UrlService } from "@/lib/urlUtils";
@@ -12,6 +13,7 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
   const [searchTerms, setSearchTerms] = useState("");
   const [isInvalid, setIsInvalid] = useState(false);
   const router = useRouter();
+  const isExplorerEnabled = useFlag("block_explorer");
 
   function navigateToSearchTarget(event: React.FormEvent) {
     event.preventDefault();
@@ -20,7 +22,7 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
 
     const target = toSearchTarget(searchTerms);
 
-    if (!target) {
+    if (!target || (target.type === "proposal" && !isExplorerEnabled)) {
       setIsInvalid(true);
       return;
     }
@@ -59,6 +61,8 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
 
 function urlOf(target: SearchTarget) {
   switch (target.type) {
+    case "proposal":
+      return UrlService.proposal(target.id);
     case "block":
       return UrlService.block(target.height);
     case "transaction":

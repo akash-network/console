@@ -40,6 +40,10 @@ export function proposalEndTime({ status, votingEndTime, depositEndTime, submitT
   return endTime ? new Date(endTime).getTime() : undefined;
 }
 
+export function parseProposalId(id: string) {
+  return /^[1-9]\d{0,8}$/.test(id) ? Number(id) : undefined;
+}
+
 export function parseProposalFilters(searchParams: Pick<URLSearchParams, "get">): ProposalFilters {
   const status = searchParams.get("status");
   const kind = searchParams.get("kind");
@@ -48,7 +52,7 @@ export function parseProposalFilters(searchParams: Pick<URLSearchParams, "get">)
   return {
     status: isKeyOf(PROPOSAL_STATUS_LABELS, status) ? status : undefined,
     kind: isKeyOf(PROPOSAL_KIND_LABELS, kind) ? kind : undefined,
-    before: before && /^[1-9]\d{0,8}$/.test(before) ? Number(before) : undefined
+    before: before ? parseProposalId(before) : undefined
   };
 }
 

@@ -1,4 +1,4 @@
-import type { Proposal, ProposalKind, ProposalPage, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
+import type { Proposal, ProposalDetail, ProposalKind, ProposalPage, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
 
 const DAY_MS = 86_400_000;
 
@@ -15,7 +15,7 @@ export const PROPOSALS: Proposal[] = [OPEN_PROPOSAL, UNTITLED_PROPOSAL, DROPPED_
 
 const STATUS_COUNTS = { voting_period: 1, deposit_period: 0, passed: 58, rejected: 0, failed: 0, deposit_not_met: 1 };
 
-export function listProposals(searchParams: URLSearchParams): { data: ProposalPage } {
+function listProposals(searchParams: URLSearchParams): { data: ProposalPage } {
   const status = searchParams.get("status");
   const kind = searchParams.get("kind");
   const before = Number(searchParams.get("before") ?? Infinity);
@@ -24,6 +24,83 @@ export function listProposals(searchParams: URLSearchParams): { data: ProposalPa
   const proposals = matches.slice(0, limit);
 
   return { data: { proposals, statusCounts: STATUS_COUNTS, nextCursor: matches.length > limit ? proposals[proposals.length - 1].id : null } };
+}
+
+const RULES = { quorum: "0.334000000000000000", threshold: "0.500000000000000000", vetoThreshold: "0.334000000000000000" };
+const DEPOSITORS = ["akash1gp957czryfgyvxwn3tfnyy2f0t9g2p4pgkqfnw", "akash1qvsus5qg8yhre7k2c78xkkw4nvqqgev7gv6gj6"];
+
+export const HOSTILE_DESCRIPTION = [
+  "# Why upgrade",
+  "| Item | Cost |\n| --- | --- |\n| Audits | 200,000 |",
+  "<table><tr><td>Old style table</td></tr></table>",
+  "[Discussion](https://github.com/akash-network/discussions/1) and [free tokens](javascript:document.title='owned')",
+  "![Chart](https://tracker.example/chart.png)",
+  "<img src='https://tracker.example/pixel.png' onerror=\"document.title='owned'\"><script>document.title='owned'</script>",
+  "<iframe src='https://tracker.example/frame'></iframe><video src='https://tracker.example/video.mp4' autoplay></video>"
+].join("\n\n");
+
+export const PASSED_PROPOSAL = detailOf(PROPOSALS[3], {
+  expedited: true,
+  summary: HOSTILE_DESCRIPTION,
+  bondedTokens: "100000000000000",
+  tallyRules: { ...RULES, threshold: "0.667000000000000000" },
+  finalTally: { yes: "45000000000000", no: "3000000000000", noWithVeto: "2000000000000", abstain: "10000000000000" },
+  votes: { total: 202, yes: 180, no: 12, noWithVeto: 5, abstain: 5 },
+  messages: [
+    {
+      type: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade",
+      content: { authority: "akash10d07y265gmmuvt4z0w9aw880jnsr700jhe7z0f", plan: { name: "v2.4.1", height: "29997935" } }
+    }
+  ]
+});
+
+const OLD_FAILED_PROPOSAL = detailOf(
+  { ...PROPOSALS[59], status: "failed", proposer: null, submitHeight: null },
+  { finalTally: { yes: "100000000000", no: "0", noWithVeto: "0", abstain: "0" }, tallyRules: RULES, failedReason: "insufficient community pool" }
+);
+
+export const PROPOSAL_RESPONSES = {
+  "/explorer/v1/proposals": listProposals,
+  ...Object.fromEntries(
+    [
+      detailOf(OPEN_PROPOSAL, { votes: { total: 12, yes: 12, no: 0, noWithVeto: 0, abstain: 0 } }),
+      detailOf(DROPPED_PROPOSAL),
+      PASSED_PROPOSAL,
+      OLD_FAILED_PROPOSAL
+    ].flatMap(proposal => [
+      [`/explorer/v1/proposals/${proposal.id}`, { data: proposal }],
+      [
+        `/explorer/v1/proposals/${proposal.id}/deposits`,
+        {
+          data: {
+            deposits: DEPOSITORS.map((depositor, index) => ({
+              depositor,
+              height: 29_000_000 - index,
+              datetime: null,
+              amount: [{ denom: "uakt", amount: "1000000000" }]
+            })),
+            nextCursor: null
+          }
+        }
+      ]
+    ])
+  )
+};
+
+function detailOf(proposal: Proposal, detail: Partial<ProposalDetail> = {}): ProposalDetail {
+  return {
+    ...proposal,
+    summary: "Fund it",
+    metadata: null,
+    messages: [],
+    expedited: false,
+    failedReason: null,
+    bondedTokens: null,
+    tallyRules: null,
+    finalTally: null,
+    votes: { total: 0, yes: 0, no: 0, noWithVeto: 0, abstain: 0 },
+    ...detail
+  };
 }
 
 function proposalOf(id: number, title: string | null, status: ProposalStatus, kind: ProposalKind): Proposal {

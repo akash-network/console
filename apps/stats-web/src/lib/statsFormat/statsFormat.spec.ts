@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_VALUE,
+  formatAddress,
   formatAgo,
   formatBytes,
   formatCompact,
+  formatDateTime,
   formatDelta,
   formatDuration,
   formatHash,
@@ -187,6 +189,18 @@ describe("statsFormat", () => {
 
     it.each([undefined, null])("shows a dash for %s", seconds => {
       expect(formatDuration(seconds)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatDateTime.name, () => {
+    it("shows the date and time in UTC", () => {
+      expect(formatDateTime(Date.UTC(2026, 11, 7, 4, 5, 59))).toBe("Dec 7, 2026, 04:05 UTC");
+    });
+  });
+
+  describe(formatAddress.name, () => {
+    it("keeps enough of both ends to recognize an address", () => {
+      expect(formatAddress("akash1gp957czryfgyvxwn3tfnyy2f0t9g2p4pgkqfnw")).toBe("akash1gp957c…gkqfnw");
     });
   });
 

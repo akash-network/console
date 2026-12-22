@@ -1,6 +1,7 @@
 import { fromBech32, normalizeBech32 } from "@cosmjs/encoding";
 
 export type SearchTarget =
+  | { type: "proposal"; id: number }
   | { type: "block"; height: number }
   | { type: "transaction"; hash: string }
   | { type: "address"; address: string }
@@ -8,6 +9,10 @@ export type SearchTarget =
 
 export function toSearchTarget(searchTerms: string): SearchTarget | null {
   const search = searchTerms.trim();
+
+  if (/^#[1-9]\d{0,8}$/.test(search)) {
+    return { type: "proposal", id: Number(search.slice(1)) };
+  }
 
   if (/^[0-9]+$/.test(search)) {
     return { type: "block", height: parseInt(search, 10) };

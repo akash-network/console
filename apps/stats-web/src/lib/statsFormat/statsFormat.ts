@@ -58,6 +58,10 @@ export function formatLongDate(time: number) {
   return new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
+export function formatDateTime(time: number) {
+  return `${formatLongDate(time)}, ${new Date(time).toISOString().slice(11, 16)} UTC`;
+}
+
 export function formatAgo(time: number, now = Date.now()) {
   const seconds = Math.max(1, Math.floor((now - time) / 1000));
 
@@ -86,6 +90,10 @@ export function formatDuration(seconds: number | null | undefined) {
 
 function joinUnits(major: number, majorUnit: string, minor: number, minorUnit: string) {
   return minor ? `${major}${majorUnit} ${minor}${minorUnit}` : `${major}${majorUnit}`;
+}
+
+export function formatAddress(address: string) {
+  return `${address.slice(0, 12)}…${address.slice(-6)}`;
 }
 
 export function formatHash(hash: string) {

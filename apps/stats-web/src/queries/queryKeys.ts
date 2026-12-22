@@ -14,6 +14,8 @@ export class QueryKeys {
   ];
   static getValidatorsKey = () => ["VALIDATORS"];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
+  static getProposalKey = (id: number) => ["PROPOSALS", id];
+  static getProposalDepositsKey = (id: number) => ["PROPOSALS", id, "DEPOSITS"];
   static getGraphKey = (snapshot: string) => ["GRAPH", snapshot];
   static getProviderGraphKey = (snapshot: string) => ["PROVIDER_GRAPH", snapshot];
   static getTemplateKey = (id: string) => ["SDL_TEMPLATES", id];
