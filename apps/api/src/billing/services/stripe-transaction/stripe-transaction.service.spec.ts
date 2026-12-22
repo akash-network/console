@@ -732,6 +732,49 @@ describe(StripeTransactionService.name, () => {
     }, 10_000);
   });
 
+  describe("settlePaymentIntent", () => {
+    it("throws when the transaction a payment intent names is missing", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findById.mockResolvedValue(undefined);
+      const transactionId = faker.string.uuid();
+
+      await expect(service.settlePaymentIntent(createSucceededEvent({ internal_transaction_id: transactionId }))).rejects.toMatchObject({ status: 500 });
+
+      expect(stripeTransactionRepository.findById).toHaveBeenCalledWith(transactionId);
+    });
+
+    it("acknowledges and logs a payment Console did not create without looking up its customer", async () => {
+      const { service, stripeTransactionRepository, payerService, logger } = setup();
+      stripeTransactionRepository.findByPaymentIntentId.mockResolvedValue(undefined);
+      const event = createSucceededEvent({ user_id: faker.string.uuid() });
+
+      const outcome = await service.settlePaymentIntent(event);
+
+      expect(outcome).toEqual({});
+      expect(stripeTransactionRepository.findByPaymentIntentId).toHaveBeenCalledWith(event.data.object.id);
+      expect(payerService.findByStripeCustomerId).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith({ event: "PAYMENT_INTENT_OF_ANOTHER_PRODUCT_IGNORED", paymentIntentId: event.data.object.id });
+    });
+
+    it("settles a payment that names no transaction but is recorded on one", async () => {
+      const { service, stripeTransactionRepository, payerService } = setup();
+      stripeTransactionRepository.findByPaymentIntentId.mockResolvedValue(generateDatabaseStripeTransaction({ status: "created" }));
+      const event = createSucceededEvent({});
+
+      await service.settlePaymentIntent(event);
+
+      expect(payerService.findByStripeCustomerId).toHaveBeenCalledWith(event.data.object.customer);
+    });
+
+    function createSucceededEvent(metadata: Stripe.Metadata) {
+      return {
+        id: `evt_${faker.string.alphanumeric(24)}`,
+        type: "payment_intent.succeeded",
+        data: { object: createTestPaymentIntent({ metadata }) as Stripe.PaymentIntent }
+      } as Stripe.PaymentIntentSucceededEvent;
+    }
+  });
+
   describe("recordCouponClaim", () => {
     it("creates a pending coupon_claim transaction with the coupon metadata", async () => {
       const { service, stripeTransactionRepository } = setup();
@@ -764,6 +807,8 @@ describe(StripeTransactionService.name, () => {
   function setup(params: { paymentIntent?: Stripe.Response<Stripe.PaymentIntent> } = {}) {
     const stripeTransactionRepository = mock<StripeTransactionRepository>();
     const timerService = mock<TimerService>();
+    const payerService = mock<PayerService>();
+    payerService.findByStripeCustomerId.mockResolvedValue(undefined);
     const logger = mock<LoggerService>();
 
     const stripe = new Stripe(`sk_test_${faker.string.alphanumeric(32)}`, { apiVersion: "2025-10-29.clover", httpClient: Stripe.createFetchHttpClient() });
@@ -777,7 +822,7 @@ describe(StripeTransactionService.name, () => {
       mock<RefillService>(),
       mock<FirstPurchaseBonusService>(),
       timerService,
-      mock<PayerService>(),
+      payerService,
       mock<DomainEventsService>(),
       jobQueueService,
       mock<AnalyticsService>(),
@@ -832,6 +877,7 @@ describe(StripeTransactionService.name, () => {
       stripe,
       stripeTransactionRepository,
       timerService,
+      payerService,
       jobQueueService,
       logger
     };

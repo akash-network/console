@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
-import { AUTO_RECHARGE_METADATA_KEY } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import { AUTO_RECHARGE_METADATA_KEY, isCreatedByConsole } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 
 /** Kept equal to the Add credits form, so a refusal counts the same whichever tab or browser the customer pays from. */
@@ -115,7 +115,7 @@ export class PaymentRefusalService {
       this.stripe.paymentIntents.list({ customer: customerId, created: { gt: windowStart }, limit: STRIPE_PAGE_SIZE }),
       this.#listSetupAttempts(customerId, windowStart)
     ]);
-    const paymentIntents = data.filter(paymentIntent => paymentIntent.metadata?.[AUTO_RECHARGE_METADATA_KEY] !== "true");
+    const paymentIntents = data.filter(paymentIntent => isCreatedByConsole(paymentIntent) && paymentIntent.metadata[AUTO_RECHARGE_METADATA_KEY] !== "true");
     const lastPaidAt = Math.max(0, ...paymentIntents.filter(paymentIntent => paymentIntent.status === "succeeded").map(paymentIntent => paymentIntent.created));
 
     const refusedCharges = paymentIntents
