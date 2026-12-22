@@ -2309,7 +2309,9 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Only list proposals with this status */
-        status?: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+        status?: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
+        /** @description Only list proposals of this kind */
+        kind?: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
         /** @description Proposals to return */
         limit?: number;
         /** @description The `nextCursor` of the previous page */
@@ -2331,10 +2333,17 @@ export interface operations {
             data: {
               proposals: {
                 id: number;
-                /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
                 title: string | null;
-                /** @enum {string} */
-                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+                /**
+                 * @description What the first message of the proposal does; a proposal without messages is a text proposal
+                 * @enum {string}
+                 */
+                kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
+                /**
+                 * @description `failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it
+                 * @enum {string}
+                 */
+                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
                 proposer: string | null;
                 submitHeight: number;
                 submitTime: string | null;
@@ -2346,6 +2355,15 @@ export interface operations {
                   amount: string;
                 }[];
               }[];
+              /** @description How many proposals have each status, whatever the filters */
+              statusCounts: {
+                deposit_period?: number;
+                voting_period?: number;
+                passed?: number;
+                rejected?: number;
+                failed?: number;
+                deposit_not_met?: number;
+              };
               /** @description Pass as `before` to read older proposals; null on the last page */
               nextCursor: number | null;
             };
@@ -2376,10 +2394,17 @@ export interface operations {
             /** @description `votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to */
             data: {
               id: number;
-              /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
               title: string | null;
-              /** @enum {string} */
-              status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+              /**
+               * @description What the first message of the proposal does; a proposal without messages is a text proposal
+               * @enum {string}
+               */
+              kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
+              /**
+               * @description `failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it
+               * @enum {string}
+               */
+              status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
               proposer: string | null;
               submitHeight: number;
               submitTime: string | null;
@@ -2392,8 +2417,17 @@ export interface operations {
               }[];
               summary: string | null;
               metadata: string | null;
-              /** @description The proposal's messages as stored, or a v1beta1 proposal's legacy content */
-              messages?: unknown;
+              messages: {
+                /**
+                 * @description Type url
+                 * @example /cosmos.distribution.v1beta1.MsgCommunityPoolSpend
+                 */
+                type: string;
+                /** @description Null when the message cannot be read or is too large to serve */
+                content: {
+                  [key: string]: unknown;
+                } | null;
+              }[];
               /** @description The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain */
               finalTally: {
                 yes: string;

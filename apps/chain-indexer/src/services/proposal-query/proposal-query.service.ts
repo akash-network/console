@@ -1,21 +1,26 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, lt, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { voteOption } from "@src/db/schema";
 import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
+import { readProposalContent } from "@src/gov/proposal-content";
 import type {
   ListProposalDepositsResponse,
   ListProposalsResponse,
   ListProposalVotesResponse,
   ProposalDetail,
+  ProposalKind,
   ProposalStatus,
   ProposalSummary
 } from "@src/http-schemas/proposals.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import type { Registry } from "@src/providers/type-registry.provider";
+import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 
 export interface ProposalsPage {
   status?: ProposalStatus;
+  kind?: ProposalKind;
   limit: number;
   before?: number;
 }
@@ -26,9 +31,29 @@ export interface ProposalVotesPage {
 }
 
 type ProposalRow = typeof Proposals.$inferSelect;
+type ListedProposal = { proposal: ProposalRow; proposer: string | null; status: ProposalStatus; kind: ProposalKind };
 type VoteOption = (typeof voteOption.enumValues)[number];
 
-const PROPOSAL_WITH_PROPOSER_COLUMNS = { proposal: Proposals, proposer: Accounts.address };
+/** The chain deletes a proposal whose deposit ran out before voting, while `failed` on the chain means a passed proposal that could not be executed. */
+const PROPOSAL_STATUS = sql<ProposalStatus>`CASE
+  WHEN ${Proposals.status} = 'failed' AND ${Proposals.votingStartTime} IS NULL
+    AND NOT EXISTS (SELECT 1 FROM ${ProposalVotes} WHERE ${ProposalVotes.proposalId} = ${Proposals.id})
+  THEN 'deposit_not_met' ELSE ${Proposals.status}::text END`;
+
+const FIRST_MESSAGE_TYPE = sql`COALESCE(${Proposals.messages}->0->>'typeUrl', ${Proposals.messages}->>'typeUrl')`;
+
+const PROPOSAL_KIND = sql<ProposalKind>`CASE
+  WHEN ${FIRST_MESSAGE_TYPE} IS NULL OR ${FIRST_MESSAGE_TYPE} LIKE '%.TextProposal' THEN 'text'
+  WHEN ${FIRST_MESSAGE_TYPE} LIKE '%CommunityPoolSpend%' THEN 'community_spend'
+  WHEN ${FIRST_MESSAGE_TYPE} LIKE '%.ParameterChangeProposal' OR ${FIRST_MESSAGE_TYPE} LIKE '%.MsgUpdateParams' THEN 'parameter_change'
+  WHEN ${FIRST_MESSAGE_TYPE} LIKE '%SoftwareUpgrade%' THEN 'software_upgrade'
+  WHEN ${FIRST_MESSAGE_TYPE} LIKE '/ibc.%' THEN 'ibc_client'
+  WHEN ${FIRST_MESSAGE_TYPE} LIKE '/cosmwasm.%' THEN 'contract'
+  ELSE 'other' END`;
+
+const LISTED_PROPOSAL_COLUMNS = { proposal: Proposals, proposer: Accounts.address, status: PROPOSAL_STATUS, kind: PROPOSAL_KIND };
+
+const NO_PROPOSALS: Record<ProposalStatus, number> = { deposit_period: 0, voting_period: 0, passed: 0, rejected: 0, failed: 0, deposit_not_met: 0 };
 
 /**
  * Read side of the gov tables. Proposals are a few hundred rows read newest first by key; a proposal's votes are one range of
@@ -37,30 +62,42 @@ const PROPOSAL_WITH_PROPOSER_COLUMNS = { proposal: Proposals, proposer: Accounts
 @singleton()
 export class ProposalQueryService {
   readonly #db: ChainDatabase;
+  readonly #registry: Registry;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase) {
+  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(TYPE_REGISTRY) registry: Registry) {
     this.#db = db;
+    this.#registry = registry;
   }
 
-  async list({ status, limit, before }: ProposalsPage): Promise<ListProposalsResponse["data"]> {
-    const rows = await this.#db
-      .select(PROPOSAL_WITH_PROPOSER_COLUMNS)
-      .from(Proposals)
-      .leftJoin(Accounts, eq(Accounts.id, Proposals.proposerAccountId))
-      .where(and(status === undefined ? undefined : eq(Proposals.status, status), before === undefined ? undefined : lt(Proposals.id, before)))
-      .orderBy(desc(Proposals.id))
-      .limit(limit + 1);
+  async list({ status, kind, limit, before }: ProposalsPage): Promise<ListProposalsResponse["data"]> {
+    const [rows, statusCounts] = await Promise.all([
+      this.#db
+        .select(LISTED_PROPOSAL_COLUMNS)
+        .from(Proposals)
+        .leftJoin(Accounts, eq(Accounts.id, Proposals.proposerAccountId))
+        .where(
+          and(
+            status === undefined ? undefined : eq(PROPOSAL_STATUS, status),
+            kind === undefined ? undefined : eq(PROPOSAL_KIND, kind),
+            before === undefined ? undefined : lt(Proposals.id, before)
+          )
+        )
+        .orderBy(desc(Proposals.id))
+        .limit(limit + 1),
+      this.#countByStatus()
+    ]);
     const page = rows.slice(0, limit);
 
     return {
-      proposals: page.map(row => toProposalSummary(row.proposal, row.proposer)),
+      proposals: page.map(row => toProposalSummary(row, row.proposal.title ?? readProposalContent(row.proposal.messages, this.#registry).title)),
+      statusCounts,
       nextCursor: rows.length > limit ? page[page.length - 1].proposal.id : null
     };
   }
 
   async getById(id: number): Promise<ProposalDetail | null> {
     const [row] = await this.#db
-      .select(PROPOSAL_WITH_PROPOSER_COLUMNS)
+      .select(LISTED_PROPOSAL_COLUMNS)
       .from(Proposals)
       .leftJoin(Accounts, eq(Accounts.id, Proposals.proposerAccountId))
       .where(eq(Proposals.id, id));
@@ -69,11 +106,12 @@ export class ProposalQueryService {
     }
 
     const { proposal } = row;
+    const content = readProposalContent(proposal.messages, this.#registry);
     return {
-      ...toProposalSummary(proposal, row.proposer),
-      summary: proposal.summary,
+      ...toProposalSummary(row, proposal.title ?? content.title),
+      summary: proposal.summary ?? content.summary,
       metadata: proposal.metadata,
-      messages: proposal.messages,
+      messages: content.messages,
       finalTally: toFinalTally(proposal),
       votes: await this.#countVotes(id)
     };
@@ -144,6 +182,11 @@ export class ProposalQueryService {
     };
   }
 
+  async #countByStatus(): Promise<Record<ProposalStatus, number>> {
+    const rows = await this.#db.select({ status: PROPOSAL_STATUS, count: count() }).from(Proposals).groupBy(PROPOSAL_STATUS);
+    return { ...NO_PROPOSALS, ...Object.fromEntries(rows.map(row => [row.status, row.count])) };
+  }
+
   async #countVotes(proposalId: number): Promise<ProposalDetail["votes"]> {
     const [counts] = await this.#db
       .select({
@@ -163,11 +206,12 @@ function countVotersChoosing(option: VoteOption) {
   return sql<number>`(count(*) FILTER (WHERE ${ProposalVotes.options} @> ${JSON.stringify([{ option }])}::jsonb))::integer`;
 }
 
-function toProposalSummary(proposal: ProposalRow, proposer: string | null): ProposalSummary {
+function toProposalSummary({ proposal, proposer, status, kind }: ListedProposal, title: string | null): ProposalSummary {
   return {
     id: proposal.id,
-    title: proposal.title,
-    status: proposal.status,
+    title,
+    kind,
+    status,
     proposer,
     submitHeight: proposal.submitHeight,
     submitTime: proposal.submitTime?.toISOString() ?? null,

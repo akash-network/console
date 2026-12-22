@@ -1,9 +1,11 @@
+import { toBase64 } from "@cosmjs/encoding";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { Accounts, Blocks, ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
 
 describe(ProposalQueryService.name, () => {
@@ -17,6 +19,7 @@ describe(ProposalQueryService.name, () => {
     expect(page.proposals[2]).toEqual({
       id: 1,
       title: "Upgrade",
+      kind: "software_upgrade",
       status: "passed",
       proposer: "akash1proposer",
       submitHeight: 100,
@@ -40,6 +43,56 @@ describe(ProposalQueryService.name, () => {
     expect((await service.list({ status: "voting_period", limit: 20 })).proposals.map(proposal => proposal.id)).toEqual([2]);
   });
 
+  it("reads the title and summary of a v1beta1 proposal from its content", async () => {
+    const { service, insertProposal, encode } = await setup();
+    const content = { title: "Fund events", description: "Go to more events" };
+    await insertProposal({ id: 4, messages: encode("/cosmos.gov.v1beta1.TextProposal", content) });
+
+    expect((await service.list({ limit: 1 })).proposals[0]).toMatchObject({ id: 4, title: "Fund events", kind: "text" });
+    expect(await service.getById(4)).toMatchObject({
+      title: "Fund events",
+      summary: "Go to more events",
+      messages: [{ type: "/cosmos.gov.v1beta1.TextProposal", content }]
+    });
+  });
+
+  it.each([
+    ["/cosmos.gov.v1beta1.TextProposal", "text"],
+    ["/cosmos.distribution.v1beta1.CommunityPoolSpendProposal", "community_spend"],
+    ["/cosmos.distribution.v1beta1.MsgCommunityPoolSpend", "community_spend"],
+    ["/cosmos.params.v1beta1.ParameterChangeProposal", "parameter_change"],
+    ["/akash.sink.v1.MsgUpdateParams", "parameter_change"],
+    ["/cosmos.upgrade.v1beta1.CancelSoftwareUpgradeProposal", "software_upgrade"],
+    ["/ibc.core.client.v1.MsgRecoverClient", "ibc_client"],
+    ["/cosmwasm.wasm.v1.MsgInstantiateContract", "contract"],
+    ["/cosmos.bank.v1beta1.MsgSend", "other"]
+  ] as const)("lists a proposal of %s as %s, stored as a list or alone", async (typeUrl, kind) => {
+    const { service, insertProposal } = await setup();
+    await insertProposal({ id: 4, messages: { typeUrl } });
+    await insertProposal({ id: 5, messages: [{ typeUrl }] });
+
+    const { proposals } = await service.list({ kind, limit: 2 });
+
+    expect(proposals.map(proposal => [proposal.id, proposal.kind])).toEqual([
+      [5, kind],
+      [4, kind]
+    ]);
+  });
+
+  it("tells a proposal that never reached voting from one that passed but could not be executed", async () => {
+    const { service, insertProposal, voters } = await setup();
+    await insertProposal({ id: 4, status: "failed" });
+    await insertProposal({ id: 5, status: "failed", votingStartTime: new Date("2026-11-02T00:00:00Z") });
+    await insertProposal({ id: 6, status: "failed" }, [voters.alice]);
+
+    const { statusCounts } = await service.list({ status: "passed", limit: 1 });
+
+    expect((await service.list({ status: "deposit_not_met", limit: 20 })).proposals.map(proposal => proposal.id)).toEqual([4]);
+    expect((await service.list({ status: "failed", limit: 20 })).proposals.map(proposal => proposal.id)).toEqual([6, 5]);
+    expect((await service.getById(4))?.status).toBe("deposit_not_met");
+    expect(statusCounts).toEqual({ deposit_period: 1, voting_period: 1, passed: 1, rejected: 0, failed: 2, deposit_not_met: 1 });
+  });
+
   it("returns a proposal with its content, final tally and voters per option", async () => {
     const { service } = await setup();
 
@@ -49,7 +102,7 @@ describe(ProposalQueryService.name, () => {
       id: 1,
       summary: "Upgrade the chain",
       metadata: "ipfs://meta",
-      messages: [{ typeUrl: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade" }],
+      messages: [{ type: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade", content: null }],
       finalTally: { yes: "900", abstain: "0", no: "100", noWithVeto: "0" },
       votes: { total: 3, yes: 2, abstain: 0, no: 2, noWithVeto: 0 }
     });
@@ -162,13 +215,26 @@ describe(ProposalQueryService.name, () => {
       { proposalId: 1, voterAccountId: carol.id, options: [{ option: "no", weight: "1.000000000000000000" }], height: 130 }
     ]);
 
-    await db.insert(Blocks).values({ height: 100, datetime: new Date("2026-11-01T00:00:00Z"), hash: Buffer.from("aa", "hex"), proposerAddress: "P", txCount: 1 });
+    await db
+      .insert(Blocks)
+      .values({ height: 100, datetime: new Date("2026-11-01T00:00:00Z"), hash: Buffer.from("aa", "hex"), proposerAddress: "P", txCount: 1 });
     await db.insert(ProposalDeposits).values([
       { proposalId: 1, depositorAccountId: alice.id, amount: [{ denom: "uakt", amount: "100" }], height: 100 },
       { proposalId: 1, depositorAccountId: bob.id, amount: [{ denom: "uakt", amount: "200" }], height: 100 },
       { proposalId: 1, depositorAccountId: carol.id, amount: [{ denom: "uakt", amount: "300" }], height: 110 }
     ]);
 
-    return { service: new ProposalQueryService(db), voters: { alice: alice.id, bob: bob.id } };
+    const registry = container.resolve(TYPE_REGISTRY);
+    const encode = (typeUrl: string, value: object) => ({ typeUrl, value: toBase64(registry.encode({ typeUrl, value })) });
+    const insertProposal = async (proposal: Partial<typeof Proposals.$inferInsert> & { id: number }, voterIds: number[] = []) => {
+      await db.insert(Proposals).values({ status: "passed", submitHeight: 400, ...proposal });
+      for (const voterAccountId of voterIds) {
+        await db
+          .insert(ProposalVotes)
+          .values({ proposalId: proposal.id, voterAccountId, options: [{ option: "yes", weight: "1.000000000000000000" }], height: 140 });
+      }
+    };
+
+    return { service: new ProposalQueryService(db, registry), voters: { alice: alice.id, bob: bob.id }, insertProposal, encode };
   }
 });
