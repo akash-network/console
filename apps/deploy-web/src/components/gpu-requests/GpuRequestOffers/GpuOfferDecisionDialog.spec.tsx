@@ -45,6 +45,13 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(screen.queryByRole("region", { name: "Reservation" })).not.toBeInTheDocument();
   });
 
+  it("says nothing about a reservation in a personal account", () => {
+    setup({ decision: "accept", isReservationsEnabled: true, teamName: "Ada Lovelace", organizationType: "personal" });
+
+    expect(screen.queryByRole("region", { name: "Reservation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent("The 6 months term is for your information. Console doesn't enforce it.");
+  });
+
   it("says nothing about a reservation when declining", () => {
     setup({ decision: "decline", isReservationsEnabled: true, teamName: "Acme Corp" });
 
@@ -134,7 +141,13 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  function setup(input: { decision: OfferDecision; isPending?: boolean; isReservationsEnabled?: boolean; teamName?: string }) {
+  function setup(input: {
+    decision: OfferDecision;
+    isPending?: boolean;
+    isReservationsEnabled?: boolean;
+    teamName?: string;
+    organizationType?: "personal" | "team";
+  }) {
     const accept = vi.fn<ReturnType<typeof DEPENDENCIES.useAcceptHardwareRequestOfferMutation>["mutate"]>();
     const decline = vi.fn<ReturnType<typeof DEPENDENCIES.useDeclineHardwareRequestOfferMutation>["mutate"]>();
     const enqueueSnackbar = vi.fn();
@@ -150,7 +163,9 @@ describe(GpuOfferDecisionDialog.name, () => {
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
       useFlag: flag => flag === "reservations" && !!input.isReservationsEnabled,
       useActiveOrganization: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: input.teamName ? mock({ name: input.teamName }) : undefined })
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+          activeOrganization: input.teamName ? mock({ name: input.teamName, type: input.organizationType ?? "team" }) : undefined
+        })
     };
     const offer = buildGpuRequestOffer({
       id: "offer-1",

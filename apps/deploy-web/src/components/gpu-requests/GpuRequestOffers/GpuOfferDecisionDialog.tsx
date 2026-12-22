@@ -69,7 +69,7 @@ export const GpuOfferDecisionDialog: FC<Props> = ({ decision, requestId, offer, 
   const term = TERMS.find(candidate => candidate.value === offer.terms.term)?.label.toLowerCase();
   const isReservationsEnabled = d.useFlag("reservations");
   const { activeOrganization } = d.useActiveOrganization();
-  const showsReservation = isReservationsEnabled && !!activeOrganization;
+  const showsReservation = isReservationsEnabled && activeOrganization?.type === "team";
 
   const confirmDecided = () => {
     analyticsService.track(copy.event, {
