@@ -95,6 +95,7 @@ export function buildParsedGenesis(): ParsedGenesis {
       { address: BONDED_POOL_ADDRESS, coins: [{ denom: "uakt", amount: "1000000" }] }
     ],
     supply: [{ denom: "uakt", amount: "1000075" }],
+    validatorPowers: [{ hexAddress: VALIDATOR_HEX_ADDRESS, power: 1 }],
     validators: [
       {
         operatorAddress: VALIDATOR_OPERATOR_ADDRESS,

@@ -51,6 +51,8 @@ import { StakeChangeWriter } from "@src/staking/stake-change-writer.service";
 import type { StakingUnbondingBlockChanges } from "@src/staking/staking-unbonding-deriver";
 import { collectStakingUnbondingAddresses, deriveStakingUnbondings } from "@src/staking/staking-unbonding-deriver";
 import { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
+import { deriveValidatorPowerDays } from "@src/staking/validator-power";
+import { ValidatorPowerWriter } from "@src/staking/validator-power-writer.service";
 
 export const SYNC_STREAM = "sync";
 
@@ -118,6 +120,7 @@ export class BlockCommitterService {
   readonly #sinkWriter: SinkWriter;
   readonly #stakingUnbondingWriter: StakingUnbondingWriter;
   readonly #stakeChangeWriter: StakeChangeWriter;
+  readonly #validatorPowerWriter: ValidatorPowerWriter;
   readonly #networkStatsWriter: NetworkStatsWriter;
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
@@ -142,6 +145,7 @@ export class BlockCommitterService {
     @inject(SinkWriter) sinkWriter: SinkWriter,
     @inject(StakingUnbondingWriter) stakingUnbondingWriter: StakingUnbondingWriter,
     @inject(StakeChangeWriter) stakeChangeWriter: StakeChangeWriter,
+    @inject(ValidatorPowerWriter) validatorPowerWriter: ValidatorPowerWriter,
     @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(BlockSignaturesWriter) signaturesWriter: BlockSignaturesWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
@@ -161,6 +165,7 @@ export class BlockCommitterService {
     this.#sinkWriter = sinkWriter;
     this.#stakingUnbondingWriter = stakingUnbondingWriter;
     this.#stakeChangeWriter = stakeChangeWriter;
+    this.#validatorPowerWriter = validatorPowerWriter;
     this.#eventsWriter = eventsWriter;
     this.#signaturesWriter = signaturesWriter;
     this.#messageTypes = new TypeInterner(db, MessageTypes);
@@ -416,6 +421,7 @@ export class BlockCommitterService {
       if (writes("staking")) {
         await this.#stakingUnbondingWriter.write(tx, stakingUnbondings, accountIds);
         await this.#stakeChangeWriter.write(tx, stakeChanges, accountIds);
+        await this.#validatorPowerWriter.write(tx, deriveValidatorPowerDays(blocks));
       }
       if (writes("events")) {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);

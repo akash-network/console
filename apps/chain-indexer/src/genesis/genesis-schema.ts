@@ -3,6 +3,10 @@ import { z } from "zod";
 import { AKASH_ADDRESS_PREFIX, consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
 import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 import { deriveModuleAddress } from "@src/pipeline/balance/module-address-registry";
+import type { ValidatorPower } from "@src/staking/validator-power";
+
+/** The staking module's power reduction. */
+const UAKT_PER_POWER = 1_000_000;
 
 const BASE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.BaseAccount";
 const MODULE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.ModuleAccount";
@@ -60,6 +64,8 @@ export interface ParsedGenesis {
   balances: ParsedBalance[];
   supply: ParsedCoin[];
   validators: ParsedValidator[];
+  /** The voting power the active set starts the chain with. */
+  validatorPowers: ValidatorPower[];
   delegations: ParsedDelegation[];
 }
 
@@ -122,6 +128,7 @@ const genesisSchema = z
     chain_id: z.string(),
     initial_height: z.string().optional(),
     genesis_time: z.string().optional(),
+    validators: z.array(z.object({ address: z.string(), power: z.string() })).nullish(),
     app_state: z
       .object({
         auth: z
@@ -187,6 +194,10 @@ export function parseGenesis(raw: unknown): ParsedGenesis {
     ),
     supply: appState.bank?.supply ?? [],
     validators: [...(appState.staking?.validators ?? []).map(toValidatorFromStaking), ...gentxValidators(appState.genutil?.gen_txs ?? [])],
+    validatorPowers: [
+      ...(genesis.validators ?? []).map(({ address, power }) => ({ hexAddress: address, power: Number(power) })),
+      ...gentxValidatorPowers(appState.genutil?.gen_txs ?? [])
+    ],
     delegations: (appState.staking?.delegations ?? []).map(delegation => ({
       delegatorAddress: delegation.delegator_address,
       validatorOperatorAddress: delegation.validator_address,
@@ -231,6 +242,12 @@ function toValidatorFromStaking(validator: RawStakingValidator): ParsedValidator
 
 function gentxValidators(genTxs: { body: { messages: Record<string, unknown>[] } }[]): ParsedValidator[] {
   return gentxCreateValidatorMessages(genTxs).map(toValidatorFromGentx);
+}
+
+function gentxValidatorPowers(genTxs: { body: { messages: Record<string, unknown>[] } }[]): ValidatorPower[] {
+  return gentxCreateValidatorMessages(genTxs).flatMap(({ pubkey, value }) =>
+    pubkey && value ? [{ hexAddress: consensusHexAddress(pubkey["@type"], pubkey.key), power: Math.floor(Number(value.amount) / UAKT_PER_POWER) }] : []
+  );
 }
 
 function gentxCreateValidatorMessages(genTxs: { body: { messages: Record<string, unknown>[] } }[]): RawCreateValidatorMsg[] {

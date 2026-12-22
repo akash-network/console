@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 /** Bech32 human-readable prefix for account addresses. Shared by mainnet, sandbox and testnet — all Akash chains. */
 export const AKASH_ADDRESS_PREFIX = "akash";
 
-const ED25519_PUBKEY_TYPE = "/cosmos.crypto.ed25519.PubKey";
+export const ED25519_PUBKEY_TYPE = "/cosmos.crypto.ed25519.PubKey";
 
 /**
  * Consensus (hex) address of a validator: the first 20 bytes of SHA-256 over the ed25519 pubkey,

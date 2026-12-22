@@ -109,6 +109,15 @@ export class GenesisImportService {
     });
   }
 
+  /** Writes only the starting voting powers, for a staking replay over a database whose seed ran before they were kept or whose reset dropped them. */
+  async seedValidatorPowers(startHeight: number): Promise<void> {
+    const genesis = await this.#source.fetchGenesis();
+    if (startHeight !== genesis.initialHeight) return;
+
+    await this.#db.transaction(tx => this.#stakingSeeder.seedValidatorPowers(tx, genesis));
+    this.#logger.info({ event: "GENESIS_VALIDATOR_POWERS_SEEDED", validators: genesis.validatorPowers.length });
+  }
+
   /** Whether the one-time genesis seed has already run. Lets the sync runner detect a resume that turned the flag on too late to seed. */
   async hasSeeded(): Promise<boolean> {
     return (await this.#findMarker()) !== undefined;

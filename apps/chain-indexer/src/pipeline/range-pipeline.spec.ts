@@ -164,6 +164,7 @@ describe(runRangePipeline.name, () => {
       ],
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

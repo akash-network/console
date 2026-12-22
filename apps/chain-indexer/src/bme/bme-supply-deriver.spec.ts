@@ -290,6 +290,7 @@ describe(deriveBmeSupplyDelta.name, () => {
         : [],
       blockEvents: input.blockEvents ?? [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

@@ -1,13 +1,21 @@
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
 import { insertChunked } from "@src/db/insert-chunked";
 import { Delegations, Validators } from "@src/db/schema";
 import type { ParsedGenesis } from "@src/genesis/genesis-schema";
 import type { GenesisModuleSeeder, GenesisSeedContext } from "@src/genesis/genesis-seed-context";
 import type { ChainTransaction } from "@src/providers/db.provider";
+import { toUtcDay } from "@src/staking/validator-power";
+import { ValidatorPowerWriter } from "@src/staking/validator-power-writer.service";
 
 @singleton()
 export class StakingSeeder implements GenesisModuleSeeder {
+  readonly #validatorPowerWriter: ValidatorPowerWriter;
+
+  constructor(@inject(ValidatorPowerWriter) validatorPowerWriter: ValidatorPowerWriter) {
+    this.#validatorPowerWriter = validatorPowerWriter;
+  }
+
   /**
    * Seeds validators (from `staking.validators` and `genutil.gen_txs` create-validator messages) and
    * explicit `staking.delegations`. Genesis gentx self-delegations are applied at InitChain rather than
@@ -40,5 +48,15 @@ export class StakingSeeder implements GenesisModuleSeeder {
 
     await insertChunked(tx, Validators, validatorRows);
     await insertChunked(tx, Delegations, delegationRows);
+    await this.seedValidatorPowers(tx, genesis);
+  }
+
+  /** Stored below the first block, so whatever that day's blocks say about a validator wins. */
+  async seedValidatorPowers(tx: ChainTransaction, { validatorPowers, genesisTime, initialHeight }: ParsedGenesis): Promise<void> {
+    const day = toUtcDay(new Date(genesisTime));
+    await this.#validatorPowerWriter.write(
+      tx,
+      validatorPowers.map(({ hexAddress, power }) => ({ hexAddress, power, day, height: initialHeight - 1 }))
+    );
   }
 }

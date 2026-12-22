@@ -379,6 +379,21 @@ export const StakeChanges = cosmosSchema.table(
 );
 
 /**
+ * The voting power a validator ended a day with, one row per day on which it changed; a day without a row kept the power of the row before it. It is the chain's own
+ * figure from the block results, in whole tokens, so slashes and leaving the active set (zero) are in it. Keyed by the consensus address, which is all an update names.
+ */
+export const ValidatorPowerDays = cosmosSchema.table(
+  "validator_power_days",
+  {
+    hexAddress: text("hex_address").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    power: bigint("power", { mode: "number" }).notNull(),
+    height: bigint("height", { mode: "number" }).notNull()
+  },
+  t => [primaryKey({ columns: [t.hexAddress, t.day] })]
+);
+
+/**
  * Address activity log: one row per (address, tx), with `roles` the bit set of how the address took part (see `account-tx-roles`).
  * The leading `(accountId, height)` of the primary key serves "list an address's activity newest-first".
  */

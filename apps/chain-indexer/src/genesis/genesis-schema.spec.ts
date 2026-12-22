@@ -103,6 +103,22 @@ describe("parseGenesis", () => {
     ]);
   });
 
+  it("reads the starting voting powers of an exported genesis from its validator list", () => {
+    const raw = { chain_id: "akashnet-2", app_state: {}, validators: [{ address: "B1852D17FA66B5382A8F770725CC5B228B357750", power: "9994017" }] };
+
+    expect(parseGenesis(raw).validatorPowers).toEqual([{ hexAddress: "B1852D17FA66B5382A8F770725CC5B228B357750", power: 9994017 }]);
+  });
+
+  it("rounds a gentx validator's starting power down to whole tokens and skips one without a key or a self-delegation", () => {
+    const pubkey = { "@type": "/cosmos.crypto.ed25519.PubKey", key: "7AaTbVWTaspcBBsJHHoxGx8wZb0rZbYL4l7QkQT+uPM=" };
+    const value = { denom: "uakt", amount: "2999999" };
+    const genesis = parseGenesis(
+      gentxGenesis([{ pubkey, value }, { pubkey }, { value }].map(message => ({ validator_address: "akashvaloper1x", ...message })))
+    );
+
+    expect(genesis.validatorPowers).toEqual([{ hexAddress: "B1852D17FA66B5382A8F770725CC5B228B357750", power: 2 }]);
+  });
+
   it("records a null account number when genesis omits it", () => {
     const genesis = parseGenesis({
       chain_id: "sandbox-2",

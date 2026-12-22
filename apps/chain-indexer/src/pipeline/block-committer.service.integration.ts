@@ -91,6 +91,7 @@ describe(BlockCommitterService.name, () => {
       transactions: [],
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }
