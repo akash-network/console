@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
+import type { NetworkPowerHistory, ValidatorPowerHistory } from "@src/http-schemas/validator-power-history.schema";
 import type { ValidatorDelegators, ValidatorStakeChanges, ValidatorStakeFlows } from "@src/http-schemas/validator-stake.schema";
 import type { ValidatorProposalVotes } from "@src/http-schemas/validator-voting-record.schema";
 import type { Validator, ValidatorBlocks, ValidatorDetail } from "@src/http-schemas/validators.schema";
 import { ValidatorBlocksService } from "@src/services/validator-blocks/validator-blocks.service";
+import { ValidatorPowerHistoryService } from "@src/services/validator-power-history/validator-power-history.service";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
 import { ValidatorStakeService } from "@src/services/validator-stake/validator-stake.service";
 import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
@@ -157,7 +159,37 @@ describe("validatorsRouter", () => {
     ]);
   });
 
+  it("follows a validator's voting power and answers 404 for one that is not indexed", async () => {
+    const { app, powerHistory } = setup();
+    const history: ValidatorPowerHistory = { startsOn: "2021-03-08", points: [{ day: "2026-12-22", power: 5, share: 0.5 }] };
+    powerHistory.getByOperatorAddress.mockResolvedValueOnce(history).mockResolvedValueOnce(null);
+
+    const found = await app.request(`/v1/validators/${OPERATOR}/power-history`);
+    const missing = await app.request(`/v1/validators/${OPERATOR}/power-history?days=30`);
+
+    expect(await found.json()).toEqual({ data: history });
+    expect(missing.status).toBe(404);
+    expect(powerHistory.getByOperatorAddress.mock.calls).toEqual([
+      [OPERATOR, 365],
+      [OPERATOR, 30]
+    ]);
+  });
+
+  it("follows the active set's voting power", async () => {
+    const { app, powerHistory } = setup();
+    const history: NetworkPowerHistory = {
+      startsOn: "2021-03-08",
+      points: [{ day: "2026-12-22", power: 5, validators: 2, top1: 0.6, top5: 1, top10: 1, validatorsToHalt: 1 }]
+    };
+    powerHistory.listNetwork.mockResolvedValue(history);
+
+    expect(await (await app.request("/v1/validator-power-history?days=90")).json()).toEqual({ data: history });
+    expect(powerHistory.listNetwork).toHaveBeenCalledWith(90);
+    expect((await app.request("/v1/validator-power-history?days=0")).status).toBe(400);
+  });
+
   it.each([
+    "power-history?days=10001",
     "delegators?before=5-7",
     "delegators?before=5.000000000000000000-2147483648",
     "delegators?limit=101",
@@ -189,7 +221,9 @@ describe("validatorsRouter", () => {
     container.registerInstance(ValidatorBlocksService, validatorBlocks);
     const validatorStake = mock<ValidatorStakeService>();
     container.registerInstance(ValidatorStakeService, validatorStake);
-    return { app: createApp("api"), validatorQuery, votingRecord, validatorBlocks, validatorStake };
+    const powerHistory = mock<ValidatorPowerHistoryService>();
+    container.registerInstance(ValidatorPowerHistoryService, powerHistory);
+    return { app: createApp("api"), validatorQuery, votingRecord, validatorBlocks, validatorStake, powerHistory };
   }
 
   function buildValidator(): Validator {

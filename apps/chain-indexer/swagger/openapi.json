@@ -4855,6 +4855,204 @@
         }
       }
     },
+    "/v1/validators/{operatorAddress}/power-history": {
+      "get": {
+        "operationId": "listValidatorPowerHistory",
+        "summary": "Follow a validator's voting power over time",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 365,
+              "description": "How many days back to go; a long period is thinned out to at most 366 points",
+              "example": 365
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is thinned out to at most 366 points",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validator's voting power at the end of each day, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "startsOn": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The first day with a recorded voting power; null before anything is recorded",
+                          "example": "2021-03-08"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "example": "2026-12-22"
+                              },
+                              "power": {
+                                "type": "number",
+                                "description": "Voting power at the end of the day in whole AKT; zero while outside the active set"
+                              },
+                              "share": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Part of the whole active set's power, from 0 to 1"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "power",
+                              "share"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "startsOn",
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/validator-power-history": {
+      "get": {
+        "operationId": "listPowerHistory",
+        "summary": "Follow how the active set's voting power is spread over time",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 365,
+              "description": "How many days back to go; a long period is thinned out to at most 366 points",
+              "example": 365
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is thinned out to at most 366 points",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The total voting power and the share of the largest validators at the end of each day, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "startsOn": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The first day with a recorded voting power; null before anything is recorded",
+                          "example": "2021-03-08"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "example": "2026-12-22"
+                              },
+                              "power": {
+                                "type": "number",
+                                "description": "Voting power of the whole active set at the end of the day, in whole AKT"
+                              },
+                              "validators": {
+                                "type": "number",
+                                "description": "Validators in the active set"
+                              },
+                              "top1": {
+                                "type": "number",
+                                "description": "Part of the power the largest validator holds, from 0 to 1"
+                              },
+                              "top5": {
+                                "type": "number"
+                              },
+                              "top10": {
+                                "type": "number"
+                              },
+                              "validatorsToHalt": {
+                                "type": "number",
+                                "description": "The fewest validators that together hold more than a third of the power, enough to halt the chain"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "power",
+                              "validators",
+                              "top1",
+                              "top5",
+                              "top10",
+                              "validatorsToHalt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "startsOn",
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/validators/{operatorAddress}/proposal-votes": {
       "get": {
         "operationId": "listValidatorProposalVotes",

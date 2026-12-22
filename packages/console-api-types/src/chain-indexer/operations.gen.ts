@@ -196,6 +196,22 @@ export const operations = {
       queryParams: ["days"],
       hasBody: false
     },
+    listValidatorPowerHistory: {
+      path: "/v1/validators/{operatorAddress}/power-history",
+      method: "get",
+      operationId: "listValidatorPowerHistory",
+      pathParams: ["operatorAddress"],
+      queryParams: ["days"],
+      hasBody: false
+    },
+    listPowerHistory: {
+      path: "/v1/validator-power-history",
+      method: "get",
+      operationId: "listPowerHistory",
+      pathParams: [],
+      queryParams: ["days"],
+      hasBody: false
+    },
     listValidatorProposalVotes: {
       path: "/v1/validators/{operatorAddress}/proposal-votes",
       method: "get",
