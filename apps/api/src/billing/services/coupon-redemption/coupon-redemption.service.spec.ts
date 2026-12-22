@@ -4,7 +4,8 @@ import Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { CouponClaimHold, StripeTransactionOutput, StripeTransactionRepository } from "@src/billing/repositories";
+import type { CouponClaimHold, StripeTransactionRepository } from "@src/billing/repositories";
+import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { CustomerService } from "@src/billing/services/customer/customer.service";
 import type { Payer } from "@src/billing/services/payer/payer";
 import type { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
@@ -15,6 +16,8 @@ import { AccountStatusGuard } from "@src/user/services/account-status-guard/acco
 import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { CouponRedemptionService } from "./coupon-redemption.service";
 
+import { mockConfigService } from "@test/mocks/config-service.mock";
+import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
 import { createTeamPayer } from "@test/seeders/payer.seeder";
 import { createTestCoupon, createTestInvoice, createTestPromotionCode } from "@test/seeders/stripe-test-data.seeder";
 import { createUser } from "@test/seeders/user.seeder";
@@ -50,7 +53,7 @@ describe(CouponRedemptionService.name, () => {
     });
 
     it("applies a promotion code, creates the discounted invoice, and records a pending coupon_claim", async () => {
-      const { service, stripe, stripeTransactionService } = setup();
+      const { service, stripe, stripeTransactionService, claim } = setup();
       const mockUser = createTestUser();
       const mockCoupon = createTestCoupon({ id: "coupon_123", amount_off: 1000, percent_off: null, valid: true, currency: "usd", name: "Test Coupon" });
       const mockPromotionCode = createTestPromotionCode({ id: "promo_123", promotion: { type: "coupon", coupon: mockCoupon } });
@@ -66,13 +69,13 @@ describe(CouponRedemptionService.name, () => {
       expect(stripe.invoices.create).toHaveBeenCalledWith({
         customer: mockUser.stripeCustomerId,
         auto_advance: false,
-        discounts: [{ promotion_code: mockPromotionCode.id }]
+        discounts: [{ promotion_code: mockPromotionCode.id }],
+        metadata: { internal_transaction_id: claim.id, product: "compute", user_id: claim.userId, organization_id: claim.organizationId }
       });
       expect(stripe.invoiceItems.create).toHaveBeenCalledWith({
-        amount: 1000,
+        price_data: { product: "prod_compute", currency: "usd", unit_amount: 1000 },
         customer: mockUser.stripeCustomerId,
         invoice: mockInvoice.id,
-        currency: "usd",
         description: "Akash Network Console"
       });
       expect(stripe.invoices.finalizeInvoice).toHaveBeenCalledWith(mockInvoice.id);
@@ -161,11 +164,13 @@ describe(CouponRedemptionService.name, () => {
       await service.redeemCoupon(payer, mockPromotionCode.code);
 
       expect(customerService.getStripeCustomerId).toHaveBeenCalledWith(payer);
-      expect(stripe.invoices.create).toHaveBeenCalledWith({
-        customer: "cus_new_456",
-        auto_advance: false,
-        discounts: [{ promotion_code: mockPromotionCode.id }]
-      });
+      expect(stripe.invoices.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customer: "cus_new_456",
+          auto_advance: false,
+          discounts: [{ promotion_code: mockPromotionCode.id }]
+        })
+      );
       expect(stripeTransactionService.recordCouponClaim).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUser.id, couponId: mockCoupon.id }));
     });
 
@@ -480,9 +485,13 @@ describe(CouponRedemptionService.name, () => {
     const stripeTransactionService = mock<StripeTransactionService>();
 
     customerService.getStripeCustomerId.mockImplementation(async payer => payer.stripeCustomerId ?? "cus_provisioned");
-    stripeTransactionService.recordCouponClaim.mockResolvedValue(
-      mock<StripeTransactionOutput>({ id: "test-transaction-id", status: "pending", type: "coupon_claim" })
-    );
+    const claim = generateDatabaseStripeTransaction({
+      id: "test-transaction-id",
+      organizationId: faker.string.uuid(),
+      status: "pending",
+      type: "coupon_claim"
+    });
+    stripeTransactionService.recordCouponClaim.mockResolvedValue(claim);
 
     const stripeTransactionRepository = mock<StripeTransactionRepository>();
     stripeTransactionRepository.findCouponClaims.mockResolvedValue([]);
@@ -502,9 +511,10 @@ describe(CouponRedemptionService.name, () => {
       txService,
       accountStatusGuard,
       sanctionedRegionScreeningService,
+      mockConfigService<BillingConfigService>({ STRIPE_PRODUCT_ID: "prod_compute" }),
       () => mock<LoggerService>()
     );
 
-    return { service, stripe, customerService, stripeTransactionService, stripeTransactionRepository, txService, sanctionedRegionScreeningService };
+    return { service, stripe, claim, customerService, stripeTransactionService, stripeTransactionRepository, txService, sanctionedRegionScreeningService };
   }
 });
