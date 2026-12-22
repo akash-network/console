@@ -29,10 +29,11 @@ export function useProposal(id: number) {
   });
 }
 
-export function useProposalDeposits(id: number) {
+export function useProposalDeposits({ id, isOpen }: { id: number; isOpen: boolean }) {
   return useQuery({
     queryKey: QueryKeys.getProposalDepositsKey(id),
-    queryFn: async ({ signal }) => (await createExplorerApi().listProposalDeposits({ id, limit: DEPOSIT_LIMIT }, { signal })).data
+    queryFn: async ({ signal }) => (await createExplorerApi().listProposalDeposits({ id, limit: DEPOSIT_LIMIT }, { signal })).data,
+    refetchInterval: isOpen && PENDING_RESULT_REFRESH_MS
   });
 }
 

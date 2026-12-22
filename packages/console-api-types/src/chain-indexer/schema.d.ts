@@ -2555,7 +2555,7 @@ export interface operations {
                 no: string;
                 noWithVeto: string;
               } | null;
-              /** @description The chain's running tally, copied every minute while voting is open; null otherwise */
+              /** @description The chain's running tally, copied every minute while voting is open and served until the final tally is known; null otherwise */
               liveTally: {
                 yes: string;
                 abstain: string;

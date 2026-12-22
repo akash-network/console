@@ -104,14 +104,15 @@ export class ProposalQueryService {
 
     const { proposal } = row;
     const content = readProposalContent(proposal.messages, this.#registry);
+    const finalTally = toFinalTally(proposal);
     const [votes, networkInfo] = await Promise.all([this.#countVotes(id), this.#networkInfo.findLatest()]);
     return {
       ...toProposalSummary(row, proposal.title ?? content.title),
       summary: proposal.summary ?? content.summary,
       metadata: proposal.metadata,
       messages: content.messages,
-      finalTally: toFinalTally(proposal),
-      liveTally: proposal.status === "voting_period" ? proposal.liveTally : null,
+      finalTally,
+      liveTally: finalTally ? null : proposal.liveTally,
       expedited: proposal.expedited,
       failedReason: proposal.failedReason,
       bondedTokens: await this.#getBondedTokens(proposal, networkInfo),

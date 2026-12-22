@@ -42,6 +42,47 @@ test.describe("Live tally", () => {
     expect(requestCount).toBe(finalRequestCount);
   });
 
+  test("does not call a vote ended while its end time is not known yet", async ({ page }) => {
+    await page.route(`**/explorer/v1/proposals/${VOTING_PROPOSAL.id}`, route => route.fulfill({ json: { data: { ...VOTING_PROPOSAL, votingEndTime: null } } }));
+    await openVotingProposal(page);
+
+    await expect(resultOf(page).getByRole("note")).toContainText("Voting is open. 13 AKT more has to vote to reach the quorum.");
+  });
+
+  test("keeps the last tally between the end of the vote and its final result", async ({ page }) => {
+    await page.route(`**/explorer/v1/proposals/${VOTING_PROPOSAL.id}`, route =>
+      route.fulfill({ json: { data: { ...VOTING_PROPOSAL, status: "rejected", votingEndTime: "2026-12-22T18:29:00.000Z" } } })
+    );
+    await openVotingProposal(page);
+
+    await expect(resultOf(page).getByRole("group", { name: "Turnout" })).toContainText("20.00%");
+    await expect(resultOf(page).getByRole("note")).toContainText("Voting has ended. The final result is on its way.");
+  });
+
+  test("lists new deposits without a reload while the deposit is open", async ({ page }) => {
+    let depositCount = 1;
+    await page.route(`**/explorer/v1/proposals/${VOTING_PROPOSAL.id}`, route =>
+      route.fulfill({ json: { data: { ...VOTING_PROPOSAL, status: "deposit_period", liveTally: null } } })
+    );
+    await page.route(`**/explorer/v1/proposals/${VOTING_PROPOSAL.id}/deposits?*`, route => {
+      const deposits = Array.from({ length: depositCount }, (_, index) => ({
+        depositor: `akash1depositor${index}`,
+        height: index,
+        datetime: null,
+        amount: []
+      }));
+      return route.fulfill({ json: { data: { deposits, nextCursor: null } } });
+    });
+    await openVotingProposal(page);
+    const depositors = page.getByRole("region", { name: "Deposits" }).getByRole("listitem");
+    await expect(depositors).toHaveCount(1);
+
+    depositCount = 2;
+    await page.clock.runFor(16_000);
+
+    await expect(depositors).toHaveCount(2);
+  });
+
   test("keeps the last tally and its age while updates fail", async ({ page }) => {
     let isApiDown = false;
     await page.route(`**/explorer/v1/proposals/${VOTING_PROPOSAL.id}`, route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));

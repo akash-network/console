@@ -164,14 +164,16 @@ describe(ProposalQueryService.name, () => {
     expect(await service.getById(5)).toMatchObject({ bondedTokens: null, expedited: null, failedReason: "out of gas", tallyRules: { threshold: "0.5" } });
   });
 
-  it("returns the running tally only while voting is open", async () => {
+  it("returns the running tally until the final one is known", async () => {
     const { service, insertProposal } = await setup();
     const liveTally = { yes: "9", abstain: "0", no: "1", noWithVeto: "0", height: 500, time: "2026-11-04T00:00:00.000Z" };
     await insertProposal({ id: 4, status: "voting_period", liveTally });
     await insertProposal({ id: 5, status: "rejected", liveTally });
+    await insertProposal({ id: 6, status: "rejected", liveTally, finalTallyYes: "9", finalTallyAbstain: "0", finalTallyNo: "1", finalTallyNoWithVeto: "0" });
 
     expect((await service.getById(4))?.liveTally).toEqual(liveTally);
-    expect((await service.getById(5))?.liveTally).toBeNull();
+    expect(await service.getById(5)).toMatchObject({ liveTally, finalTally: null });
+    expect(await service.getById(6)).toMatchObject({ liveTally: null, finalTally: { yes: "9" } });
   });
 
   it("returns no bonded stake or rules until the network info was read", async () => {

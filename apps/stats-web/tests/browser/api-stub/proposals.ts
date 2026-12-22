@@ -108,7 +108,6 @@ function detailOf(proposal: Proposal, detail: Partial<ProposalDetail> = {}): Pro
     bondedTokens: null,
     tallyRules: null,
     finalTally: null,
-    liveTally: null,
     votes: { total: 0, yes: 0, no: 0, noWithVeto: 0, abstain: 0 },
     ...detail
   };

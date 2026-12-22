@@ -13,15 +13,20 @@ interface Props {
 
 export function LiveTallyNote({ liveTally, votingEndTime, missingUakt }: Props) {
   const now = useNow(1000);
-  const secondsLeft = votingEndTime ? (new Date(votingEndTime).getTime() - now) / 1000 : undefined;
-
   return (
     <div role="note" className="flex flex-wrap justify-between gap-x-6 gap-y-1.5 text-xs text-muted-foreground">
       <span>
-        {secondsLeft === undefined || secondsLeft <= 0 ? "Voting has ended. The final result is on its way." : `Voting ends in ${formatDuration(secondsLeft)}.`}
+        {toStageText(votingEndTime, now)}
         {missingUakt > 0 && ` ${formatCompact(missingUakt / UAKT_PER_AKT)} AKT more has to vote to reach the quorum.`}
       </span>
       <span className="text-faint">Updated {formatAgo(new Date(liveTally.time).getTime(), now)}</span>
     </div>
   );
+}
+
+function toStageText(votingEndTime: string | null, now: number) {
+  if (!votingEndTime) return "Voting is open.";
+
+  const secondsLeft = (new Date(votingEndTime).getTime() - now) / 1000;
+  return secondsLeft > 0 ? `Voting ends in ${formatDuration(secondsLeft)}.` : "Voting has ended. The final result is on its way.";
 }

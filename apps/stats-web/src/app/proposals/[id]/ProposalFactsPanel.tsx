@@ -9,7 +9,7 @@ import { useProposalDeposits } from "@/queries";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
-  const { data } = useProposalDeposits(proposal.id);
+  const { data } = useProposalDeposits({ id: proposal.id, isOpen: proposal.status === "deposit_period" });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
