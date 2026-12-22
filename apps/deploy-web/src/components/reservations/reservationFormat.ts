@@ -47,7 +47,7 @@ export function monthsLeft(endsAt: string, now: Date): number {
   return (end.getUTCFullYear() - now.getUTCFullYear()) * 12 + (end.getUTCMonth() - now.getUTCMonth()) - (end.getUTCDate() < now.getUTCDate() ? 1 : 0);
 }
 
-/** Whole months left, or days in the last month; zero once the term is over. */
+/** Whole months left, or days in the last month; "Ended" once the term is over. */
 export function timeLeft(endsAt: string, now: Date): string {
   if (hasEnded(endsAt, now)) return "Ended";
   const months = monthsLeft(endsAt, now);
