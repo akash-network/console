@@ -102,6 +102,15 @@ describe("proposalFill", () => {
     expect(proposalFill(stored({ ...open, failedReason: "out of gas" }), chain({}))).toBeNull();
   });
 
+  it("holds the failure reason back while the stored proposal is still in voting", () => {
+    const fill = proposalFill(
+      stored({ status: "voting_period", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END }),
+      chain({ failedReason: "out of gas" })
+    );
+
+    expect(fill).toBeNull();
+  });
+
   it("fills the content of a proposal stored without its messages", () => {
     const fill = proposalFill(
       stored({ status: "voting_period", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END, hasMessages: false }),

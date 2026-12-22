@@ -25,8 +25,8 @@ const TIME_FIELDS = ["depositEndTime", "votingStartTime", "votingEndTime"] as co
 
 /**
  * The columns of a stored proposal the chain's copy fills or corrects, or null when they already agree. A time the chain
- * no longer reports is kept, and the tally is taken only once the stored proposal has ended too, so a chain read taken
- * ahead of the sync never shows a final tally on a proposal the index still has in voting. The content is filled for a
+ * no longer reports is kept, and the tally and failure reason are taken only once the stored proposal has ended too, so a
+ * chain read taken ahead of the sync never shows either on a proposal the index still has in voting. The content is filled for a
  * proposal whose transaction was too large to decode.
  */
 export function proposalFill(stored: StoredProposal, chain: ChainProposal): ProposalFill | null {
@@ -42,7 +42,7 @@ export function proposalFill(stored: StoredProposal, chain: ChainProposal): Prop
   if (chain.expedited !== stored.expedited) {
     fill.expedited = chain.expedited;
   }
-  if (chain.failedReason && chain.failedReason !== stored.failedReason) {
+  if (chain.failedReason && ENDED_PROPOSAL_STATUSES.includes(stored.status) && chain.failedReason !== stored.failedReason) {
     fill.failedReason = chain.failedReason;
   }
 
