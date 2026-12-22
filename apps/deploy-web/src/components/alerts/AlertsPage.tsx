@@ -10,6 +10,7 @@ import { NotificationChannelsListContainer } from "@src/components/alerts/Notifi
 import { NotificationChannelsListView } from "@src/components/alerts/NotificationChannelsListView/NotificationChannelsListView";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
+import { ReservationAlertsSection } from "@src/components/reservations/ReservationAlertsSection";
 import { AccountMutationGate } from "@src/components/user/AccountActionGate/AccountActionGate";
 
 export const DEPENDENCIES = {
@@ -20,7 +21,8 @@ export const DEPENDENCIES = {
   NotificationChannelsListContainer,
   NotificationChannelsListView,
   NotificationChannelDialog,
-  AccountMutationGate
+  AccountMutationGate,
+  ReservationAlertsSection
 };
 
 type AlertsTab = "alerts" | "channels";
@@ -59,6 +61,7 @@ export const AlertsPage: FC<{ dependencies?: typeof DEPENDENCIES }> = ({ depende
           </TabsList>
 
           <TabsContent value="alerts" className="mt-6">
+            <d.ReservationAlertsSection />
             <d.AlertsListContainer>{props => <d.AlertsListView {...props} />}</d.AlertsListContainer>
           </TabsContent>
 

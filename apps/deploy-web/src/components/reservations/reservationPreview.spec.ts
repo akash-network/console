@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import { PREVIEW_DAYS, previewAlerts, previewUsage } from "./reservationPreview";
+
+describe(previewUsage.name, () => {
+  it("reserves every GPU for every hour of the last 30 days the term covers", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+
+    expect(usage.days).toHaveLength(PREVIEW_DAYS);
+    expect(usage.days[0].day).toBe("2026-11-19");
+    expect(usage.days[PREVIEW_DAYS - 1].day).toBe("2026-12-18");
+    expect(usage.reservedGpuHoursPerDay).toBe(384);
+    expect(usage.days.every(day => day.reservedGpuHours === 384)).toBe(true);
+    expect(usage.reservedGpuHours).toBe(384 * PREVIEW_DAYS);
+  });
+
+  it("uses between 35% and 64% of each reserved day, the rest idle, and the same numbers on every run", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+
+    expect(usage.days.map(day => day.usedGpuHours).every(used => used >= Math.round(384 * 0.35) && used <= Math.round(384 * 0.64))).toBe(true);
+    expect(usage.days.slice(0, 3).map(day => day.usedGpuHours)).toEqual([157, 184, 211]);
+    expect(usage.usedGpuHours).toBe(usage.days.reduce((total, day) => total + day.usedGpuHours, 0));
+    expect(usage.idleGpuHours).toBe(usage.reservedGpuHours - usage.usedGpuHours);
+    expect(usage.beyondGpuHours).toBe(Math.round(usage.reservedGpuHours / 200));
+    expect(previewUsage([RESERVATION], NOW)).toEqual(usage);
+  });
+
+  it("counts nothing before a term starts or from the midnight after its last day", () => {
+    const starting = { ...RESERVATION, id: "reservation-2", startsAt: "2026-12-17T00:00:00.000Z" };
+    const ended = { ...RESERVATION, id: "reservation-3", startsAt: "2026-01-01T00:00:00.000Z", endsAt: "2026-11-19T00:00:00.000Z" };
+
+    expect(previewUsage([starting], NOW).days.map(day => day.reservedGpuHours)).toEqual([...Array(PREVIEW_DAYS - 2).fill(0), 384, 384]);
+    expect(previewUsage([ended], NOW).days.map(day => day.reservedGpuHours)).toEqual([384, ...Array(PREVIEW_DAYS - 1).fill(0)]);
+    expect(previewUsage([{ ...RESERVATION, startsAt: "2027-01-01T00:00:00.000Z" }], NOW)).toMatchObject({
+      reservedGpuHours: 0,
+      usedGpuHours: 0,
+      beyondGpuHours: 0
+    });
+  });
+
+  it("adds up the reservations of one provider and keeps each provider's share of its reserved hours", () => {
+    const sameProvider = { ...RESERVATION, id: "reservation-2", gpuCount: 8 };
+    const otherProvider = { ...RESERVATION, id: "reservation-3", providerAddress: "akash1other", gpuModel: "A100", gpuCount: 8 };
+
+    const usage = previewUsage([RESERVATION, sameProvider, otherProvider], NOW);
+
+    expect(usage.reservedGpuHoursPerDay).toBe(768);
+    expect(usage.providers.map(({ providerAddress, gpuModel, gpuCount }) => ({ providerAddress, gpuModel, gpuCount }))).toEqual([
+      { providerAddress: "akash1provider", gpuModel: "H100", gpuCount: 24 },
+      { providerAddress: "akash1other", gpuModel: "A100", gpuCount: 8 }
+    ]);
+    const [first, second] = usage.providers;
+    expect(first.usedGpuHours + second.usedGpuHours).toBe(usage.usedGpuHours);
+    expect(second.share).toBeCloseTo(second.usedGpuHours / (8 * 24 * PREVIEW_DAYS));
+    expect(previewUsage([{ ...RESERVATION, startsAt: "2027-01-01T00:00:00.000Z" }], NOW).providers[0].share).toBe(0);
+  });
+});
+
+describe(previewAlerts.name, () => {
+  it("triggers the idle alert when more reserved hours sit idle than run, and the overage alert on any hour beyond", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+
+    expect(statusOf(previewAlerts([RESERVATION], { ...usage, idleGpuHours: 11, usedGpuHours: 10 }, NOW), "idle")).toBe("TRIGGERED");
+    expect(statusOf(previewAlerts([RESERVATION], { ...usage, idleGpuHours: 10, usedGpuHours: 10 }, NOW), "idle")).toBe("OK");
+    expect(statusOf(previewAlerts([RESERVATION], { ...usage, beyondGpuHours: 1 }, NOW), "beyond")).toBe("TRIGGERED");
+    expect(statusOf(previewAlerts([RESERVATION], { ...usage, beyondGpuHours: 0 }, NOW), "beyond")).toBe("OK");
+  });
+
+  it("names each alert and when it fires", () => {
+    const alerts = previewAlerts([RESERVATION], previewUsage([RESERVATION], NOW), NOW);
+
+    expect(alerts.map(({ name, when }) => ({ name, when }))).toEqual([
+      { name: "Idle GPUs", when: "A reserved GPU sits idle for 24 hours" },
+      { name: "Usage beyond reservation", when: "Anything runs past your reserved GPUs" },
+      { name: "Reservation ending", when: "60 days before the term ends" }
+    ]);
+  });
+
+  it("triggers the ending alert from 60 days before the soonest term ends", () => {
+    const usage = previewUsage([RESERVATION], NOW);
+    const endingIn60Days = { ...RESERVATION, endsAt: "2027-02-15T00:00:00.000Z" };
+    const endingIn61Days = { ...RESERVATION, endsAt: "2027-02-16T00:00:00.000Z" };
+    const atMidnight = new Date("2026-12-18T00:00:00.000Z");
+
+    expect(statusOf(previewAlerts([RESERVATION, endingIn60Days], usage, atMidnight), "ending")).toBe("TRIGGERED");
+    expect(statusOf(previewAlerts([endingIn61Days, RESERVATION], usage, atMidnight), "ending")).toBe("OK");
+    expect(statusOf(previewAlerts([], usage, atMidnight), "ending")).toBe("OK");
+  });
+
+  function statusOf(alerts: ReturnType<typeof previewAlerts>, id: string) {
+    return alerts.find(alert => alert.id === id)?.status;
+  }
+});
+
+const NOW = new Date("2026-12-18T12:00:00.000Z");
+
+const RESERVATION: TeamReservation = {
+  id: "reservation-1",
+  providerAddress: "akash1provider",
+  gpuModel: "H100",
+  gpuCount: 16,
+  startsAt: "2026-01-01T00:00:00.000Z",
+  endsAt: "2027-12-31T00:00:00.000Z",
+  monthlyFeeCents: 1_000_000
+};

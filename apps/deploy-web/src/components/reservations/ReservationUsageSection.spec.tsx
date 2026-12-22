@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import type { DEPENDENCIES } from "./ReservationUsageSection";
+import { ReservationUsageSection } from "./ReservationUsageSection";
+
+import { render, screen, within } from "@testing-library/react";
+
+describe(ReservationUsageSection.name, () => {
+  it("renders nothing with the flag off, no reservation, or while they load", () => {
+    expect(setup({ reservations: [RESERVATION], isEnabled: false }).container).toBeEmptyDOMElement();
+    expect(setup({ reservations: [] }).container).toBeEmptyDOMElement();
+    expect(setup({ reservations: undefined }).container).toBeEmptyDOMElement();
+  });
+
+  it("labels the section a preview and shows hours used of reserved, idle hours, hours beyond and the term left", () => {
+    setup({ reservations: [RESERVATION] });
+
+    expect(screen.getByRole("heading", { name: "Reservation" })).toBeInTheDocument();
+    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(tile("GPU hours used")).toHaveTextContent("5,702of 11,520 reserved · 49%");
+    expect(tile("Idle GPU hours")).toHaveTextContent("5,818Reserved but not running");
+    expect(tile("Beyond reservation")).toHaveTextContent("58 hrsBilled on the next invoice");
+    expect(tile("Term left")).toHaveTextContent("12 monthsEnds Dec 31, 2027");
+  });
+
+  it("reads the term left from the reservation that ends last, and 0% of nothing reserved yet", () => {
+    setup({ reservations: [{ ...RESERVATION, startsAt: "2027-01-01T00:00:00.000Z", endsAt: "2028-12-31T00:00:00.000Z" }, RESERVATION] });
+
+    expect(tile("Term left")).toHaveTextContent("24 monthsEnds Dec 31, 2028");
+
+    setup({ reservations: [{ ...RESERVATION, startsAt: "2027-01-01T00:00:00.000Z" }] });
+
+    expect(screen.getAllByRole("group", { name: "GPU hours used" })[1]).toHaveTextContent("0of 0 reserved · 0%");
+  });
+
+  it("draws one bar a day against the reserved line", () => {
+    setup({ reservations: [RESERVATION] });
+
+    const chart = screen.getByRole("img", { name: "Daily GPU hours against reserved" });
+    const bars = chart.querySelectorAll("[title]");
+    expect(bars).toHaveLength(30);
+    expect(bars[0]).toHaveAttribute("title", "2026-11-19: 157 GPU-hours");
+    expect(bars[0]).toHaveStyle({ height: `${(157 / 384) * 100}%` });
+    expect(within(chart).getByTestId("reserved-line")).toHaveStyle({ bottom: "100%" });
+    expect(screen.getByText(/The line is what you reserved: 384 GPU-hours a day\./)).toBeInTheDocument();
+  });
+
+  it("lists each provider with its GPUs, hours used and share of its reserved hours", () => {
+    setup({ reservations: [RESERVATION, { ...RESERVATION, id: "reservation-2", providerAddress: "akash1other", gpuModel: "A100", gpuCount: 8 }] });
+
+    const rows = within(screen.getByRole("list", { name: "Usage by provider" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("akash1provider16× H1005,702 hrs49%");
+    expect(rows[1]).toHaveTextContent(/^akash1other8× A100[\d,]+ hrs\d+%$/);
+  });
+
+  function tile(label: string) {
+    return screen.getByRole("group", { name: label });
+  }
+
+  function setup(input: { reservations?: TeamReservation[]; isEnabled?: boolean }) {
+    const dependencies: typeof DEPENDENCIES = {
+      useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
+      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
+      useNow: () => new Date("2026-12-18T12:00:00.000Z")
+    };
+
+    return render(<ReservationUsageSection dependencies={dependencies} />);
+  }
+});
+
+const RESERVATION: TeamReservation = {
+  id: "reservation-1",
+  providerAddress: "akash1provider",
+  gpuModel: "H100",
+  gpuCount: 16,
+  startsAt: "2026-01-01T00:00:00.000Z",
+  endsAt: "2027-12-31T00:00:00.000Z",
+  monthlyFeeCents: 1_000_000
+};
