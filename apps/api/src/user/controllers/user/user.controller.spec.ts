@@ -15,17 +15,19 @@ import { createUser } from "@test/seeders/user.seeder";
 
 describe(UserController.name, () => {
   describe("getCurrentUser", () => {
-    it("returns the current user without the organization they last used", async () => {
-      const user = createUser({ lastUsedOrganizationId: faker.string.uuid() });
+    it("returns the current user without the organization they last used or their browser id", async () => {
+      const user = createUser({ lastUsedOrganizationId: faker.string.uuid(), lastBrowserId: faker.string.uuid() });
       const { controller, authService } = setup();
       authService.currentUser = user;
 
       const result = await controller.getCurrentUser();
 
       expect(result.data).not.toHaveProperty("lastUsedOrganizationId");
+      expect(result.data).not.toHaveProperty("lastBrowserId");
       expect(result.data).toEqual({
         ...user,
         lastUsedOrganizationId: undefined,
+        lastBrowserId: undefined,
         trialUnavailableAt: undefined,
         accountStatusReason: null,
         isTrialUnavailable: false
@@ -90,6 +92,22 @@ describe(UserController.name, () => {
       });
 
       expect(userService.registerUser).not.toHaveBeenCalled();
+    });
+
+    it("passes the browser's address, user agent, fingerprint and id through to the user service", async () => {
+      const clientInfo = {
+        ip: faker.internet.ip(),
+        userAgent: faker.internet.userAgent(),
+        fingerprint: faker.string.alphanumeric(32),
+        browserId: faker.string.uuid()
+      };
+      const { controller, userService, userAuthTokenService } = setup({ clientInfo });
+      userAuthTokenService.getValidUserId.mockResolvedValue("external-user-id");
+      userService.registerUser.mockResolvedValue(createRegisteredUser());
+
+      await controller.registerUser({ wantedUsername: faker.internet.username() });
+
+      expect(userService.registerUser).toHaveBeenCalledWith(expect.objectContaining(clientInfo));
     });
 
     it("passes the referral code from the request through to the user service", async () => {
@@ -213,11 +231,11 @@ describe(UserController.name, () => {
     });
   });
 
-  function setup(input: { authorization?: string } = {}) {
+  function setup(input: { authorization?: string; clientInfo?: Record<string, string> } = {}) {
     const authService = mock<AuthService>({ isAuthenticated: true });
     const httpContext = {
       req: { header: (name: string) => (name.toLowerCase() === "authorization" ? input.authorization : undefined) },
-      var: {}
+      var: { clientInfo: input.clientInfo }
     };
     const executionContextService = mock<ExecutionContextService>({
       get: ((key: string) => (key === "HTTP_CONTEXT" ? httpContext : undefined)) as ExecutionContextService["get"]
