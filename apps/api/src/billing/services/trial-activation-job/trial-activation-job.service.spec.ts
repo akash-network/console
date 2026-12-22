@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { ActivateTrial } from "@src/billing/events/activate-trial";
+import { FollowUpTrialActivation } from "@src/billing/events/follow-up-trial-activation";
 import type { TrialEligibilityService } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import type { CreateLogger, JobQueueService } from "@src/core";
 import type { AccountStatus } from "@src/user/lib/account-status/account-status";
@@ -23,6 +24,41 @@ describe(TrialActivationJobService.name, () => {
       await service.schedule(userId);
 
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(expect.any(ActivateTrial), { singletonKey: `${ActivateTrial.name}.${userId}` });
+    });
+
+    it("queues a follow-up of the first attempt, due a minute after the request", async () => {
+      vi.useFakeTimers({ now: new Date("2026-12-22T10:00:00.000Z") });
+      const { service, jobQueueService } = setup();
+      const userId = faker.string.uuid();
+
+      await service.schedule(userId);
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new FollowUpTrialActivation({ userId, requestedAt: "2026-12-22T10:00:00.000Z", attempt: 1 }), {
+        singletonKey: `${FollowUpTrialActivation.name}.${userId}`,
+        startAfter: 60
+      });
+      vi.useRealTimers();
+    });
+
+    it("keeps the queued activation and logs when the follow-up cannot be queued", async () => {
+      const { service, jobQueueService, logger } = setup();
+      const followUpError = new Error("Queue FollowUpTrialActivation does not exist");
+      jobQueueService.enqueue.mockResolvedValueOnce("activation-job").mockRejectedValueOnce(followUpError);
+      const userId = faker.string.uuid();
+
+      await expect(service.schedule(userId)).resolves.toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith({ event: "FAILED_TO_SCHEDULE_TRIAL_ACTIVATION_FOLLOW_UP", userId, error: followUpError });
+    });
+  });
+
+  describe("retryOnce", () => {
+    it("enqueues an ActivateTrial job that is not retried on its own", async () => {
+      const { service, jobQueueService } = setup();
+      const userId = faker.string.uuid();
+
+      await service.retryOnce(userId);
+
+      expect(jobQueueService.enqueue.mock.calls).toEqual([[new ActivateTrial({ userId }), { singletonKey: `${ActivateTrial.name}.${userId}`, retryLimit: 0 }]]);
     });
   });
 
