@@ -109,6 +109,15 @@ describe(sortValidatorRows.name, () => {
     expect(sortValidatorRows(rows, sort).map(({ moniker }) => moniker)).toEqual(expected);
   });
 
+  it("keeps the validators without a value in the order they came in", () => {
+    const names = ["d", "b", "e", "a", "c"];
+    const unknown = names.map(moniker => rowOf({ moniker, uptime: undefined }));
+
+    expect(
+      sortValidatorRows([...unknown, rowOf({ moniker: "known", uptime: 1 })], { key: "uptime", isDescending: true }).map(({ moniker }) => moniker)
+    ).toEqual(["known", ...names]);
+  });
+
   it("leaves the given rows in their order", () => {
     sortValidatorRows(rows, { key: "moniker", isDescending: false });
 

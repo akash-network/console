@@ -106,7 +106,11 @@ export function ExplorerValidators() {
 
           {!shownRows && isError && <LoadError subject="validators" onRetry={() => refetch()} />}
           {!shownRows && !isError && Array.from({ length: 12 }, (_, index) => <div key={index} className="my-2 h-7 animate-pulse rounded bg-nested" />)}
-          {shownRows?.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No validator matches this search.</p>}
+          {shownRows?.length === 0 && (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              {search.trim() ? "No validator matches this search." : `There are no ${isActiveShown ? "active" : "inactive"} validators.`}
+            </p>
+          )}
           {shownRows?.map(row => <ValidatorTableRow key={row.operatorAddress} row={row} />)}
         </div>
       </Panel>

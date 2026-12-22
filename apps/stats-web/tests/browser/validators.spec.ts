@@ -35,6 +35,14 @@ test.describe("Validators", () => {
     await expect(row(page, "Eclipse")).toContainText("Jailed");
   });
 
+  test("says so when there is no inactive validator", async ({ page }) => {
+    await page.route("**/explorer/v1/validators", route => route.fulfill({ json: { data: [] } }));
+    await page.goto("/validators");
+    await page.getByRole("group", { name: "Validator status" }).getByRole("button", { name: "Inactive" }).click();
+
+    await expect(page.getByText("There are no inactive validators.")).toBeVisible();
+  });
+
   test("finds a validator by name and opens its page", async ({ page }) => {
     await page.goto("/validators");
     const search = page.getByRole("searchbox", { name: "Search validators" });
