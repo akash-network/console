@@ -1,3 +1,4 @@
+import { campaignLink } from "@src/notifications/lib/campaign-link/campaign-link";
 import type { UserOutput } from "@src/user/repositories";
 import { renderYearRecapEmail } from "@src/year-recap/lib/year-recap-email/year-recap-email";
 import type { YearRecapView } from "@src/year-recap/lib/year-recap-view/year-recap-view";
@@ -15,6 +16,7 @@ export function yearRecapNotificationId(year: number, userId: string): string {
 
 export function yearRecapNotification(user: Pick<UserOutput, "id" | "email">, vars: { view: YearRecapView; consoleUrl: string }): CreateNotificationInput {
   const { view } = vars;
+  const link = (path: string, content: string) => campaignLink(`${vars.consoleUrl}${path}`, { campaign: `year-recap-${view.year}`, content });
 
   return {
     notificationId: yearRecapNotificationId(view.year, user.id),
@@ -22,9 +24,9 @@ export function yearRecapNotification(user: Pick<UserOutput, "id" | "email">, va
       summary: `Your ${view.year} on Akash Console`,
       description: `You created ${view.deployments} deployment${view.deployments === "1" ? "" : "s"} on Akash Console in ${view.year}.`,
       html: renderYearRecapEmail(view, {
-        consoleUrl: vars.consoleUrl,
-        newDeploymentUrl: `${vars.consoleUrl}/new-deployment`,
-        preferencesUrl: `${vars.consoleUrl}/user/settings`,
+        consoleUrl: link("/", "open-console"),
+        newDeploymentUrl: link("/new-deployment", "deploy-now"),
+        preferencesUrl: link("/user/settings", "email-preferences"),
         unsubscribeUrl: PRE_RENDERED_EMAIL_PLACEHOLDERS.unsubscribeUrl,
         postalAddressHtml: PRE_RENDERED_EMAIL_PLACEHOLDERS.postalAddress
       })

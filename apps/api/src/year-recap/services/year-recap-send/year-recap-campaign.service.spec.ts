@@ -80,8 +80,12 @@ describe(YearRecapCampaignService.name, () => {
       const previews = await service.preview({ year: 2026, top: 1 });
 
       expect(previews).toEqual([{ userId: "busy", email: "busy@example.com", deployments: 40, html: expect.stringContaining(">40</h1>") }]);
-      expect(previews[0].html).toContain('<a href="https://console.akash.network" class="cta-link"');
-      expect(previews[0].html).toContain('<a href="https://console.akash.network/user/settings"');
+      expect(previews[0].html).toContain(
+        '<a href="https://console.akash.network/?utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-2026&amp;utm_content=open-console" class="cta-link"'
+      );
+      expect(previews[0].html).toContain(
+        '<a href="https://console.akash.network/user/settings?utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-2026&amp;utm_content=email-preferences"'
+      );
       expect(previews[0].html).toContain('<a href="#"');
       expect(previews[0].html).not.toContain("{{");
       expect(yearRecapService.viewFor).toHaveBeenCalledWith({

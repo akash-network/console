@@ -27,15 +27,28 @@ describe(yearRecapNotification.name, () => {
   it("links a recap with a next step to a new deployment", () => {
     const { notification } = setup({ nextStep: "Your next deployment is one accepted bid away from going live." });
 
-    expect(notification.payload.html).toContain('<a href="https://console.akash.network/new-deployment" class="cta-link"');
+    expect(notification.payload.html).toContain(
+      '<a href="https://console.akash.network/new-deployment?utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-2026&amp;utm_content=deploy-now" class="cta-link"'
+    );
   });
 
-  it("carries the rendered recap with the given links, and leaves the unsubscribe link and postal address for the notifications service to fill in", () => {
+  it("names the campaign in the links after the recap's year", () => {
+    const { notification } = setup({ year: 2027 });
+
+    expect(notification.payload.html).toContain("utm_campaign=year-recap-2027&amp;utm_content=open-console");
+    expect(notification.payload.html).not.toContain("year-recap-2026");
+  });
+
+  it("carries the rendered recap with tagged links, and leaves the unsubscribe link and postal address for the notifications service to fill in", () => {
     const { notification } = setup({ deployments: "121" });
 
     expect(notification.payload.html).toContain(">121</h1>");
-    expect(notification.payload.html).toContain('<a href="https://console.akash.network" class="cta-link"');
-    expect(notification.payload.html).toContain('<a href="https://console.akash.network/user/settings"');
+    expect(notification.payload.html).toContain(
+      '<a href="https://console.akash.network/?utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-2026&amp;utm_content=open-console" class="cta-link"'
+    );
+    expect(notification.payload.html).toContain(
+      '<a href="https://console.akash.network/user/settings?utm_source=email&amp;utm_medium=email&amp;utm_campaign=year-recap-2026&amp;utm_content=email-preferences"'
+    );
     expect(notification.payload.html).toContain('<a href="{{unsubscribeUrl}}"');
     expect(notification.payload.html).toContain(">{{postalAddress}}</p>");
   });
