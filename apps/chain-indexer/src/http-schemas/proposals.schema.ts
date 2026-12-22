@@ -2,7 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 import { MAX_ACCOUNT_ID } from "@src/http-schemas/account-id.schema";
 import { CoinSchema } from "@src/http-schemas/blocks.schema";
-import { VALIDATOR_STATUSES } from "@src/http-schemas/validators.schema";
+import { VALIDATOR_STATUSES } from "@src/http-schemas/validator-status";
 
 const DEFAULT_PROPOSALS_LIMIT = 20;
 const DEFAULT_VOTES_LIMIT = 50;
@@ -122,7 +122,7 @@ export const GetProposalResponseSchema = z.object({
   }).openapi({ description: "`votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to" })
 });
 
-const CastVoteSchema = z.object({
+export const CastVoteSchema = z.object({
   options: z.array(z.object({ option: z.enum(VOTE_OPTIONS), weight: z.string() })),
   height: z.number().openapi({ description: "The block of the voter's latest vote" }),
   datetime: z.string().nullable(),

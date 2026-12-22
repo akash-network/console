@@ -8,10 +8,12 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { RECENT_BLOCKS_WINDOW, ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
 import { ValidatorUptimeService } from "@src/services/validator-uptime/validator-uptime.service";
+import type { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
 const ALPHA_HEX = "0102030405060708090A0B0C0D0E0F1011121314";
 const BETA_HEX = "1102030405060708090A0B0C0D0E0F1011121314";
 const SIGNATURE_WINDOW_BLOCKS = 5;
+const ALPHA_VOTING_RECORD = { createdTime: "2026-01-01T00:00:00.000Z", possible: 10, cast: 7 };
 
 describe(ValidatorQueryService.name, () => {
   it("lists every validator most tokens first, with each bonded one's share of the bonded tokens", async () => {
@@ -51,6 +53,15 @@ describe(ValidatorQueryService.name, () => {
       delegatorCount: 2,
       recentBlocks: { window: RECENT_BLOCKS_WINDOW, proposed: 2 }
     });
+  });
+
+  it("returns each validator's voting record, empty for one without any", async () => {
+    const { service, votingRecord } = await setup();
+
+    expect((await service.list()).map(validator => validator.votingRecord.cast)).toEqual([0, 7, 0, 0]);
+    expect((await service.getByOperatorAddress("akashvaloper1alpha"))?.votingRecord).toEqual(ALPHA_VOTING_RECORD);
+    expect((await service.getByOperatorAddress("akashvaloper1beta"))?.votingRecord).toEqual({ createdTime: null, possible: 0, cast: 0 });
+    expect(votingRecord.listByOperatorAddress.mock.calls).toEqual([[], ["akashvaloper1alpha"], ["akashvaloper1beta"]]);
   });
 
   it("counts only the blocks inside the recent window", async () => {
@@ -164,7 +175,9 @@ describe(ValidatorQueryService.name, () => {
     }
 
     const uptime = new ValidatorUptimeService(db, mock<EnvConfig>({ VALIDATOR_SIGNATURE_WINDOW_BLOCKS: SIGNATURE_WINDOW_BLOCKS }));
-    return { service: new ValidatorQueryService(db, uptime), db };
+    const votingRecord = mock<ValidatorVotingRecordService>();
+    votingRecord.listByOperatorAddress.mockResolvedValue(new Map([["akashvaloper1alpha", ALPHA_VOTING_RECORD]]));
+    return { service: new ValidatorQueryService(db, uptime, votingRecord), votingRecord, db };
   }
 
   async function seedSignatures(db: ChainDatabase) {

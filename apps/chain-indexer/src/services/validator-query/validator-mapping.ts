@@ -8,7 +8,7 @@ const CONSENSUS_HEX_PATTERN = /^[0-9A-Fa-f]{40}$/;
 
 export type ValidatorRow = typeof Validators.$inferSelect;
 
-export function toValidator(row: ValidatorRow, bondedTokens: number): Omit<Validator, "uptime"> {
+export function toValidator(row: ValidatorRow, bondedTokens: number): Omit<Validator, "uptime" | "votingRecord"> {
   return {
     operatorAddress: row.operatorAddress,
     accountAddress: row.accountAddress,

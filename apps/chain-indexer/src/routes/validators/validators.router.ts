@@ -1,6 +1,7 @@
 import createError from "http-errors";
 import { container } from "tsyringe";
 
+import { ListValidatorProposalVotesResponseSchema } from "@src/http-schemas/validator-voting-record.schema";
 import {
   GetValidatorParamsSchema,
   GetValidatorResponseSchema,
@@ -10,6 +11,7 @@ import {
 import { createRoute } from "@src/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
+import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
 export const validatorsRouter = new OpenApiHonoHandler();
 
@@ -70,4 +72,36 @@ validatorsRouter.openapi(getValidatorRoute, async function routeGetValidator(c) 
     throw createError(404, "Validator not found");
   }
   return c.json({ data: validator }, 200);
+});
+
+const listValidatorProposalVotesRoute = createRoute({
+  method: "get",
+  path: "/v1/validators/{operatorAddress}/proposal-votes",
+  operationId: "listValidatorProposalVotes",
+  summary: "List what a validator did with each governance proposal it could vote on",
+  tags: ["Validators"],
+  request: {
+    params: GetValidatorParamsSchema
+  },
+  responses: {
+    200: {
+      description: "The validator's voting record and every proposal it could vote on, newest first",
+      content: {
+        "application/json": {
+          schema: ListValidatorProposalVotesResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed validator has that operator address"
+    }
+  }
+});
+
+validatorsRouter.openapi(listValidatorProposalVotesRoute, async function routeListValidatorProposalVotes(c) {
+  const votes = await container.resolve(ValidatorVotingRecordService).listProposals(c.req.valid("param").operatorAddress);
+  if (!votes) {
+    throw createError(404, "Validator not found");
+  }
+  return c.json({ data: votes }, 200);
 });

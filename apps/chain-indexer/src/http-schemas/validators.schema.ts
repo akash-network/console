@@ -1,8 +1,8 @@
 import { z } from "@hono/zod-openapi";
 
+import { VALIDATOR_STATUSES } from "@src/http-schemas/validator-status";
 import { RecentBlockSignatureSchema, UptimeSchema } from "@src/http-schemas/validator-uptime.schema";
-
-export const VALIDATOR_STATUSES = ["bonded", "unbonding", "unbonded"] as const;
+import { VotingRecordSchema } from "@src/http-schemas/validator-voting-record.schema";
 
 export const ListValidatorsQuerySchema = z.object({
   status: z.enum(VALIDATOR_STATUSES).optional().openapi({ description: "Only list validators with this bond status", example: "bonded" })
@@ -39,7 +39,8 @@ export const ValidatorSchema = z.object({
     .openapi({ description: "Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded" }),
   delegatorShares: z.string().nullable(),
   commission: ValidatorCommissionSchema,
-  uptime: UptimeSchema
+  uptime: UptimeSchema,
+  votingRecord: VotingRecordSchema
 });
 
 export const ListValidatorsResponseSchema = z.object({
