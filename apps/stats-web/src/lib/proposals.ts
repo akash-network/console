@@ -1,29 +1,57 @@
-import type { ProposalSummary } from "@/types";
+import type { Proposal, ProposalKind, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
 
-const STATUS_LABELS: Record<string, string> = {
-  PROPOSAL_STATUS_DEPOSIT_PERIOD: "Deposit",
-  PROPOSAL_STATUS_VOTING_PERIOD: "Voting",
-  PROPOSAL_STATUS_PASSED: "Passed",
-  PROPOSAL_STATUS_REJECTED: "Rejected",
-  PROPOSAL_STATUS_FAILED: "Failed"
+export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
+  voting_period: "Voting",
+  deposit_period: "Deposit",
+  passed: "Passed",
+  rejected: "Rejected",
+  failed: "Failed",
+  deposit_not_met: "Deposit not met"
 };
 
-const OPEN_STATUSES = ["PROPOSAL_STATUS_VOTING_PERIOD", "PROPOSAL_STATUS_DEPOSIT_PERIOD"];
+export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
+  text: "Text",
+  community_spend: "Community spend",
+  parameter_change: "Parameter change",
+  software_upgrade: "Software upgrade",
+  ibc_client: "IBC client",
+  contract: "Contract",
+  other: "Other"
+};
+
+export type ProposalFilters = { status?: ProposalStatus; kind?: ProposalKind; before?: number };
 
 export function getFriendlyProposalType(typeUrl: string) {
   return typeUrl.split(".")[typeUrl.split(".").length - 1].split("Proposal")[0];
 }
 
-export function proposalStatusLabel(status: string) {
-  return STATUS_LABELS[status] ?? "Unknown";
+export function isOpenProposal({ status }: Pick<Proposal, "status">) {
+  return status === "voting_period" || status === "deposit_period";
 }
 
-export function isOpenProposal({ status }: Pick<ProposalSummary, "status">) {
-  return OPEN_STATUSES.includes(status);
+export function proposalTitle({ id, title }: Pick<Proposal, "id" | "title">) {
+  return title ?? `Proposal #${id}`;
 }
 
-export function selectOpenThenLatestProposals(proposals: ProposalSummary[], limit: number) {
-  const newestFirst = [...proposals].sort((a, b) => b.id - a.id);
+/** When the current phase of the proposal ends or its last one ended; the chain keeps no voting time for a proposal that never got there. */
+export function proposalEndTime({ status, votingEndTime, depositEndTime, submitTime }: Proposal) {
+  const endTime = status === "deposit_period" ? depositEndTime : votingEndTime ?? depositEndTime ?? submitTime;
 
-  return [...newestFirst.filter(isOpenProposal), ...newestFirst.filter(proposal => !isOpenProposal(proposal))].slice(0, limit);
+  return endTime ? new Date(endTime).getTime() : undefined;
+}
+
+export function parseProposalFilters(searchParams: Pick<URLSearchParams, "get">): ProposalFilters {
+  const status = searchParams.get("status");
+  const kind = searchParams.get("kind");
+  const before = searchParams.get("before");
+
+  return {
+    status: isKeyOf(PROPOSAL_STATUS_LABELS, status) ? status : undefined,
+    kind: isKeyOf(PROPOSAL_KIND_LABELS, kind) ? kind : undefined,
+    before: before && /^[1-9]\d{0,8}$/.test(before) ? Number(before) : undefined
+  };
+}
+
+function isKeyOf<T extends string>(labels: Record<T, string>, value: string | null): value is T {
+  return value !== null && Object.hasOwn(labels, value);
 }
