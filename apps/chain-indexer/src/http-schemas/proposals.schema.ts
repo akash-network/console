@@ -8,7 +8,8 @@ const DEFAULT_VOTES_LIMIT = 50;
 const DEFAULT_DEPOSITS_LIMIT = 50;
 const MAX_LIMIT = 100;
 
-const PROPOSAL_STATUSES = ["deposit_period", "voting_period", "passed", "rejected", "failed"] as const;
+const PROPOSAL_STATUSES = ["deposit_period", "voting_period", "passed", "rejected", "failed", "deposit_not_met"] as const;
+export const PROPOSAL_KINDS = ["text", "community_spend", "parameter_change", "software_upgrade", "ibc_client", "contract", "other"] as const;
 const VOTE_OPTIONS = ["yes", "abstain", "no", "no_with_veto"] as const;
 
 function limitSchema(defaultLimit: number, description: string) {
@@ -22,6 +23,7 @@ function limitSchema(defaultLimit: number, description: string) {
 
 export const ListProposalsQuerySchema = z.object({
   status: z.enum(PROPOSAL_STATUSES).optional().openapi({ description: "Only list proposals with this status", example: "voting_period" }),
+  kind: z.enum(PROPOSAL_KINDS).optional().openapi({ description: "Only list proposals of this kind", example: "community_spend" }),
   limit: limitSchema(DEFAULT_PROPOSALS_LIMIT, "Proposals to return"),
   before: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().openapi({ description: "The `nextCursor` of the previous page", example: 100 })
 });
@@ -47,8 +49,16 @@ export const ListProposalDepositsQuerySchema = z.object({
 
 export const ProposalSummarySchema = z.object({
   id: z.number(),
-  title: z.string().nullable().openapi({ description: "Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail" }),
-  status: z.enum(PROPOSAL_STATUSES),
+  title: z.string().nullable(),
+  kind: z
+    .enum(PROPOSAL_KINDS)
+    .openapi({
+      description:
+        "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
+    }),
+  status: z
+    .enum(PROPOSAL_STATUSES)
+    .openapi({ description: "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it" }),
   proposer: z.string().nullable(),
   submitHeight: z.number(),
   submitTime: z.string().nullable(),
@@ -61,6 +71,7 @@ export const ProposalSummarySchema = z.object({
 export const ListProposalsResponseSchema = z.object({
   data: z.object({
     proposals: z.array(ProposalSummarySchema),
+    statusCounts: z.record(z.enum(PROPOSAL_STATUSES), z.number()).openapi({ description: "How many proposals have each status, whatever the filters" }),
     nextCursor: z.number().nullable().openapi({ description: "Pass as `before` to read older proposals; null on the last page" })
   })
 });
@@ -71,7 +82,12 @@ export const GetProposalResponseSchema = z.object({
   data: ProposalSummarySchema.extend({
     summary: z.string().nullable(),
     metadata: z.string().nullable(),
-    messages: z.unknown().openapi({ description: "The proposal's messages as stored, or a v1beta1 proposal's legacy content" }),
+    messages: z.array(
+      z.object({
+        type: z.string().openapi({ description: "Type url", example: "/cosmos.distribution.v1beta1.MsgCommunityPoolSpend" }),
+        content: z.record(z.string(), z.unknown()).nullable().openapi({ description: "Null when the message cannot be read or is too large to serve" })
+      })
+    ),
     finalTally: TallySchema.nullable().openapi({
       description: "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
     }),
@@ -113,6 +129,7 @@ export const ListProposalDepositsResponseSchema = z.object({
 });
 
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 export type ProposalSummary = z.infer<typeof ProposalSummarySchema>;
 export type ProposalDetail = z.infer<typeof GetProposalResponseSchema>["data"];
 export type ListProposalsResponse = z.infer<typeof ListProposalsResponseSchema>;

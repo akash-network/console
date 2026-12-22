@@ -169,7 +169,7 @@ export const operations = {
       method: "get",
       operationId: "listProposals",
       pathParams: [],
-      queryParams: ["status", "limit", "before"],
+      queryParams: ["status", "kind", "limit", "before"],
       hasBody: false
     },
     getProposal: { path: "/v1/proposals/{id}", method: "get", operationId: "getProposal", pathParams: ["id"], queryParams: [], hasBody: false },

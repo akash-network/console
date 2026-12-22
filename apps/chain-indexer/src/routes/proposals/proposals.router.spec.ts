@@ -10,20 +10,22 @@ describe("proposalsRouter", () => {
   it("lists proposals with the default page size and passes on a status and cursor", async () => {
     const { app, proposalQuery } = setup();
     const proposal = buildSummary();
-    proposalQuery.list.mockResolvedValue({ proposals: [proposal], nextCursor: 7 });
+    const statusCounts = { deposit_period: 0, voting_period: 1, passed: 6, rejected: 0, failed: 0, deposit_not_met: 0 };
+    proposalQuery.list.mockResolvedValue({ proposals: [proposal], statusCounts, nextCursor: 7 });
 
     const response = await app.request("/v1/proposals");
-    await app.request("/v1/proposals?status=passed&limit=100&before=8");
+    await app.request("/v1/proposals?status=passed&kind=text&limit=100&before=8");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: { proposals: [proposal], nextCursor: 7 } });
-    expect(proposalQuery.list.mock.calls).toEqual([[{ limit: 20 }], [{ status: "passed", limit: 100, before: 8 }]]);
+    expect(await response.json()).toEqual({ data: { proposals: [proposal], statusCounts, nextCursor: 7 } });
+    expect(proposalQuery.list.mock.calls).toEqual([[{ limit: 20 }], [{ status: "passed", kind: "text", limit: 100, before: 8 }]]);
   });
 
-  it("rejects an unknown status, page size or cursor", async () => {
+  it("rejects an unknown status, kind, page size or cursor", async () => {
     const { app, proposalQuery } = setup();
 
     expect((await app.request("/v1/proposals?status=open")).status).toBe(400);
+    expect((await app.request("/v1/proposals?kind=poetry")).status).toBe(400);
     expect((await app.request("/v1/proposals?limit=101")).status).toBe(400);
     expect((await app.request("/v1/proposals?before=0")).status).toBe(400);
     expect((await app.request("/v1/proposals?before=x")).status).toBe(400);
@@ -37,7 +39,7 @@ describe("proposalsRouter", () => {
       ...buildSummary(),
       summary: "Upgrade the chain",
       metadata: null,
-      messages: [{ typeUrl: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade" }],
+      messages: [{ type: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade", content: { plan: { height: "100" } } }],
       finalTally: null,
       votes: { total: 1, yes: 1, abstain: 0, no: 0, noWithVeto: 0 }
     };
@@ -126,6 +128,7 @@ describe("proposalsRouter", () => {
     return {
       id: 7,
       title: "Upgrade",
+      kind: "software_upgrade",
       status: "passed",
       proposer: "akash1proposer",
       submitHeight: 100,

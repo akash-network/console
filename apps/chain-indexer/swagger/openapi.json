@@ -4243,7 +4243,8 @@
                 "voting_period",
                 "passed",
                 "rejected",
-                "failed"
+                "failed",
+                "deposit_not_met"
               ],
               "description": "Only list proposals with this status",
               "example": "voting_period"
@@ -4251,6 +4252,26 @@
             "required": false,
             "description": "Only list proposals with this status",
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "text",
+                "community_spend",
+                "parameter_change",
+                "software_upgrade",
+                "ibc_client",
+                "contract",
+                "other"
+              ],
+              "description": "Only list proposals of this kind",
+              "example": "community_spend"
+            },
+            "required": false,
+            "description": "Only list proposals of this kind",
+            "name": "kind",
             "in": "query"
           },
           {
@@ -4302,8 +4323,20 @@
                               },
                               "title": {
                                 "type": "string",
-                                "nullable": true,
-                                "description": "Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail"
+                                "nullable": true
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "community_spend",
+                                  "parameter_change",
+                                  "software_upgrade",
+                                  "ibc_client",
+                                  "contract",
+                                  "other"
+                                ],
+                                "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
                               },
                               "status": {
                                 "type": "string",
@@ -4312,8 +4345,10 @@
                                   "voting_period",
                                   "passed",
                                   "rejected",
-                                  "failed"
-                                ]
+                                  "failed",
+                                  "deposit_not_met"
+                                ],
+                                "description": "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it"
                               },
                               "proposer": {
                                 "type": "string",
@@ -4360,6 +4395,7 @@
                             "required": [
                               "id",
                               "title",
+                              "kind",
                               "status",
                               "proposer",
                               "submitHeight",
@@ -4371,6 +4407,30 @@
                             ]
                           }
                         },
+                        "statusCounts": {
+                          "type": "object",
+                          "properties": {
+                            "deposit_period": {
+                              "type": "number"
+                            },
+                            "voting_period": {
+                              "type": "number"
+                            },
+                            "passed": {
+                              "type": "number"
+                            },
+                            "rejected": {
+                              "type": "number"
+                            },
+                            "failed": {
+                              "type": "number"
+                            },
+                            "deposit_not_met": {
+                              "type": "number"
+                            }
+                          },
+                          "description": "How many proposals have each status, whatever the filters"
+                        },
                         "nextCursor": {
                           "type": "number",
                           "nullable": true,
@@ -4379,6 +4439,7 @@
                       },
                       "required": [
                         "proposals",
+                        "statusCounts",
                         "nextCursor"
                       ]
                     }
@@ -4431,8 +4492,20 @@
                         },
                         "title": {
                           "type": "string",
-                          "nullable": true,
-                          "description": "Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail"
+                          "nullable": true
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "community_spend",
+                            "parameter_change",
+                            "software_upgrade",
+                            "ibc_client",
+                            "contract",
+                            "other"
+                          ],
+                          "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
                         },
                         "status": {
                           "type": "string",
@@ -4441,8 +4514,10 @@
                             "voting_period",
                             "passed",
                             "rejected",
-                            "failed"
-                          ]
+                            "failed",
+                            "deposit_not_met"
+                          ],
+                          "description": "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it"
                         },
                         "proposer": {
                           "type": "string",
@@ -4494,8 +4569,29 @@
                           "nullable": true
                         },
                         "messages": {
-                          "nullable": true,
-                          "description": "The proposal's messages as stored, or a v1beta1 proposal's legacy content"
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "description": "Type url",
+                                "example": "/cosmos.distribution.v1beta1.MsgCommunityPoolSpend"
+                              },
+                              "content": {
+                                "type": "object",
+                                "nullable": true,
+                                "additionalProperties": {
+                                  "nullable": true
+                                },
+                                "description": "Null when the message cannot be read or is too large to serve"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "content"
+                            ]
+                          }
                         },
                         "finalTally": {
                           "type": "object",
@@ -4553,6 +4649,7 @@
                       "required": [
                         "id",
                         "title",
+                        "kind",
                         "status",
                         "proposer",
                         "submitHeight",
@@ -4563,6 +4660,7 @@
                         "totalDeposit",
                         "summary",
                         "metadata",
+                        "messages",
                         "finalTally",
                         "votes"
                       ],
