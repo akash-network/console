@@ -7,7 +7,13 @@ import {
 } from "cosmjs-types/cosmos/distribution/v1beta1/query";
 import { describe, expect, it } from "vitest";
 
-import { decodeCommission, decodeOutstandingRewards, encodeCommissionRequest, encodeOutstandingRewardsRequest } from "@src/staking/validator-rewards-query";
+import {
+  decodeCommission,
+  decodeOutstandingRewards,
+  decodeWholeCommission,
+  encodeCommissionRequest,
+  encodeOutstandingRewardsRequest
+} from "@src/staking/validator-rewards-query";
 
 const OPERATOR = "akashvaloper1abc";
 const CHAIN_COINS = [
@@ -31,6 +37,13 @@ describe("validator-rewards-query", () => {
 
     expect(decodeOutstandingRewards(toBase64(QueryValidatorOutstandingRewardsResponse.encode(rewards).finish()))).toEqual(COINS);
     expect(decodeCommission(toBase64(QueryValidatorCommissionResponse.encode(commission).finish()))).toEqual(COINS);
+  });
+
+  it("counts only the whole units of a commission a withdrawal would pay", () => {
+    const commission = QueryValidatorCommissionResponse.fromPartial({ commission: { commission: CHAIN_COINS } });
+
+    expect(decodeWholeCommission(toBase64(QueryValidatorCommissionResponse.encode(commission).finish()))).toEqual([{ denom: "uakt", amount: "1234" }]);
+    expect(decodeWholeCommission(null)).toEqual([]);
   });
 
   it("reads an empty answer as nothing owed", () => {

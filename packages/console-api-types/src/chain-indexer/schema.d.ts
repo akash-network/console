@@ -401,6 +401,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/holdings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List everything an address holds at one block */
+    get: operations["listAddressHoldings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/balances": {
     parameters: {
       query?: never;
@@ -1919,6 +1936,122 @@ export interface operations {
             };
           };
         };
+      };
+    };
+  };
+  listAddressHoldings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's tokens, stake, unbonding stake and vesting schedule, empty for an address the chain never saw */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The block every amount was read at */
+              height: number;
+              time: string;
+              /** @description Null when the chain has no account for the address */
+              account: {
+                /** @enum {string} */
+                type: "base" | "module" | "vesting" | "other";
+                moduleName: string | null;
+                vesting: {
+                  /** @enum {string} */
+                  kind: "continuous" | "delayed" | "periodic" | "permanent";
+                  original: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  /** @description What the schedule still holds back, whether it sits in the balance or is staked */
+                  unreleased: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  startTime: string | null;
+                  /** @description Null when the tokens never unlock */
+                  endTime: string | null;
+                  /** @description Every date tokens unlock on, oldest first; empty when they unlock block by block or never */
+                  releases: {
+                    time: string;
+                    coins: {
+                      denom: string;
+                      amount: string;
+                    }[];
+                  }[];
+                } | null;
+              } | null;
+              /** @description Each denom the address holds, by denom */
+              tokens: {
+                denom: string;
+                /** @description The sum of the parts below */
+                total: string;
+                /** @description The balance the address can spend */
+                available: string;
+                /** @description The balance a vesting schedule still holds back; staked vesting tokens count as delegated */
+                vesting: string;
+                delegated: string;
+                unbonding: string;
+                /** @description Staking rewards a withdrawal would pay out, in whole units */
+                rewards: string;
+                /** @description Validator commission a withdrawal would pay out, in whole units */
+                commission: string;
+              }[];
+              /** @description Largest first, in uakt */
+              delegations: {
+                validator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  /**
+                   * @description Null until the first staking snapshot has seen the validator
+                   * @enum {string|null}
+                   */
+                  status: "bonded" | "unbonding" | "unbonded" | null;
+                  jailed: boolean | null;
+                };
+                amount: string;
+                rewards: {
+                  denom: string;
+                  amount: string;
+                }[];
+              }[];
+              /** @description Soonest release first, in uakt */
+              unbondings: {
+                validator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  /**
+                   * @description Null until the first staking snapshot has seen the validator
+                   * @enum {string|null}
+                   */
+                  status: "bonded" | "unbonding" | "unbonded" | null;
+                  jailed: boolean | null;
+                };
+                creationHeight: number;
+                completionTime: string;
+                amount: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No block is indexed yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

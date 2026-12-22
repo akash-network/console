@@ -139,10 +139,20 @@ export class RpcClientPool {
    * indexer's checkpoint height (not the moving tip), which requires an unpruned node — sandbox is archival.
    */
   async abciQuery(path: string, dataHex: string, height: number): Promise<RpcAbciQueryResult["response"]> {
+    return await this.#queryAbci(path, dataHex, height, () => false);
+  }
+
+  /** Runs an ABCI query for something that may not exist: `absentCode` is the chain's own answer that it does not, which every healthy node gives alike. */
+  async abciLookup(path: string, dataHex: string, height: number, absentCode: number): Promise<string | null> {
+    const response = await this.#queryAbci(path, dataHex, height, code => code === absentCode);
+    return response.code ? null : response.value;
+  }
+
+  async #queryAbci(path: string, dataHex: string, height: number, isAnswer: (code: number) => boolean): Promise<RpcAbciQueryResult["response"]> {
     const result = await this.#get<RpcAbciQueryResult>(`/abci_query?path=${encodeURIComponent(`"${path}"`)}&data=0x${dataHex}&height=${height}&prove=false`, {
       height,
       validate: result => {
-        if (result.response.code) {
+        if (result.response.code && !isAnswer(result.response.code)) {
           throw new Error(`abci_query ${path} failed at height ${height}: ${result.response.log ?? `code ${result.response.code}`}`);
         }
       }

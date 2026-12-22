@@ -114,6 +114,14 @@ export const operations = {
       queryParams: ["type", "limit", "before"],
       hasBody: false
     },
+    listAddressHoldings: {
+      path: "/v1/addresses/{address}/holdings",
+      method: "get",
+      operationId: "listAddressHoldings",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
     listAddressBalances: {
       path: "/v1/addresses/{address}/balances",
       method: "get",

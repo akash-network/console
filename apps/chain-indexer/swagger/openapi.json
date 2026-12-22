@@ -3002,6 +3002,370 @@
         }
       }
     },
+    "/v1/addresses/{address}/holdings": {
+      "get": {
+        "operationId": "listAddressHoldings",
+        "summary": "List everything an address holds at one block",
+        "tags": [
+          "Addresses"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's tokens, stake, unbonding stake and vesting schedule, empty for an address the chain never saw",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block every amount was read at"
+                        },
+                        "time": {
+                          "type": "string"
+                        },
+                        "account": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "base",
+                                "module",
+                                "vesting",
+                                "other"
+                              ]
+                            },
+                            "moduleName": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "vesting": {
+                              "type": "object",
+                              "nullable": true,
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "continuous",
+                                    "delayed",
+                                    "periodic",
+                                    "permanent"
+                                  ]
+                                },
+                                "original": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "denom": {
+                                        "type": "string"
+                                      },
+                                      "amount": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "denom",
+                                      "amount"
+                                    ]
+                                  }
+                                },
+                                "unreleased": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "denom": {
+                                        "type": "string"
+                                      },
+                                      "amount": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "denom",
+                                      "amount"
+                                    ]
+                                  },
+                                  "description": "What the schedule still holds back, whether it sits in the balance or is staked"
+                                },
+                                "startTime": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "endTime": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "description": "Null when the tokens never unlock"
+                                },
+                                "releases": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "time": {
+                                        "type": "string"
+                                      },
+                                      "coins": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "denom": {
+                                              "type": "string"
+                                            },
+                                            "amount": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "denom",
+                                            "amount"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "time",
+                                      "coins"
+                                    ]
+                                  },
+                                  "description": "Every date tokens unlock on, oldest first; empty when they unlock block by block or never"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "original",
+                                "unreleased",
+                                "startTime",
+                                "endTime",
+                                "releases"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "moduleName",
+                            "vesting"
+                          ],
+                          "description": "Null when the chain has no account for the address"
+                        },
+                        "tokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "total": {
+                                "type": "string",
+                                "description": "The sum of the parts below"
+                              },
+                              "available": {
+                                "type": "string",
+                                "description": "The balance the address can spend"
+                              },
+                              "vesting": {
+                                "type": "string",
+                                "description": "The balance a vesting schedule still holds back; staked vesting tokens count as delegated"
+                              },
+                              "delegated": {
+                                "type": "string"
+                              },
+                              "unbonding": {
+                                "type": "string"
+                              },
+                              "rewards": {
+                                "type": "string",
+                                "description": "Staking rewards a withdrawal would pay out, in whole units"
+                              },
+                              "commission": {
+                                "type": "string",
+                                "description": "Validator commission a withdrawal would pay out, in whole units"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "total",
+                              "available",
+                              "vesting",
+                              "delegated",
+                              "unbonding",
+                              "rewards",
+                              "commission"
+                            ]
+                          },
+                          "description": "Each denom the address holds, by denom"
+                        },
+                        "delegations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "validator": {
+                                "type": "object",
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                      "bonded",
+                                      "unbonding",
+                                      "unbonded",
+                                      null
+                                    ],
+                                    "description": "Null until the first staking snapshot has seen the validator"
+                                  },
+                                  "jailed": {
+                                    "type": "boolean",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "status",
+                                  "jailed"
+                                ]
+                              },
+                              "amount": {
+                                "type": "string"
+                              },
+                              "rewards": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "validator",
+                              "amount",
+                              "rewards"
+                            ]
+                          },
+                          "description": "Largest first, in uakt"
+                        },
+                        "unbondings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "validator": {
+                                "type": "object",
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                      "bonded",
+                                      "unbonding",
+                                      "unbonded",
+                                      null
+                                    ],
+                                    "description": "Null until the first staking snapshot has seen the validator"
+                                  },
+                                  "jailed": {
+                                    "type": "boolean",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "status",
+                                  "jailed"
+                                ]
+                              },
+                              "creationHeight": {
+                                "type": "number"
+                              },
+                              "completionTime": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "validator",
+                              "creationHeight",
+                              "completionTime",
+                              "amount"
+                            ]
+                          },
+                          "description": "Soonest release first, in uakt"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "time",
+                        "account",
+                        "tokens",
+                        "delegations",
+                        "unbondings"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No block is indexed yet"
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/balances": {
       "get": {
         "operationId": "listAddressBalances",

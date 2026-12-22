@@ -224,6 +224,32 @@ describe(RpcClientPool.name, () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("looks up something on the chain by path, data and height", async () => {
+    const { pool, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => jsonResponse({ result: { response: { code: 0, value: "AA==" } } }));
+
+    expect(await pool.abciLookup("/cosmos.auth.v1beta1.Query/Account", "0a00", 100, 22)).toBe("AA==");
+    expect(fetchMock.mock.calls[0][0]).toBe("http://node-a/abci_query?path=%22%2Fcosmos.auth.v1beta1.Query%2FAccount%22&data=0x0a00&height=100&prove=false");
+  });
+
+  it("takes the chain's word that something does not exist without blaming the node", async () => {
+    const { pool, fetchMock, logger } = setup();
+    fetchMock.mockImplementation(async () => jsonResponse({ result: { response: { code: 22, log: "key not found", value: "AA==" } } }));
+
+    expect(await pool.abciLookup("/cosmos.auth.v1beta1.Query/Account", "00", 100, 22)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("fails a lookup over to the next node when a node answers with any other code", async () => {
+    const { pool, fetchMock } = setup();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ result: { response: { code: 38, log: "failed to load state at height 100", value: null } } }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ result: { response: { code: 0, value: "AA==" } } }));
+
+    expect(await pool.abciLookup("/cosmos.auth.v1beta1.Query/Account", "00", 100, 22)).toBe("AA==");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   describe("sourced requests", () => {
     it("names the node that served a block by its host", async () => {
       const { pool, fetchMock } = setup({ endpoints: "https://rpc.example.com:8443/secret-token/,http://node-b" });
