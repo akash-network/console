@@ -80,6 +80,10 @@ _Avoid_: gpu snapshot, gpu breakdown (the `apps/api` route built on top)
 The providers-sync worker's loop that writes **daily provider stats** and **daily GPU stats** for today (UTC). Self-pacing like the **enrichment loop** (runs on boot, then `PROVIDER_DAILY_STATS_INTERVAL_MS` after each run, 15 min by default). Records only providers the **prefilter** would trust (`is_online AND is_online_since IS NOT NULL`), so a row left over from a previous streamer generation is never recorded. Each run overwrites today's rows of the providers it sees, so a day keeps the last values recorded for it, the stream-fed counterpart of the legacy "last successful snapshot of the day". Never deletes a past day.
 _Avoid_: snapshot job, stats poller
 
+**legacy history import**:
+The one-time `import-legacy-history` CLI that copies the legacy indexer's past into **daily provider stats** and **daily GPU stats**, so the provider graphs keep their history when they switch over. For each UTC day it takes each provider's last successful **provider snapshot** (`isLastSuccessOfDay`), with `last_seen_at` = its `checkDate`, `host_uri` from the legacy `provider` row at import time, the snapshot's own active, pending and available totals, and its GPU nodes split exactly as the **daily stats recorder** splits them. A provider day already stored is kept (`ON CONFLICT DO NOTHING`), so the recorder's rows always win and re-running changes nothing. Providers whose values the columns cannot hold are skipped, as the recorder skips them. Runbook: [docs/legacy-history-import.md](docs/legacy-history-import.md).
+_Avoid_: backfill job, migration
+
 **day-end grace**:
 The optional `dayEndGraceMinutes` on the daily stats routes: count a provider on a day only when its `last_seen_at` is within that many minutes of the day's end (of now, for today). Mirrors the legacy provider graphs, which only count a provider whose last successful snapshot is within `PROVIDER_UPTIME_GRACE_PERIOD_MINUTES` of the day's last block. Leaving it out counts every provider recorded that day, as the legacy GPU breakdown does.
 
@@ -208,7 +212,7 @@ _Avoid_: uptime grace, stale window
 - `apps/api` calls the **bid-screening proxy** for every `/v1/bid-screening` request; the proxy makes a single internal HTTP call to `apps/provider-inventory` and returns the response unchanged.
 - The legacy **provider snapshot** tables coexist; readers other than bid screening still use them.
 - **Provider versions** and **provider location** are written only by the **enrichment loop**; the **streamer** and the **discovery loop** leave those columns alone.
-- **Daily provider stats** and **daily GPU stats** are written only by the **daily stats recorder**, which reads only `provider_inventory`; they never read or write the legacy **provider snapshot** tables.
+- **Daily provider stats** and **daily GPU stats** are written by the **daily stats recorder**, which reads only `provider_inventory`, and by the one-time **legacy history import**, which reads the legacy **provider snapshot** tables over a read-only connection and only adds provider days that are not stored yet. Nothing in this app writes to the legacy tables.
 
 ## Example dialogue
 
