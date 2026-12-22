@@ -62,7 +62,7 @@ export function useRecommendedProviders({ flow, sdl, placements, isPaused }: Inp
   const isReadyToProbe = settledDseq === dseq && !bidders.isLoading;
   const reachableProviders = dependencies.useFirstReachableProviders(
     targets.map(target => ({ placementKey: `${dseq}/${target.gseq}/recommended`, providers: target.candidates })),
-    { enabled: isReadyToProbe, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true }
+    { enabled: isReadyToProbe, gcTime: 0, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true }
   );
   const recommendation = isReadyToProbe ? firstRecommendation(targets, reachableProviders) : undefined;
   const recommendedBidId = recommendation?.bidId;
@@ -99,7 +99,8 @@ function placementsWithCandidates(
     const candidates = bidders
       .filter(provider => priceOf.has(provider.owner) && isInPickedRegions(placement.regions, provider.locationRegion))
       .sort((a, b) => priceOf.get(a.owner)! - priceOf.get(b.owner)!);
-    return candidates.length > 0 ? [{ placementId: placement.id, gseq, bids, candidates }] : [];
+    const candidateBids = bids.filter(({ bid }) => candidates.some(provider => provider.owner === bid.id.provider));
+    return candidates.length > 0 ? [{ placementId: placement.id, gseq, bids: candidateBids, candidates }] : [];
   });
 }
 

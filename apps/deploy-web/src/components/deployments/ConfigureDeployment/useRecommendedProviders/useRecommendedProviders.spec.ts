@@ -93,7 +93,7 @@ describe(useRecommendedProviders.name, () => {
     const [requests, options] = useFirstReachableProviders.mock.lastCall!;
     expect(requests.map(request => request.placementKey)).toEqual(["42/1/recommended"]);
     expect(requests[0].providers.map(provider => provider.owner)).toEqual(["akash1cheap", "akash1dear"]);
-    expect(options).toEqual({ enabled: true, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true });
+    expect(options).toEqual({ enabled: true, gcTime: 0, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true });
   });
 
   it("ignores a bid that is no longer open", () => {
@@ -178,6 +178,19 @@ describe(useRecommendedProviders.name, () => {
     expect(recommendProvider).toHaveBeenCalledExactlyOnceWith("db", "akash1db/42/2/1");
   });
 
+  it("ignores an earlier probe answer for a provider no longer among the candidates", () => {
+    const { recommendProvider, settle } = setup({
+      regions: ["us-west", "eu-central"],
+      bids: [bid("akash1far", 100), bid("akash1near", 200)],
+      locations: { akash1far: "ap-south", akash1near: "eu-central" },
+      cachedAnswer: "akash1far"
+    });
+
+    settle();
+
+    expect(recommendProvider).not.toHaveBeenCalled();
+  });
+
   it("recommends only a bidder located in one of a placement's picked regions", () => {
     const { recommendProvider, settle } = setup({
       regions: ["us-west", "eu-central"],
@@ -246,6 +259,7 @@ describe(useRecommendedProviders.name, () => {
     down?: string[];
     isPaused?: boolean;
     isLoadingProviders?: boolean;
+    cachedAnswer?: string;
   };
 
   function setup(input: SetupInput) {
@@ -262,7 +276,10 @@ describe(useRecommendedProviders.name, () => {
       isFetching: !!current.isLoadingProviders
     });
     const useFirstReachableProviders = vi.fn<typeof DEPENDENCIES.useFirstReachableProviders>((requests, options) =>
-      requests.map(({ providers }) => (options?.enabled ? providers.find(provider => !current.down?.includes(provider.owner)) ?? null : undefined))
+      requests.map(({ providers }) => {
+        if (current.cachedAnswer) return provider(current.cachedAnswer);
+        return options?.enabled ? providers.find(candidate => !current.down?.includes(candidate.owner)) ?? null : undefined;
+      })
     );
     const dependencies: typeof DEPENDENCIES = {
       useProvidersByAddresses,
