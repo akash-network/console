@@ -21,7 +21,8 @@ const EXPLORER_READS = [
   "getProposal",
   "listProposalVotes",
   "listProposalValidatorVotes",
-  "listProposalDeposits"
+  "listProposalDeposits",
+  "listValidators"
 ] as const satisfies readonly ReadName[];
 
 /** Shorter than a block, so a page that polls sees every new block while a busy page still costs the indexer one read. */
