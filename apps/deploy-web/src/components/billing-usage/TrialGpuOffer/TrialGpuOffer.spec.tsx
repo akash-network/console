@@ -11,7 +11,7 @@ describe(TrialGpuOffer.name, () => {
     setup({ hourlyPriceUsd: 1.38, topUpMinAmountUsd: 20 });
 
     expect(screen.getByRole("region", { name: "What this GPU costs" })).toHaveTextContent(
-      "This GPU costs about $1.38 an hour ($33.12 a day).The smallest top-up, $20.00, runs it for about 14 hours."
+      "This GPU deployment costs about $1.38 an hour ($33.12 a day).The smallest top-up, $20.00, runs it for about 14 hours."
     );
   });
 
@@ -41,7 +41,7 @@ describe(TrialGpuOffer.name, () => {
 
     fireEvent.click(link);
 
-    expect(link).toHaveAttribute("href", "/new-deployment/configure?templateId=hello-world");
+    expect(link).toHaveAttribute("href", "/new-deployment/configure?templateId=hello-world&bid-strategy=auto");
     expect(onBackToTrial).toHaveBeenCalledOnce();
   });
 
@@ -62,6 +62,7 @@ describe(TrialGpuOffer.name, () => {
     render(
       <TrialGpuOffer
         hourlyPriceUsd={input.hourlyPriceUsd}
+        deploymentUrl="/new-deployment/configure?templateId=hello-world&bid-strategy=auto"
         offersWayBack={input.offersWayBack ?? true}
         onBackToTrial={onBackToTrial}
         dependencies={{ useWallet, useCoversOpeningDeposit: () => input.coversOpeningDeposit ?? true }}

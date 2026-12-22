@@ -8,6 +8,7 @@ import Link from "next/link";
 import { BalanceBreakdownBar } from "@src/components/billing-usage/AccountBalanceOverview/BalanceBreakdownBar";
 import { UsdValue } from "@src/components/billing-usage/UsdValue/UsdValue";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import type { TrialGpuPick } from "@src/store/addCreditsStore";
 import { UrlService } from "@src/utils/urlUtils";
 import type { FundingImpact } from "./useFundingImpact";
 
@@ -24,6 +25,7 @@ const ADD_CREDITS_DESCRIPTION = "Add credits to keep this deployment funded and 
 type Props = {
   impact: FundingImpact;
   runtimeLimitHours: number | undefined;
+  trialGpu?: TrialGpuPick;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -56,7 +58,7 @@ const BADGE_TONES: Record<Badge["tone"], string> = {
  * of, and whether it triggers an automatic credit purchase. Purely informative — it never blocks the
  * deploy, and it renders nothing at all when the estimate can't be made.
  */
-export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHours, dependencies: d = DEPENDENCIES }) => {
+export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHours, trialGpu, dependencies: d = DEPENDENCIES }) => {
   const openAddCredits = d.useAddCredits();
   const [isExpanded, setIsExpanded] = useState(false);
   const usd = (value: number) => <d.UsdValue value={value} />;
@@ -95,7 +97,8 @@ export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHour
           description: ADD_CREDITS_DESCRIPTION,
           context: "review_funding_impact",
           deploymentDailyCostUsd: impact.dailyCostUsd,
-          suggestFirstDeployment: false
+          suggestFirstDeployment: false,
+          trialGpu
         })
       }
     >

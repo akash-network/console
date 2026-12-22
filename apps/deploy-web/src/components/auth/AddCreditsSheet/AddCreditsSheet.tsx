@@ -131,6 +131,7 @@ export function AddCreditsSheet({
 
   const leaveForTheFreeTrial = () => {
     analyticsService.track("add_credits_trial_fallback_clicked", { category: "billing", context });
+    markAutoDeployStart(helloWorldTemplate.code);
     requestOpenChange(false);
   };
 
@@ -169,7 +170,12 @@ export function AddCreditsSheet({
         </d.SheetHeader>
 
         {open && trialGpu && !purchase && canManageBilling && (
-          <d.TrialGpuOffer hourlyPriceUsd={trialGpu.hourlyPriceUsd} offersWayBack={!isProcessing} onBackToTrial={leaveForTheFreeTrial} />
+          <d.TrialGpuOffer
+            hourlyPriceUsd={trialGpu.hourlyPriceUsd}
+            deploymentUrl={DEPLOY_HELLO_WORLD_URL}
+            offersWayBack={!isProcessing}
+            onBackToTrial={leaveForTheFreeTrial}
+          />
         )}
 
         {open &&

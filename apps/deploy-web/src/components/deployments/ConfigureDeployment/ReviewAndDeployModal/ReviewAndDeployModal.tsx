@@ -126,12 +126,9 @@ export const ReviewAndDeployModal: FC<Props> = ({
    */
   const isEveryPlacementPriced = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount;
   const canConfirm = isEveryPlacementPriced && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const hourlyPriceUsd = isEveryPlacementPriced && fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
+  const trialGpu = needsCreditsForGpu ? { hourlyPriceUsd } : undefined;
   const preventDefault = (e: Event) => e.preventDefault();
-
-  const addCreditsForGpu = () => {
-    const hourlyPriceUsd = isEveryPlacementPriced && fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
-    openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu: { hourlyPriceUsd } });
-  };
 
   /**
    * The limit is stored on the deployment before any lease exists, so the countdown can anchor at lease
@@ -237,7 +234,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
             <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
           </div>
 
-          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} />
+          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -263,7 +260,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
               </Button>
             ) : needsCreditsForGpu ? (
-              <Button onClick={addCreditsForGpu}>Add credits to deploy</Button>
+              <Button onClick={() => openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu })}>Add credits to deploy</Button>
             ) : (
               <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
                 Confirm and deploy

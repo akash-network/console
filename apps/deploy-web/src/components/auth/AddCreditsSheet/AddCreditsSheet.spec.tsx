@@ -86,13 +86,26 @@ describe(AddCreditsSheet.name, () => {
 
   it("closes without a purchase and tracks the choice when the user goes back to the free trial", () => {
     const onOpenChange = vi.fn();
-    const { dependencies, analyticsService } = setup({ open: true, trialGpu: {}, context: "trial_gpu_locked", onOpenChange });
+    const { dependencies, analyticsService, markAutoDeployStart } = setup({ open: true, trialGpu: {}, context: "trial_gpu_locked", onOpenChange });
 
     act(() => dependencies.TrialGpuOffer.mock.lastCall![0].onBackToTrial());
 
     expect(analyticsService.track).toHaveBeenCalledWith("add_credits_trial_fallback_clicked", { category: "billing", context: "trial_gpu_locked" });
     expect(analyticsService.track).toHaveBeenCalledWith("add_credits_cancelled", { category: "billing", context: "trial_gpu_locked" });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(markAutoDeployStart).toHaveBeenCalledWith("hello-world");
+  });
+
+  it("sends the way back to a one-click Hello World deployment", () => {
+    const { dependencies } = setup({ open: true, trialGpu: {} });
+
+    const { deploymentUrl } = dependencies.TrialGpuOffer.mock.lastCall![0];
+
+    expect(Object.fromEntries(new URL(deploymentUrl, "http://console").searchParams)).toEqual({
+      templateId: "hello-world",
+      "sdl-strategy": "default",
+      "bid-strategy": "auto"
+    });
   });
 
   it("does not render the credits tabs while closed", () => {
