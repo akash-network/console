@@ -2849,6 +2849,22 @@ describe(AddCreditsForm.name, () => {
       expect(screen.queryByText(/card form didn't load/)).not.toBeInTheDocument();
     });
 
+    it("gives the card form the same time again when a setup intent that failed after a stall is retried", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const mutate = vi.fn();
+      const { rerender } = setup({ status: "pending", mutate });
+      act(() => vi.advanceTimersByTime(30_000));
+      rerender({ status: "error", mutate });
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      rerender({ status: "pending", mutate });
+
+      expect(mutate).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+    });
+
     function setupPendingCardForm(overrides: Partial<SetupInput> = {}) {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const analyticsService = mock<AnalyticsService>();

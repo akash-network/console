@@ -702,6 +702,11 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     [setupIntent?.clientSecret]
   );
 
+  const retrySetupIntent = useCallback(() => {
+    setPaymentFormLoad(restartPaymentFormLoad);
+    createSetupIntent();
+  }, [createSetupIntent]);
+
   const trackPaymentTypeSelected = useCallback(
     (type: string) => {
       const normalizedType = toPaymentMethodType(type);
@@ -784,7 +789,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           {isNewCard && setupIntentStatus === "error" && !hasPaymentFormFailed && (
             <Alert variant="destructive">
               <AlertDescription>We couldn&apos;t load the payment form. Please try again.</AlertDescription>
-              <Button type="button" variant="outline" onClick={() => createSetupIntent()} className="mt-2">
+              <Button type="button" variant="outline" onClick={retrySetupIntent} className="mt-2">
                 Retry
               </Button>
             </Alert>
