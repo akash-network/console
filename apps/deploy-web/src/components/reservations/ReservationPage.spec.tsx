@@ -20,6 +20,7 @@ describe(ReservationPage.name, () => {
     expect(screen.getByRole("link", { name: "akash1provider" })).toHaveAttribute("href", expect.stringContaining("/providers/akash1provider"));
     expect(screen.getByText("16 H100 GPUs held for Acme Corp until Dec 31, 2027. Each month is invoiced to the team.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New deployment" })).toHaveAttribute("href", "/new-deployment");
+    expect(screen.getByRole("link", { name: "Request more capacity" })).toHaveAttribute("href", "/gpu-requests/new?reservation=reservation-1");
     expect(screen.queryByText(/balance|credit/i)).not.toBeInTheDocument();
   });
 
@@ -47,6 +48,7 @@ describe(ReservationPage.name, () => {
     setup({ reservations: [RESERVATION, { ...RESERVATION, id: "reservation-2", gpuCount: 8, gpuModel: "A100" }], selectedId: "reservation-2" });
 
     expect(screen.getByRole("heading", { name: "8× A100" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Request more capacity" })).toHaveAttribute("href", "/gpu-requests/new?reservation=reservation-2");
     expect(screen.queryByRole("heading", { name: "16× H100" })).not.toBeInTheDocument();
     const picker = screen.getByRole("navigation", { name: "Reservations" });
     expect(within(picker).getByRole("link", { current: "page" })).toHaveTextContent("8× A100");
@@ -71,6 +73,7 @@ describe(ReservationPage.name, () => {
 
     expect(screen.getByText("This team has no reservation.")).toBeInTheDocument();
     expect(screen.queryByText("16× H100")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Request more capacity" })).not.toBeInTheDocument();
   });
 
   it("says when the reservation can't be loaded", () => {

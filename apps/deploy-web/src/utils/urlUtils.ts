@@ -101,6 +101,7 @@ export const UrlService = {
   providerDetail: (owner: string) => `/providers/${owner}${appendSearchParams({ network: networkStore.selectedNetworkId })}`,
   alerts: () => "/alerts",
   gpuRequests: () => "/gpu-requests",
+  newGpuRequestForReservation: (reservationId: string) => `/gpu-requests/new${appendSearchParams({ reservation: reservationId })}`,
   importApp: ({ projectId }: { projectId?: string } = {}) => `/apps/new${appendSearchParams({ projectId })}`,
   app: (appId: string) => `/apps/${appId}`,
   appDeployment: (appId: string, buildId: string) => `/apps/${appId}/deployments/${buildId}`,

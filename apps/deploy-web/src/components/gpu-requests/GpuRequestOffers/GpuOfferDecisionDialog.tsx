@@ -16,13 +16,21 @@ import {
 import { Server } from "lucide-react";
 import { useSnackbar } from "notistack";
 
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import { useAcceptHardwareRequestOfferMutation, useDeclineHardwareRequestOfferMutation } from "@src/queries/useHardwareRequestsQuery";
 import type { GpuRequestOffer } from "../gpuOfferComparison/gpuOfferComparison";
 import { TERMS } from "../gpuQuoteDraft/gpuQuoteCatalog";
 
-export const DEPENDENCIES = { useAcceptHardwareRequestOfferMutation, useDeclineHardwareRequestOfferMutation, useSnackbar, useServices, useFlag };
+export const DEPENDENCIES = {
+  useAcceptHardwareRequestOfferMutation,
+  useDeclineHardwareRequestOfferMutation,
+  useSnackbar,
+  useServices,
+  useFlag,
+  useActiveOrganization
+};
 
 export type OfferDecision = "accept" | "decline";
 
@@ -61,6 +69,7 @@ export const GpuOfferDecisionDialog: FC<Props> = ({ decision, requestId, offer, 
   const copy = COPY[decision];
   const term = TERMS.find(candidate => candidate.value === offer.terms.term)?.label.toLowerCase();
   const isReservationsEnabled = d.useFlag("reservations");
+  const { activeOrganization } = d.useActiveOrganization();
 
   const confirmDecided = () => {
     analyticsService.track(copy.event, {
@@ -97,7 +106,7 @@ export const GpuOfferDecisionDialog: FC<Props> = ({ decision, requestId, offer, 
             <>
               <p>Our team sets up the deployment with the provider and emails you when it&apos;s ready. The other offers on this request close.</p>
               <p className="text-muted-foreground">{`The ${term} term is for your information. Console doesn't enforce it.`}</p>
-              {isReservationsEnabled && <ReservationNotice />}
+              {isReservationsEnabled && activeOrganization && <ReservationNotice teamName={activeOrganization.name} />}
             </>
           ) : (
             <p>You won&apos;t be able to accept this offer afterwards.</p>
@@ -116,18 +125,18 @@ export const GpuOfferDecisionDialog: FC<Props> = ({ decision, requestId, offer, 
   );
 };
 
-function ReservationNotice() {
+function ReservationNotice({ teamName }: { teamName: string }) {
   return (
     <section aria-label="This creates a reservation" className="mt-2 flex flex-col gap-2 rounded-lg bg-muted p-4">
       <span className="flex items-center gap-2 font-semibold">
         <Server className="h-4 w-4" aria-hidden />
         This creates a reservation
         <Badge variant="outline" className="ml-auto">
-          Preview
+          Preview data
         </Badge>
       </span>
       <p className="text-muted-foreground">
-        Once it&apos;s set up, it appears under Reservations in your account switcher and is invoiced to your team each month.
+        {`Once it's set up, it appears under Reservations in your account switcher and is invoiced to ${teamName} each month.`}
       </p>
     </section>
   );

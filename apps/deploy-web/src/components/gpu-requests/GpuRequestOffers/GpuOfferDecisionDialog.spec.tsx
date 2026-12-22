@@ -21,18 +21,30 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(dialog).toHaveTextContent("The 6 months term is for your information. Console doesn't enforce it.");
   });
 
-  it("says accepting creates a reservation, as a preview, with the reservations flag on", () => {
-    setup({ decision: "accept", isReservationsEnabled: true });
+  it("says accepting creates a reservation in the team, labelled preview data, with the reservations flag on", () => {
+    setup({ decision: "accept", isReservationsEnabled: true, teamName: "Acme Corp" });
 
     const notice = screen.getByRole("region", { name: "This creates a reservation" });
     expect(notice).toHaveTextContent(
-      "This creates a reservationPreviewOnce it's set up, it appears under Reservations in your account switcher and is invoiced to your team each month."
+      "This creates a reservationPreview dataOnce it's set up, it appears under Reservations in your account switcher and is invoiced to Acme Corp each month."
     );
   });
 
-  it("says nothing about a reservation with the flag off, or when declining", () => {
-    setup({ decision: "accept" });
-    setup({ decision: "decline", isReservationsEnabled: true });
+  it("says nothing about a reservation with the flag off", () => {
+    setup({ decision: "accept", teamName: "Acme Corp" });
+
+    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a reservation outside a team", () => {
+    setup({ decision: "accept", isReservationsEnabled: true });
+
+    expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a reservation when declining", () => {
+    setup({ decision: "decline", isReservationsEnabled: true, teamName: "Acme Corp" });
 
     expect(screen.queryByText("This creates a reservation")).not.toBeInTheDocument();
   });
@@ -120,7 +132,7 @@ describe(GpuOfferDecisionDialog.name, () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  function setup(input: { decision: OfferDecision; isPending?: boolean; isReservationsEnabled?: boolean }) {
+  function setup(input: { decision: OfferDecision; isPending?: boolean; isReservationsEnabled?: boolean; teamName?: string }) {
     const accept = vi.fn<ReturnType<typeof DEPENDENCIES.useAcceptHardwareRequestOfferMutation>["mutate"]>();
     const decline = vi.fn<ReturnType<typeof DEPENDENCIES.useDeclineHardwareRequestOfferMutation>["mutate"]>();
     const enqueueSnackbar = vi.fn();
@@ -134,7 +146,9 @@ describe(GpuOfferDecisionDialog.name, () => {
         mock<ReturnType<typeof DEPENDENCIES.useDeclineHardwareRequestOfferMutation>>({ mutate: decline, isPending: input.decision === "decline" && isPending }),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
-      useFlag: flag => flag === "reservations" && !!input.isReservationsEnabled
+      useFlag: flag => flag === "reservations" && !!input.isReservationsEnabled,
+      useActiveOrganization: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: input.teamName ? mock({ name: input.teamName }) : undefined })
     };
     const offer = buildGpuRequestOffer({
       id: "offer-1",

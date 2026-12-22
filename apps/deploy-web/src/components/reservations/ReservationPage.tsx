@@ -36,9 +36,14 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
         description={hasReservation ? describeHold(reservation, activeOrganization?.name) : "GPUs held for your team on a provider, paid by the month."}
         headerActions={
           hasReservation && (
-            <Button asChild size="sm">
-              <Link href={UrlService.newDeployment()}>New deployment</Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild size="sm" variant="outline">
+                <Link href={UrlService.newGpuRequestForReservation(reservation.id)}>Request more capacity</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link href={UrlService.newDeployment()}>New deployment</Link>
+              </Button>
+            </div>
           )
         }
       >
