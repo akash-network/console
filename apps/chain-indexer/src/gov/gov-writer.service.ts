@@ -9,21 +9,18 @@ import { ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import { sqlExcluded } from "@src/db/sql-excluded";
 import { sumFeeCoins } from "@src/gov/coin-total";
 import type { DerivedDeposit, DerivedProposal, DerivedStatusUpdate, DerivedVote, DerivedVotingStart, GovChanges } from "@src/gov/gov-deriver";
-import { deriveGovChanges } from "@src/gov/gov-deriver";
-import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { ChainTransaction } from "@src/providers/db.provider";
 
 /**
  * Persists governance entities inside the block transaction. Proposal ids and their proposer/voter/depositor
- * addresses are already interned by the committer (governance actors are always the message signer), so this
- * resolves account ids from the passed map rather than interning again. Proposals are inserted conflict-free
+ * addresses are already interned by the committer, so this resolves account ids from the passed map rather than interning again. Proposals are inserted conflict-free
  * (their id is assigned once) and their status is advanced only by the separate status updates, so re-committing
  * a block never regresses a proposal that has since entered voting or reached a terminal result.
  */
 @singleton()
 export class GovWriter {
-  async writeForBlocks(tx: ChainTransaction, blocks: DecodedBlock[], accountIds: Map<string, number>): Promise<void> {
-    const changes = merge(blocks.map(deriveGovChanges));
+  async write(tx: ChainTransaction, blocks: GovChanges[], accountIds: Map<string, number>): Promise<void> {
+    const changes = merge(blocks);
     if (changes.proposals.length === 0 && changes.votes.length === 0 && changes.deposits.length === 0 && changes.statusUpdates.length === 0) {
       return;
     }

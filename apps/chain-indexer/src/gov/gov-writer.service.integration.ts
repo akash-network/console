@@ -3,6 +3,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { Accounts, Proposals } from "@src/db/schema";
+import { deriveGovChanges } from "@src/gov/gov-deriver";
 import { GovWriter } from "@src/gov/gov-writer.service";
 import type { DecodedBlock, DecodedEvent } from "@src/pipeline/decoded-block";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -87,7 +88,7 @@ describe(GovWriter.name, () => {
     const writer = container.resolve(GovWriter);
 
     return {
-      commit: (blocks: DecodedBlock[]) => db.transaction(tx => writer.writeForBlocks(tx, blocks, accountIds)),
+      commit: (blocks: DecodedBlock[]) => db.transaction(tx => writer.write(tx, blocks.map(deriveGovChanges), accountIds)),
       readProposal: async (id: number) => {
         const [proposal] = await db
           .select({

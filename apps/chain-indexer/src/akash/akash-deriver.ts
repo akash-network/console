@@ -6,7 +6,7 @@ import { normalizeMarketMessage } from "@src/akash/normalize-market";
 import { normalizeProviderMessage } from "@src/akash/normalize-provider";
 import { asUint64String } from "@src/akash/uint64";
 import type { DecodedBlock, DecodedEvent } from "@src/pipeline/decoded-block";
-import { MAX_EXEC_DEPTH, MSG_EXEC_TYPE_URL } from "@src/pipeline/msg-exec";
+import { toExecutedMessages } from "@src/pipeline/msg-exec";
 
 const LEGACY_EVENT_TYPE = "akash.v1";
 const DEPLOYMENT_CLOSED_EVENT_TYPE = "akash.deployment.v1.EventDeploymentClosed";
@@ -28,7 +28,9 @@ export function deriveAkashChanges(block: DecodedBlock): AkashBlockChanges {
       continue;
     }
     for (const message of tx.messages) {
-      addMessage(changes, message.typeUrl, message.body, tx.index, message.index, 0);
+      for (const { typeUrl, body } of toExecutedMessages(message)) {
+        addMessage(changes, typeUrl, body, tx.index, message.index);
+      }
     }
     addCloseEvents(changes, tx.events, tx.index);
   }
@@ -38,21 +40,7 @@ export function deriveAkashChanges(block: DecodedBlock): AkashBlockChanges {
   return { height: block.height, datetime: block.datetime, changes };
 }
 
-function addMessage(changes: AkashChange[], typeUrl: string, body: unknown, txIndex: number, msgIndex: number, depth: number): void {
-  if (typeUrl === MSG_EXEC_TYPE_URL && depth < MAX_EXEC_DEPTH) {
-    const msgs = asRecord(body)?.msgs;
-    if (Array.isArray(msgs)) {
-      for (const inner of msgs) {
-        const innerRecord = asRecord(inner);
-        const innerTypeUrl = asString(innerRecord?.typeUrl);
-        if (innerTypeUrl && innerRecord?.decoded) {
-          addMessage(changes, innerTypeUrl, innerRecord.decoded, txIndex, msgIndex, depth + 1);
-        }
-      }
-    }
-    return;
-  }
-
+function addMessage(changes: AkashChange[], typeUrl: string, body: unknown, txIndex: number, msgIndex: number): void {
   const record = asRecord(body);
   if (!record) {
     return;

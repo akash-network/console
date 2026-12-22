@@ -27,6 +27,8 @@ import type { BlockSignaturesRow, BlockSignaturesWriter } from "@src/signatures/
 import type { SinkWriter } from "@src/sink/sink-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
+const NO_GOV_CHANGES = { proposals: [], votes: [], deposits: [], statusUpdates: [], votingStarts: [] };
+const MSG_EXEC = "/cosmos.authz.v1beta1.MsgExec";
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
 const MSG_DELETE_PROVIDER = "/akash.provider.v1beta4.MsgDeleteProvider";
 const SIGNATURES_ROW: BlockSignaturesRow = { height: 9, signedValidatorIds: [1], nilValidatorIds: [], missedValidatorIds: [2], unidentifiedMissedCount: 0 };
@@ -364,16 +366,28 @@ describe(BlockCommitterService.name, () => {
   });
 
   describe("governance", () => {
-    it("hands the governance writer the batch blocks and interned account ids inside the transaction", async () => {
+    it("hands the governance writer the changes of the batch's blocks and interned account ids inside the transaction", async () => {
       const { committer, insertedRows, govWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
 
       await committer.commit(buildBlock([MSG_SEND], 10, { signerAddresses: ["akash1voter"] }));
 
-      expect(govWriter.writeForBlocks).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ height: 10 })], expect.any(Map));
-      const accountIds = govWriter.writeForBlocks.mock.calls[0][2];
+      expect(govWriter.write).toHaveBeenCalledWith(expect.anything(), [NO_GOV_CHANGES], expect.any(Map));
+      const accountIds = govWriter.write.mock.calls[0][2];
       expect(accountIds.get("akash1voter")).toBeDefined();
       const order = insertedRows.map(call => call.table);
       expect(order.indexOf(AccountTxs)).toBeLessThan(order.indexOf(IndexerState));
+    });
+
+    it("interns the account whose vote someone else sent through authz", async () => {
+      const { committer, govWriter } = setup({ selectResults: [[{ id: 7, type: MSG_EXEC }]] });
+      const block = buildBlock([MSG_EXEC], 10, { signerAddresses: ["akash1hot"] });
+      block.transactions[0].messages[0].body = {
+        msgs: [{ typeUrl: "/cosmos.gov.v1.MsgVote", decoded: { proposalId: "7", voter: "akash1validator", option: 1 } }]
+      };
+
+      await committer.commit(block);
+
+      expect(govWriter.write.mock.calls[0][2].get("akash1validator")).toBeDefined();
     });
 
     it("hands the akash writer the derived changes and interns the addresses they reference", async () => {
@@ -608,7 +622,7 @@ describe(BlockCommitterService.name, () => {
       expect(bmeSupplyWriter.write).not.toHaveBeenCalled();
       expect(akashWriter.write).toHaveBeenCalledTimes(1);
       expect(balanceWriter.write).toHaveBeenCalledTimes(1);
-      expect(govWriter.writeForBlocks).toHaveBeenCalledTimes(1);
+      expect(govWriter.write).toHaveBeenCalledTimes(1);
       expect(networkStatsWriter.write).toHaveBeenCalledTimes(1);
     });
 
@@ -638,7 +652,7 @@ describe(BlockCommitterService.name, () => {
 
       expect(eventsWriter.internTypes).toHaveBeenCalledTimes(1);
       expect(eventsWriter.write).toHaveBeenCalledTimes(1);
-      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
+      expect(govWriter.write).not.toHaveBeenCalled();
       expect(insertedRows.map(call => call.table)).toEqual([IndexerState]);
     });
 
@@ -735,7 +749,7 @@ describe(BlockCommitterService.name, () => {
       expect(eventsWriter.internTypes).not.toHaveBeenCalled();
       expect(eventsWriter.write).not.toHaveBeenCalled();
 
-      expect(govWriter.writeForBlocks).toHaveBeenCalledTimes(1);
+      expect(govWriter.write).toHaveBeenCalledTimes(1);
       expect(interner.resolve).toHaveBeenCalledTimes(1);
       expect(balanceWriter.write).not.toHaveBeenCalled();
       expect(akashWriter.write).not.toHaveBeenCalled();
@@ -871,7 +885,7 @@ describe(BlockCommitterService.name, () => {
       expect(loadBlocks).toHaveBeenCalledExactlyOnceWith(11, 12);
       expect(renderSql(executed[0]).sql).toBe(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`);
       expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "load", "delete-marker", "commit"]);
-      expect(govWriter.writeForBlocks).toHaveBeenCalledExactlyOnceWith(expect.anything(), blocks, expect.anything());
+      expect(govWriter.write).toHaveBeenCalledExactlyOnceWith(expect.anything(), [NO_GOV_CHANGES, NO_GOV_CHANGES], expect.anything());
       expect(balanceWriter.write).not.toHaveBeenCalled();
       expect(akashWriter.write).not.toHaveBeenCalled();
       expect(providerWriter.write).not.toHaveBeenCalled();
@@ -899,7 +913,7 @@ describe(BlockCommitterService.name, () => {
 
       expect(result).toEqual({ completed: false, lastReplayedHeight: 10 });
       expect(loadBlocks).not.toHaveBeenCalled();
-      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
+      expect(govWriter.write).not.toHaveBeenCalled();
       expect(deletions).toEqual([]);
       expect(operations).toEqual(["begin", "allow-idle", "lock", "read-sync", "commit"]);
     });
@@ -1025,7 +1039,7 @@ describe(BlockCommitterService.name, () => {
       await expect(committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })).rejects.toThrow(
         "The handoff tail must cover 11-12"
       );
-      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
+      expect(govWriter.write).not.toHaveBeenCalled();
       expect(deletions).toEqual([]);
     });
 
