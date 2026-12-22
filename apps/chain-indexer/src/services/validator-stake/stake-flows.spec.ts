@@ -19,7 +19,8 @@ describe(toStakeFlows.name, () => {
 
     expect(toStakeFlows(rows)).toEqual({
       delegated: "9007199254740993",
-      undelegated: "300",
+      undelegated: "500",
+      undelegationCancelled: "200",
       redelegatedIn: "40",
       redelegatedOut: "100",
       net: "9007199254740633",
@@ -31,6 +32,14 @@ describe(toStakeFlows.name, () => {
   });
 
   it("is all zeros when nothing moved", () => {
-    expect(toStakeFlows([])).toEqual({ delegated: "0", undelegated: "0", redelegatedIn: "0", redelegatedOut: "0", net: "0", validators: [] });
+    expect(toStakeFlows([])).toEqual({
+      delegated: "0",
+      undelegated: "0",
+      undelegationCancelled: "0",
+      redelegatedIn: "0",
+      redelegatedOut: "0",
+      net: "0",
+      validators: []
+    });
   });
 });

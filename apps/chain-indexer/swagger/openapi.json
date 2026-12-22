@@ -4767,7 +4767,11 @@
                         },
                         "undelegated": {
                           "type": "string",
-                          "description": "Uakt undelegated, less the undelegations taken back"
+                          "description": "Uakt undelegated"
+                        },
+                        "undelegationCancelled": {
+                          "type": "string",
+                          "description": "Uakt that came back from cancelled undelegations, which may have started before the days counted"
                         },
                         "redelegatedIn": {
                           "type": "string",
@@ -4830,6 +4834,7 @@
                       "required": [
                         "delegated",
                         "undelegated",
+                        "undelegationCancelled",
                         "redelegatedIn",
                         "redelegatedOut",
                         "net",

@@ -2619,8 +2619,10 @@ export interface operations {
             data: {
               /** @description Uakt newly delegated */
               delegated: string;
-              /** @description Uakt undelegated, less the undelegations taken back */
+              /** @description Uakt undelegated */
               undelegated: string;
+              /** @description Uakt that came back from cancelled undelegations, which may have started before the days counted */
+              undelegationCancelled: string;
               /** @description Uakt that came from other validators */
               redelegatedIn: string;
               /** @description Uakt that went to other validators */

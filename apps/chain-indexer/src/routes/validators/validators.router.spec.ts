@@ -135,7 +135,15 @@ describe("validatorsRouter", () => {
 
   it("adds up a validator's stake flows and answers 404 for one that is not indexed", async () => {
     const { app, validatorStake } = setup();
-    const flows: ValidatorStakeFlows = { delegated: "5", undelegated: "0", redelegatedIn: "0", redelegatedOut: "0", net: "5", validators: [] };
+    const flows: ValidatorStakeFlows = {
+      delegated: "5",
+      undelegated: "0",
+      undelegationCancelled: "0",
+      redelegatedIn: "0",
+      redelegatedOut: "0",
+      net: "5",
+      validators: []
+    };
     validatorStake.listFlows.mockResolvedValueOnce(flows).mockResolvedValueOnce(null);
 
     const found = await app.request(`/v1/validators/${OPERATOR}/stake-flows`);

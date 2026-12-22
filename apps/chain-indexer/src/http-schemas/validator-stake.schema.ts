@@ -90,7 +90,10 @@ export const ListValidatorStakeFlowsQuerySchema = z.object({
 export const ListValidatorStakeFlowsResponseSchema = z.object({
   data: z.object({
     delegated: z.string().openapi({ description: "Uakt newly delegated" }),
-    undelegated: z.string().openapi({ description: "Uakt undelegated, less the undelegations taken back" }),
+    undelegated: z.string().openapi({ description: "Uakt undelegated" }),
+    undelegationCancelled: z
+      .string()
+      .openapi({ description: "Uakt that came back from cancelled undelegations, which may have started before the days counted" }),
     redelegatedIn: z.string().openapi({ description: "Uakt that came from other validators" }),
     redelegatedOut: z.string().openapi({ description: "Uakt that went to other validators" }),
     net: z.string().openapi({ description: "What all of these add up to; negative when more stake left than came" }),

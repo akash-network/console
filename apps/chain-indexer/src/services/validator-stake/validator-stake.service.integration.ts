@@ -66,7 +66,8 @@ describe(ValidatorStakeService.name, () => {
 
     expect(await service.listFlows(ALPHA, 30)).toEqual({
       delegated: "0",
-      undelegated: "25",
+      undelegated: "30",
+      undelegationCancelled: "5",
       redelegatedIn: "40",
       redelegatedOut: "70",
       net: "-55",

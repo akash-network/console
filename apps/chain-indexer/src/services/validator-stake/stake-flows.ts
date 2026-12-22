@@ -9,15 +9,17 @@ export interface StakeFlowRow {
 
 export function toStakeFlows(rows: StakeFlowRow[]): ValidatorStakeFlows {
   const delegated = sumOf(rows, "delegate");
-  const undelegated = sumOf(rows, "undelegate") - sumOf(rows, "cancel_undelegation");
+  const undelegated = sumOf(rows, "undelegate");
+  const undelegationCancelled = sumOf(rows, "cancel_undelegation");
   const { redelegatedIn, redelegatedOut, net } = redelegationsOf(rows);
 
   return {
     delegated: String(delegated),
     undelegated: String(undelegated),
+    undelegationCancelled: String(undelegationCancelled),
     redelegatedIn: String(redelegatedIn),
     redelegatedOut: String(redelegatedOut),
-    net: String(delegated - undelegated + net),
+    net: String(delegated - undelegated + undelegationCancelled + net),
     validators: toValidatorFlows(rows)
   };
 }
