@@ -8,7 +8,7 @@ import { ProposalVotesPanel } from "./ProposalVotesPanel";
 import { Link } from "@/components/Link/Link";
 import { Eyebrow, LoadError, Panel } from "@/components/stats/Panel";
 import { UntrustedMarkdown } from "@/components/UntrustedMarkdown/UntrustedMarkdown";
-import { PROPOSAL_KIND_LABELS, proposalTitle } from "@/lib/proposals";
+import { isOpenProposal, PROPOSAL_KIND_LABELS, proposalTitle } from "@/lib/proposals";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 import { useProposal } from "@/queries";
@@ -44,7 +44,7 @@ export function ProposalView({ id, section }: { id: number; section: ProposalSec
             <div className="flex min-w-0 flex-col gap-4">
               <ProposalResultPanel proposal={proposal} />
               <SectionNav id={id} section={section} />
-              {section === "votes" ? <ProposalVotesPanel proposalId={id} /> : <ProposalContent proposal={proposal} />}
+              {section === "votes" ? <ProposalVotesPanel proposalId={id} isOpen={isOpenProposal(proposal)} /> : <ProposalContent proposal={proposal} />}
             </div>
             <ProposalFactsPanel proposal={proposal} />
           </div>

@@ -3,12 +3,14 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { QueryKeys } from "./queryKeys";
 
+import { isResultPending } from "@/lib/proposals";
 import type { VoteOption } from "@/services/explorer-api/explorer-api.service";
 import { createExplorerApi } from "@/services/explorer-api/explorer-api.service";
 
 const DEPOSIT_LIMIT = 100;
 const VOTES_PER_PAGE = 50;
 const MAX_RETRIES = 3;
+const PENDING_RESULT_REFRESH_MS = 15_000;
 
 /** Resolves to null for a proposal that does not exist, which no retry would change. */
 export function useProposal(id: number) {
@@ -22,7 +24,8 @@ export function useProposal(id: number) {
         throw error;
       }
     },
-    retry: MAX_RETRIES
+    retry: MAX_RETRIES,
+    refetchInterval: ({ state: { data } }) => (data && isResultPending(data) ? PENDING_RESULT_REFRESH_MS : false)
   });
 }
 
@@ -33,19 +36,21 @@ export function useProposalDeposits(id: number) {
   });
 }
 
-export function useProposalVotes(id: number, option: VoteOption | undefined) {
+export function useProposalVotes({ id, option, isOpen }: { id: number; option: VoteOption | undefined; isOpen: boolean }) {
   return useInfiniteQuery({
     queryKey: QueryKeys.getProposalVotesKey(id, option),
     queryFn: async ({ signal, pageParam: before }) =>
       (await createExplorerApi().listProposalVotes({ id, option, before, limit: VOTES_PER_PAGE }, { signal })).data,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: page => page.nextCursor ?? undefined
+    getNextPageParam: page => page.nextCursor ?? undefined,
+    refetchInterval: isOpen && PENDING_RESULT_REFRESH_MS
   });
 }
 
-export function useProposalValidatorVotes(id: number) {
+export function useProposalValidatorVotes({ id, isOpen }: { id: number; isOpen: boolean }) {
   return useQuery({
     queryKey: QueryKeys.getProposalValidatorVotesKey(id),
-    queryFn: async ({ signal }) => (await createExplorerApi().listProposalValidatorVotes({ id }, { signal })).data
+    queryFn: async ({ signal }) => (await createExplorerApi().listProposalValidatorVotes({ id }, { signal })).data,
+    refetchInterval: isOpen && PENDING_RESULT_REFRESH_MS
   });
 }

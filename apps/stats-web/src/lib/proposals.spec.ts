@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { isOpenProposal, parseProposalFilters, parseProposalId, proposalEndTime, proposalTitle } from "./proposals";
+import { isOpenProposal, isResultPending, parseProposalFilters, parseProposalId, proposalEndTime, proposalTitle } from "./proposals";
 
 import type { Proposal } from "@/services/explorer-api/explorer-api.service";
 
@@ -19,6 +19,20 @@ describe(isOpenProposal.name, () => {
     ["deposit_not_met", false]
   ] as const)("tells whether %s can still be decided", (status, isOpen) => {
     expect(isOpenProposal({ status })).toBe(isOpen);
+  });
+});
+
+describe(isResultPending.name, () => {
+  const FINAL_TALLY = { yes: "1", no: "0", noWithVeto: "0", abstain: "0" };
+
+  it.each([
+    ["deposit_period", null, true],
+    ["voting_period", null, true],
+    ["passed", null, true],
+    ["passed", FINAL_TALLY, false],
+    ["deposit_not_met", null, false]
+  ] as const)("tells whether the result of a proposal in %s with the tally %j can still change", (status, finalTally, isPending) => {
+    expect(isResultPending({ status, finalTally })).toBe(isPending);
   });
 });
 

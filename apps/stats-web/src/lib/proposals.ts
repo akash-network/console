@@ -1,4 +1,4 @@
-import type { Proposal, ProposalKind, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
+import type { Proposal, ProposalDetail, ProposalKind, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
 
 export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   voting_period: "Voting",
@@ -27,6 +27,11 @@ export function getFriendlyProposalType(typeUrl: string) {
 
 export function isOpenProposal({ status }: Pick<Proposal, "status">) {
   return status === "voting_period" || status === "deposit_period";
+}
+
+/** An ended vote is still followed until the index holds its final tally, which it copies from the chain a few minutes later. */
+export function isResultPending({ status, finalTally }: Pick<ProposalDetail, "status" | "finalTally">) {
+  return isOpenProposal({ status }) || (status !== "deposit_not_met" && finalTally === null);
 }
 
 export function proposalTitle({ id, title }: Pick<Proposal, "id" | "title">) {

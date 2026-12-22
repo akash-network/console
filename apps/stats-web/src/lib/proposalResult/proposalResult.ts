@@ -20,7 +20,7 @@ export interface TallyCheck {
 }
 
 export interface TallyChecks {
-  turnout: TallyCheck | null;
+  turnout: (TallyCheck & { missingUakt: number }) | null;
   yes: TallyCheck;
   veto: TallyCheck;
 }
@@ -32,26 +32,27 @@ export function toVoteShares(tally: Tally): VoteShare[] {
 }
 
 /** The chain's own three tests, in which abstaining counts for the turnout and against a veto but not for the share of yes. */
-export function toTallyChecks({
-  finalTally,
-  bondedTokens,
-  tallyRules
-}: Pick<ProposalDetail, "finalTally" | "bondedTokens" | "tallyRules">): TallyChecks | null {
-  if (!finalTally || !tallyRules) return null;
+export function toTallyChecks(tally: Tally, { bondedTokens, tallyRules }: Pick<ProposalDetail, "bondedTokens" | "tallyRules">): TallyChecks | null {
+  if (!tallyRules) return null;
 
-  const total = totalOf(finalTally);
+  const total = totalOf(tally);
   const quorum = Number(tallyRules.quorum) * 100;
   const threshold = Number(tallyRules.threshold) * 100;
   const vetoThreshold = Number(tallyRules.vetoThreshold) * 100;
-  const turnout = bondedTokens === null ? null : percentOf(total, Number(bondedTokens));
-  const yes = percentOf(Number(finalTally.yes), total - Number(finalTally.abstain));
-  const veto = percentOf(Number(finalTally.noWithVeto), total);
+  const yes = percentOf(Number(tally.yes), total - Number(tally.abstain));
+  const veto = percentOf(Number(tally.noWithVeto), total);
 
   return {
-    turnout: turnout === null ? null : { percent: turnout, limitPercent: quorum, isMet: turnout >= quorum },
+    turnout: bondedTokens === null ? null : toTurnoutCheck(total, Number(bondedTokens), quorum),
     yes: { percent: yes, limitPercent: threshold, isMet: yes > threshold },
     veto: { percent: veto, limitPercent: vetoThreshold, isMet: veto <= vetoThreshold }
   };
+}
+
+function toTurnoutCheck(votedUakt: number, bondedUakt: number, quorum: number) {
+  const percent = percentOf(votedUakt, bondedUakt);
+
+  return { percent, limitPercent: quorum, isMet: percent >= quorum, missingUakt: Math.max(0, (bondedUakt * quorum) / 100 - votedUakt) };
 }
 
 function totalOf(tally: Tally) {

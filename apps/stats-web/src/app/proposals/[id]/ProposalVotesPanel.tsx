@@ -21,13 +21,13 @@ const VOTERS = { validators: "Validators", accounts: "All accounts" };
 
 type Voters = keyof typeof VOTERS;
 
-export function ProposalVotesPanel({ proposalId }: { proposalId: number }) {
+export function ProposalVotesPanel({ proposalId, isOpen }: { proposalId: number; isOpen: boolean }) {
   const [voters, setVoters] = useState<Voters>("validators");
   const [filter, setFilter] = useState<ValidatorVoteFilter>();
   const filters: Array<[ValidatorVoteFilter | undefined, string]> = [
     [undefined, "All"],
     ...OPTION_FILTERS,
-    ...(voters === "validators" ? [["none", "Did not vote"] as [ValidatorVoteFilter, string]] : [])
+    ...(voters === "validators" ? [["none", isOpen ? "Not yet" : "Did not vote"] as [ValidatorVoteFilter, string]] : [])
   ];
 
   function showVoters(nextVoters: Voters) {
@@ -73,16 +73,16 @@ export function ProposalVotesPanel({ proposalId }: { proposalId: number }) {
       </div>
 
       {voters === "validators" ? (
-        <ValidatorVotes proposalId={proposalId} filter={filter} />
+        <ValidatorVotes proposalId={proposalId} isOpen={isOpen} filter={filter} />
       ) : (
-        <AccountVotes proposalId={proposalId} option={filter === "none" ? undefined : filter} />
+        <AccountVotes proposalId={proposalId} isOpen={isOpen} option={filter === "none" ? undefined : filter} />
       )}
     </Panel>
   );
 }
 
-function ValidatorVotes({ proposalId, filter }: { proposalId: number; filter: ValidatorVoteFilter | undefined }) {
-  const { data, isError, refetch } = useProposalValidatorVotes(proposalId);
+function ValidatorVotes({ proposalId, isOpen, filter }: { proposalId: number; isOpen: boolean; filter: ValidatorVoteFilter | undefined }) {
+  const { data, isError, refetch } = useProposalValidatorVotes({ id: proposalId, isOpen });
 
   if (!data) return isError ? <LoadError subject="votes" onRetry={() => refetch()} /> : <LoadingRows />;
 
@@ -100,15 +100,15 @@ function ValidatorVotes({ proposalId, filter }: { proposalId: number; filter: Va
           <span role="cell" className="order-3 font-mono text-faint md:order-none md:text-right md:text-foreground">
             {tokens === null ? EMPTY_VALUE : `${formatCompact(Number(tokens) / UAKT_PER_AKT)} AKT`}
           </span>
-          <VoteCells vote={vote} />
+          <VoteCells vote={vote} noVoteLabel={isOpen ? "Not yet" : "Did not vote"} />
         </div>
       ))}
     </VotesTable>
   );
 }
 
-function AccountVotes({ proposalId, option }: { proposalId: number; option: VoteOption | undefined }) {
-  const { data, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useProposalVotes(proposalId, option);
+function AccountVotes({ proposalId, isOpen, option }: { proposalId: number; isOpen: boolean; option: VoteOption | undefined }) {
+  const { data, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useProposalVotes({ id: proposalId, option, isOpen });
 
   if (!data) return isError ? <LoadError subject="votes" onRetry={() => refetch()} /> : <LoadingRows />;
 
@@ -170,7 +170,7 @@ function VotesTable({
   );
 }
 
-function VoteCells({ vote }: { vote: Omit<ProposalVote, "voter"> | null }) {
+function VoteCells({ vote, noVoteLabel }: { vote: Omit<ProposalVote, "voter"> | null; noVoteLabel?: string }) {
   return (
     <>
       <span role="cell" className="flex items-center gap-1.5 max-md:justify-end">
@@ -180,7 +180,7 @@ function VoteCells({ vote }: { vote: Omit<ProposalVote, "voter"> | null }) {
             {voteLabel(vote.options)}
           </>
         ) : (
-          <span className="text-faint">Did not vote</span>
+          <span className="text-faint">{noVoteLabel}</span>
         )}
       </span>
       <span role="cell" className="font-mono text-faint max-md:hidden">

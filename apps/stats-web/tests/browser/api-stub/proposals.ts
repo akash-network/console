@@ -41,6 +41,16 @@ export const HOSTILE_DESCRIPTION = [
   "<iframe src='https://tracker.example/frame'></iframe><video src='https://tracker.example/video.mp4' autoplay></video>"
 ].join("\n\n");
 
+/** 20 of the 100 AKT bonded have voted, so 13.4 AKT are missing for the quorum. */
+export const VOTING_PROPOSAL = detailOf(OPEN_PROPOSAL, {
+  bondedTokens: "100000000",
+  tallyRules: RULES,
+  liveTally: { yes: "15000000", no: "5000000", noWithVeto: "0", abstain: "0", height: 30_074_000, time: "2026-12-22T18:00:00.000Z" },
+  votes: { total: 12, yes: 12, no: 0, noWithVeto: 0, abstain: 0 }
+});
+
+const JUST_OPENED_PROPOSAL = detailOf({ ...PROPOSALS[4], status: "voting_period" });
+
 export const PASSED_PROPOSAL = detailOf(PROPOSALS[3], {
   expedited: true,
   summary: HOSTILE_DESCRIPTION,
@@ -64,12 +74,7 @@ const OLD_FAILED_PROPOSAL = detailOf(
 export const PROPOSAL_RESPONSES = {
   "/explorer/v1/proposals": listProposals,
   ...Object.fromEntries(
-    [
-      detailOf(OPEN_PROPOSAL, { votes: { total: 12, yes: 12, no: 0, noWithVeto: 0, abstain: 0 } }),
-      detailOf(DROPPED_PROPOSAL),
-      PASSED_PROPOSAL,
-      OLD_FAILED_PROPOSAL
-    ].flatMap(proposal => [
+    [VOTING_PROPOSAL, JUST_OPENED_PROPOSAL, detailOf(DROPPED_PROPOSAL), PASSED_PROPOSAL, OLD_FAILED_PROPOSAL].flatMap(proposal => [
       [`/explorer/v1/proposals/${proposal.id}`, { data: proposal }],
       [`/explorer/v1/proposals/${proposal.id}/votes`, listVotes],
       [`/explorer/v1/proposals/${proposal.id}/validator-votes`, { data: VALIDATOR_VOTES }],
@@ -103,6 +108,7 @@ function detailOf(proposal: Proposal, detail: Partial<ProposalDetail> = {}): Pro
     bondedTokens: null,
     tallyRules: null,
     finalTally: null,
+    liveTally: null,
     votes: { total: 0, yes: 0, no: 0, noWithVeto: 0, abstain: 0 },
     ...detail
   };
