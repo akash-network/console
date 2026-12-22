@@ -1,4 +1,5 @@
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import type { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -20,7 +21,7 @@ import type { GetStartedSteps } from "./useGetStartedChecklist";
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MockComponents } from "@tests/unit/mocks";
+import { ComponentMock, MockComponents } from "@tests/unit/mocks";
 
 describe(GetStartedChecklist.name, () => {
   it("renders nothing while the checklist is hidden", () => {
@@ -95,11 +96,55 @@ describe(GetStartedChecklist.name, () => {
   it("deploys the first quick pick through the one-click configure flow and tracks it", async () => {
     const { push, markAutoDeployStart, analyticsService } = setup();
 
-    await userEvent.click(screen.getByRole("button", { name: "Deploy Hello world" }));
+    await userEvent.click(screen.getByRole("button", { name: "Deploy Hello world free" }));
 
     expect(analyticsService.track).toHaveBeenCalledWith("get_started_step_click", { category: "onboarding", step: "deploy", option: "hello-world" });
     expect(markAutoDeployStart).toHaveBeenCalledWith("hello-world");
     expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: "hello-world", sdlStrategy: "default", bidStrategy: "auto" }));
+  });
+
+  it("spells out what the trial covers to a user who has not deployed yet", () => {
+    const { TrialCoverage } = setup();
+
+    expect(TrialCoverage).toHaveBeenCalled();
+  });
+
+  it("shows a user who already deployed neither the trial coverage nor a free label", () => {
+    const { TrialCoverage } = setup({ steps: { hasDeployed: true } });
+
+    expect(TrialCoverage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Deploy Hello world" })).toBeInTheDocument();
+  });
+
+  it("says the trial is activating instead of offering steps while it is not ready", () => {
+    const { TrialActivationStatus } = setup({ isVisible: false, isAwaitingTrial: true, isTrialActivationSlow: true });
+
+    expect(TrialActivationStatus.mock.calls.at(-1)![0]).toEqual({
+      isSlow: true,
+      hint: "Your free first deployment is offered here as soon as it's ready."
+    });
+    expect(screen.queryByRole("button", { name: "Set up your tools" })).not.toBeInTheDocument();
+  });
+
+  it("opens and highlights the tools step for a user who skipped onboarding meaning to connect their tools", () => {
+    setup({ searchParams: "intent=tools" });
+
+    expect(screen.getByRole("tablist", { name: "How you'll deploy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up your tools" })).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "Deploy Hello world free" })).not.toHaveClass("bg-primary");
+  });
+
+  it.each(["", "intent=app", "intent=model"])("keeps the deploy step first for a user who skipped with '%s'", searchParams => {
+    setup({ searchParams });
+
+    expect(screen.queryByRole("tablist", { name: "How you'll deploy" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy Hello world free" })).toHaveClass("bg-primary");
+  });
+
+  it("highlights the deploy step again once the tools a tools user came for are set up", () => {
+    setup({ searchParams: "intent=tools", hasSetUpTools: true });
+
+    expect(screen.getByRole("button", { name: "Deploy Hello world free" })).toHaveClass("bg-primary");
   });
 
   it("leaves the quick deploy out when no template fits the trial", () => {
@@ -121,7 +166,7 @@ describe(GetStartedChecklist.name, () => {
   });
 
   it.each([
-    { case: "the deploy step while nothing is done", steps: {}, hasSetUpTools: false, primary: "Deploy Hello world", secondary: "Set up your tools" },
+    { case: "the deploy step while nothing is done", steps: {}, hasSetUpTools: false, primary: "Deploy Hello world free", secondary: "Set up your tools" },
     {
       case: "the tools step once the user deployed",
       steps: { hasDeployed: true },
@@ -304,8 +349,13 @@ describe(GetStartedChecklist.name, () => {
       createdApiKey?: { name: string; apiKey: string };
       isCreating?: boolean;
       isLoadingTrialProject?: boolean;
+      isAwaitingTrial?: boolean;
+      isTrialActivationSlow?: boolean;
+      searchParams?: string;
     } = {}
   ) {
+    const TrialCoverage = vi.fn(ComponentMock);
+    const TrialActivationStatus = vi.fn(ComponentMock);
     const push = vi.fn();
     const markAutoDeployStart = vi.fn();
     const dismiss = vi.fn();
@@ -329,6 +379,8 @@ describe(GetStartedChecklist.name, () => {
     const dependencies = MockComponents(DEPENDENCIES, {
       useGetStartedChecklist: () => ({
         isVisible: input.isVisible ?? true,
+        isAwaitingTrial: input.isAwaitingTrial ?? false,
+        isTrialActivationSlow: input.isTrialActivationSlow ?? false,
         steps,
         hasSetUpTools: input.hasSetUpTools ?? false,
         doneCount: input.doneCount ?? 0,
@@ -339,6 +391,9 @@ describe(GetStartedChecklist.name, () => {
       }),
       useOnboardingApiKey,
       useRouter: () => mock<AppRouterInstance>({ push }),
+      useSearchParams: () => new URLSearchParams(input.searchParams ?? "") as ReadonlyURLSearchParams,
+      TrialCoverage,
+      TrialActivationStatus,
       useMarkAutoDeployStart: () => markAutoDeployStart,
       useServices: () =>
         mock<ReturnType<typeof DEPENDENCIES.useServices>>({
@@ -354,6 +409,18 @@ describe(GetStartedChecklist.name, () => {
 
     const { container } = render(<GetStartedChecklist dependencies={dependencies} />);
 
-    return { container, push, markAutoDeployStart, dismiss, markAgentSetupCopied, createApiKey, analyticsService, writeText, useOnboardingApiKey };
+    return {
+      container,
+      push,
+      markAutoDeployStart,
+      dismiss,
+      markAgentSetupCopied,
+      createApiKey,
+      analyticsService,
+      writeText,
+      useOnboardingApiKey,
+      TrialCoverage,
+      TrialActivationStatus
+    };
   }
 });

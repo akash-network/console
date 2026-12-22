@@ -25,6 +25,7 @@ describe(UrlService.billing.name, () => {
 describe(UrlService.projects.name, () => {
   it("returns the projects list", () => {
     expect(UrlService.projects()).toBe("/projects");
+    expect(UrlService.projects({ intent: "tools" })).toBe("/projects?intent=tools");
   });
 });
 

@@ -49,6 +49,29 @@ describe(useGetStartedChecklist.name, () => {
     expect(result.current.doneCount).toBe(1);
   });
 
+  it("waits on the trial in the personal organization while it is activating, and says when that is slow", () => {
+    const { result } = setup({ isActivating: true, isSlow: true });
+
+    expect(result.current.isAwaitingTrial).toBe(true);
+    expect(result.current.isTrialActivationSlow).toBe(true);
+  });
+
+  it("does not wait on a trial that is not activating", () => {
+    const { result } = setup();
+
+    expect(result.current.isAwaitingTrial).toBe(false);
+    expect(result.current.isTrialActivationSlow).toBe(false);
+  });
+
+  it.each([
+    { case: "in a team organization", input: { organizationType: "team" as const } },
+    { case: "after the user dismissed the checklist", input: { getStartedDismissedAt: "2026-11-01T00:00:00Z" } }
+  ])("does not wait on the trial $case", ({ input }) => {
+    const { result } = setup({ isActivating: true, ...input });
+
+    expect(result.current.isAwaitingTrial).toBe(false);
+  });
+
   it("is hidden once the account has left the trial", () => {
     const { result } = setup({ isTrialing: false });
 
@@ -185,6 +208,8 @@ describe(useGetStartedChecklist.name, () => {
       getStartedDismissedAt?: string;
       agentSetupCopiedAt?: string;
       postRejects?: boolean;
+      isActivating?: boolean;
+      isSlow?: boolean;
     } = {}
   ) {
     const consoleApiHttpClient = mock<AxiosInstance>();
@@ -239,7 +264,8 @@ describe(useGetStartedChecklist.name, () => {
           checkSession
         }),
       useLeaseExistenceQuery,
-      useUserApiKeys
+      useUserApiKeys,
+      useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false })
     };
 
     const { result } = setupQuery(() => useGetStartedChecklist(dependencies), {

@@ -1,4 +1,5 @@
 import type { AxiosInstance } from "axios";
+import type { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -88,7 +89,22 @@ describe(useSkipOnboarding.name, () => {
     expect(result.current.isSkipping).toBe(false);
   });
 
+  it.each([
+    { searchParams: "intent=tools", landing: "/projects?intent=tools" },
+    { searchParams: "intent=app", landing: "/projects" },
+    { searchParams: "intent=model", landing: "/projects" }
+  ])("lands a user who skipped with '$searchParams' on $landing", async ({ searchParams, landing }) => {
+    const { result, push } = setup({ searchParams });
+
+    await act(async () => {
+      await result.current.skip("picker");
+    });
+
+    expect(push).toHaveBeenCalledWith(landing);
+  });
+
   function setup(input?: {
+    searchParams?: string;
     postRejects?: boolean;
     checkSessionRejects?: boolean;
     checkSession?: () => Promise<void>;
@@ -117,7 +133,9 @@ describe(useSkipOnboarding.name, () => {
       });
     const useRouter: typeof DEPENDENCIES.useRouter = () => mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push });
 
-    const { result } = setupQuery(() => useSkipOnboarding({ useUser, useRouter }), {
+    const useSearchParams: typeof DEPENDENCIES.useSearchParams = () => new URLSearchParams(input?.searchParams ?? "") as ReadonlyURLSearchParams;
+
+    const { result } = setupQuery(() => useSkipOnboarding({ useUser, useRouter, useSearchParams }), {
       services: {
         consoleApiHttpClient: () => consoleApiHttpClient,
         analyticsService: () => analyticsService,

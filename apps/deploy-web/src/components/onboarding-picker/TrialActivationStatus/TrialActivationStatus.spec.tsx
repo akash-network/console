@@ -18,6 +18,13 @@ describe(TrialActivationStatus.name, () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("shows the hint it is given instead", () => {
+    setup({ hint: "Your free first deployment is offered here as soon as it's ready." });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Your free first deployment is offered here as soon as it's ready.");
+    expect(screen.getByRole("status")).not.toHaveTextContent("pick what to deploy");
+  });
+
   it("says a picked deployment starts on its own and offers to choose something else", async () => {
     const onCancelQueuedDeploy = vi.fn();
     setup({ hasQueuedDeploy: true, onCancelQueuedDeploy });

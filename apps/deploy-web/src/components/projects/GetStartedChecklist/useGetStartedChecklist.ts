@@ -4,12 +4,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
+import { useTrialActivation } from "@src/hooks/useTrialActivation/useTrialActivation";
 import { useUser } from "@src/hooks/useUser";
 import { useUserApiKeys } from "@src/queries/useApiKeysQuery";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
 import { SKIP_REPORTING_HANDLED_BY_CALLER } from "@src/services/query-error-policy/query-error-policy";
 
-export const DEPENDENCIES = { useWallet, useActiveOrganization, useUser, useLeaseExistenceQuery, useUserApiKeys, useServices };
+export const DEPENDENCIES = { useWallet, useActiveOrganization, useUser, useLeaseExistenceQuery, useUserApiKeys, useServices, useTrialActivation };
 
 export const SET_UP_STATE_DURATION_MS = 4000;
 
@@ -21,6 +22,7 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const { activeOrganization } = d.useActiveOrganization();
   const { user, checkSession } = d.useUser();
   const { consoleApiHttpClient, analyticsService, errorHandler } = d.useServices();
+  const { isActivating, isSlow: isTrialActivationSlow } = d.useTrialActivation();
   const [isDismissedHere, setIsDismissedHere] = useState(false);
   const [hasCopiedAgentSetupHere, setHasCopiedAgentSetupHere] = useState(false);
   const [wasIncomplete, setWasIncomplete] = useState(false);
@@ -85,5 +87,7 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const isFreshlyComplete = isComplete && wasIncomplete && !isSetUpStateOver;
   const isVisible = isEligible && isProgressKnown && !isDismissed && (!isComplete || isFreshlyComplete);
 
-  return { isVisible, steps, hasSetUpTools, doneCount, stepCount, isComplete, dismiss, markAgentSetupCopied };
+  const isAwaitingTrial = isActivating && activeOrganization?.type === "personal" && !isDismissed;
+
+  return { isVisible, isAwaitingTrial, isTrialActivationSlow, steps, hasSetUpTools, doneCount, stepCount, isComplete, dismiss, markAgentSetupCopied };
 }
