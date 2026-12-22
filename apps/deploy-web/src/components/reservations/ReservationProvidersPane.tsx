@@ -1,0 +1,125 @@
+"use client";
+import type { FC } from "react";
+import { useId } from "react";
+import { Badge, Button } from "@akashnetwork/ui/components";
+import { cn } from "@akashnetwork/ui/utils";
+import { CircleAlertIcon, ServerIcon } from "lucide-react";
+
+import type { FittingProvider, ReservedProviderPick } from "./ReservationDeployContext";
+
+type Props = {
+  pick: ReservedProviderPick;
+  isReady: boolean;
+  isDeployDisabled: boolean;
+  onDeploy: () => void;
+  blockedReason?: string;
+};
+
+/** Replaces the live availability view while deploying on a reservation; Deploy still runs the normal bid flow. */
+export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDisabled, onDeploy, blockedReason }) => {
+  const headingId = useId();
+  const { providers, picked, request, isAutoPicked, choose } = pick;
+  const fittingCount = providers.filter(provider => provider.fits).length;
+
+  return (
+    <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-zinc-300 px-4 dark:border-zinc-700">
+        <h2 id={headingId} className="font-mono text-sm font-medium uppercase text-muted-foreground">
+          Providers
+        </h2>
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <ServerIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          From your reservation · no bidding
+        </span>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="mx-auto flex max-w-[720px] flex-col gap-4">
+          <div className="flex items-baseline gap-3 rounded-xl border p-5">
+            <span className="text-4xl font-bold leading-none tracking-tight">{fittingCount}</span>
+            <span className="text-sm text-muted-foreground">
+              of your {providers.length} reserved {providers.length === 1 ? "provider" : "providers"} can run {describeRequest(request.units, request.models)}
+            </span>
+            <Badge variant="outline" className="ml-auto shrink-0">
+              Preview data
+            </Badge>
+          </div>
+          <div role="radiogroup" aria-label="Provider" className="flex flex-col gap-2.5">
+            {providers.map(provider => (
+              <ProviderOption
+                key={provider.reservationId}
+                provider={provider}
+                isPicked={provider.address === picked?.address}
+                isAutoPicked={isAutoPicked && provider.address === picked?.address}
+                onPick={() => choose(provider.address)}
+              />
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">{describePickNote(fittingCount, isAutoPicked, picked)}</p>
+        </div>
+      </div>
+      <footer className="shrink-0 border-t border-zinc-300 p-4 dark:border-zinc-700">
+        <div className="mx-auto flex max-w-[720px] items-center justify-between gap-4 rounded-xl border p-4">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate font-semibold">{picked ? `Deploy on ${picked.address}` : "Pick a provider"}</span>
+            {blockedReason ? (
+              <span className="flex items-center gap-1.5 text-sm text-destructive">
+                <CircleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {blockedReason}
+              </span>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                {isReady ? "Included in your reservation. Starts right away." : "Add a container image and hardware to every service to deploy."}
+              </span>
+            )}
+          </div>
+          <Button type="button" onClick={onDeploy} disabled={!picked || !isReady || isDeployDisabled}>
+            Deploy
+          </Button>
+        </div>
+      </footer>
+    </section>
+  );
+};
+
+function ProviderOption({
+  provider,
+  isPicked,
+  isAutoPicked,
+  onPick
+}: {
+  provider: FittingProvider;
+  isPicked: boolean;
+  isAutoPicked: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer items-start gap-3 rounded-lg border p-4",
+        isPicked && "border-foreground ring-1 ring-foreground",
+        !provider.fits && "cursor-not-allowed opacity-55"
+      )}
+    >
+      <input type="radio" name="reserved-provider" className="mt-1" checked={isPicked} disabled={!provider.fits} onChange={onPick} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="break-all font-mono text-sm font-semibold">{provider.address}</span>
+        <span className="text-xs text-muted-foreground">{provider.features.join(" · ")}</span>
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1 text-right text-sm text-muted-foreground">
+        {isAutoPicked && <Badge variant="secondary">Picked for you</Badge>}
+        {provider.fits ? `${provider.free} of ${provider.reserved} ${provider.gpuModel} free` : `Can't run this here`}
+      </span>
+    </label>
+  );
+}
+
+function describeRequest(units: number, models: string[]): string {
+  if (units === 0) return "this deployment";
+  return `${units}× ${models.length > 0 ? models.join(" / ").toUpperCase() : "GPU"}`;
+}
+
+function describePickNote(fittingCount: number, isAutoPicked: boolean, picked: FittingProvider | undefined): string {
+  if (fittingCount === 0) return "None of your reserved providers can run this. Change the GPUs, or request more capacity for your reservation.";
+  if (isAutoPicked && picked) return `Only ${picked.address} can run this in your reservation, so it's chosen for you.`;
+  return "Pick where it runs. Every provider in your reservation costs the same.";
+}

@@ -1,5 +1,5 @@
 "use client";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import type { TemplateHardware } from "@akashnetwork/http-sdk";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Cpu, Gpu, HardDrive, MemoryStick } from "lucide-react";
@@ -13,9 +13,10 @@ import { UrlService } from "@src/utils/urlUtils";
 export interface TemplateCardProps {
   template: TemplateOutputSummaryWithCategory;
   isPopular: boolean;
+  badge?: ReactNode;
 }
 
-export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular }) => (
+export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular, badge }) => (
   <Link
     href={UrlService.templateDetails(template.id)}
     prefetch={false}
@@ -27,6 +28,7 @@ export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular }) => 
     </div>
 
     <p className="mt-2 line-clamp-2 min-h-[34px] break-words text-[12.5px] leading-[17px] text-muted-foreground">{template.summary}</p>
+    {badge}
 
     <div className="min-h-3.5 flex-1" />
     <div className="-mx-[18px] h-px bg-border" />

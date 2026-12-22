@@ -31,6 +31,25 @@ describe(ReviewAndDeployModal.name, () => {
     screen.getAllByTestId("price").forEach(price => expect(price).toHaveTextContent("monthly"));
   });
 
+  it("shows the price as included in the reservation when deploying on one", () => {
+    setup({ isOnReservation: true });
+
+    expect(screen.getByText("Included")).toBeInTheDocument();
+    expect(screen.getByText("Included in your reservation")).toBeInTheDocument();
+    expect(screen.getByText("No deposit and no credits used")).toBeInTheDocument();
+    expect(screen.queryByTestId("price")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("funding-impact-section")).not.toBeInTheDocument();
+    expect(screen.queryByText(/placements? priced/)).not.toBeInTheDocument();
+  });
+
+  it("keeps prices and the funding impact without a reservation", () => {
+    setup({ isOnReservation: false });
+
+    expect(screen.queryByText("Included in your reservation")).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+  });
+
   it("confirms with onConfirm", async () => {
     const onConfirm = vi.fn();
     setup({ onConfirm });
@@ -459,6 +478,7 @@ describe(ReviewAndDeployModal.name, () => {
     isPatchPending?: boolean;
     patchError?: Error;
     secondPatchError?: Error;
+    isOnReservation?: boolean;
   }) {
     const rows = input.rows ?? [
       { placementId: "p1", placementName: "placement-1", region: "Any region", providerName: "Dune Networks", price: { amount: "100", denom: "uakt" } }
@@ -556,7 +576,8 @@ describe(ReviewAndDeployModal.name, () => {
           useDeploymentSettingQuery,
           useUpdateDeploymentSettingMutation,
           useSnackbar,
-          Snackbar
+          Snackbar,
+          useReservationDeploy: () => (input.isOnReservation ? mock<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>() : null)
         }}
       />
     );

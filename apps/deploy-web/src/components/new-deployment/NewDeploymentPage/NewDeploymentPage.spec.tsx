@@ -3,6 +3,9 @@ import type { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { DEPENDENCIES as RESERVATION_DEPENDENCIES, ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { ReservationDeployProvider, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -256,6 +259,103 @@ describe(NewDeploymentPage.name, () => {
     expect(Layout).toHaveBeenCalledWith(expect.objectContaining({ isLoading: false }), expect.anything());
   });
 
+  describe("on a reservation", () => {
+    it("says which reservation it deploys to and that everything runs on reserved GPUs", () => {
+      setup({ reservationDeploy: aReservationDeploy() });
+
+      expect(screen.getByText("8× H100 reservation")).toBeInTheDocument();
+      expect(screen.getByText(/Everything runs on your reserved GPUs\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Everything is editable in the next step\./)).not.toBeInTheDocument();
+    });
+
+    it("shows the reservation card in place of reserve capacity", () => {
+      const reservationDeploy = aReservationDeploy();
+      const { ReservationCapacityCard, ReserveCapacityCard } = setup({ reservationDeploy, isGitDeploymentsEnabled: true });
+
+      expect(screen.getByRole("region", { name: "Your reservation" })).toContainElement(screen.getByText("Reservation capacity"));
+      expect(ReservationCapacityCard).toHaveBeenCalledWith(
+        { reservationId: "r1", providers: reservationDeploy.providers, onRequestCapacity: expect.any(Function) },
+        expect.anything()
+      );
+      expect(ReserveCapacityCard).not.toHaveBeenCalled();
+    });
+
+    it("opens the capacity request flow from the reservation card", () => {
+      const { ReservationCapacityCard, GpuQuoteRequestFlow } = setup({ reservationDeploy: aReservationDeploy() });
+
+      act(() => ReservationCapacityCard.mock.lastCall![0].onRequestCapacity());
+
+      expect(GpuQuoteRequestFlow).toHaveBeenCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
+    });
+
+    it("carries the reservation into configure", async () => {
+      const { push } = setup({ reservationDeploy: aReservationDeploy() });
+
+      await userEvent.click(screen.getByRole("button", { name: "Bring your own container" }));
+      expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ reservation: "r1" }));
+
+      await userEvent.click(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+      expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ vm: true, reservation: "r1" }));
+    });
+
+    it("badges each template with how it fits the reservation", () => {
+      const gpuTemplate = { ...template("llm"), hardware: { cpu: 8, memoryBytes: 1, storageBytes: 1, gpu: { units: 2, models: ["h100"] } } };
+      const { TemplateCard } = setup({ reservationDeploy: aReservationDeploy(), templates: [gpuTemplate] });
+
+      render(<>{TemplateCard.mock.lastCall![0].badge}</>);
+      expect(screen.getByText("Fits your reservation · 8 H100 free")).toBeInTheDocument();
+    });
+
+    it("leaves templates unbadged and shows no reservation without one", () => {
+      const { TemplateCard } = setup({ templates: [template("llm")] });
+
+      expect(TemplateCard.mock.lastCall![0].badge).toBeUndefined();
+      expect(screen.queryByRole("region", { name: "Your reservation" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/reservation$/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("with the reservations flag off", () => {
+    it("renders exactly what it renders without the reservation provider, even for a team with an active reservation named in the URL", () => {
+      const withoutProvider = withoutReactIds(setup({ isGitDeploymentsEnabled: true, templates: [template("llm")] }).container.innerHTML);
+      const flagOff = setup({ isGitDeploymentsEnabled: true, templates: [template("llm")], reservationsProvider: { isFlagOn: false } });
+
+      expect(withoutReactIds(flagOff.container.innerHTML)).toBe(withoutProvider);
+      expect(flagOff.ReserveCapacityCard).toHaveBeenCalled();
+      expect(flagOff.ReservationCapacityCard).not.toHaveBeenCalled();
+      expect(flagOff.TemplateCard.mock.lastCall![0].badge).toBeUndefined();
+    });
+
+    it("switches to the reservation once the flag is on, through the same provider", () => {
+      const { ReservationCapacityCard, ReserveCapacityCard } = setup({ isGitDeploymentsEnabled: true, reservationsProvider: { isFlagOn: true } });
+
+      expect(ReservationCapacityCard).toHaveBeenCalled();
+      expect(ReserveCapacityCard).not.toHaveBeenCalled();
+    });
+  });
+
+  /** React numbers useId values per render, so two renders in one test differ only there. */
+  function withoutReactIds(html: string) {
+    return html.replace(/:r\w+:/g, ":id:");
+  }
+
+  function aReservationDeploy(): ReservationDeploy {
+    return {
+      reservation: {
+        id: "r1",
+        providerAddress: "akash1first",
+        gpuModel: "H100",
+        gpuCount: 8,
+        startsAt: "2027-01-01",
+        endsAt: "2027-12-31",
+        monthlyFeeCents: 100
+      },
+      providers: [{ reservationId: "r1", address: "akash1first", gpuModel: "H100", reserved: 8, free: 8, features: [] }],
+      chosenAddress: undefined,
+      chooseProvider: vi.fn()
+    };
+  }
+
   function template(id: string, tags?: string[]): TemplateOutputSummaryWithCategory {
     return { id, name: id, summary: "", deploy: "", logoUrl: null, category: "General", tags };
   }
@@ -271,6 +371,8 @@ describe(NewDeploymentPage.name, () => {
     targetProject?: Project;
     lastConfiguration?: LastConfiguration | null;
     isGitDeploymentsEnabled?: boolean;
+    reservationDeploy?: ReservationDeploy;
+    reservationsProvider?: { isFlagOn: boolean };
   }) {
     const push = vi.fn();
     const replace = vi.fn();
@@ -297,6 +399,7 @@ describe(NewDeploymentPage.name, () => {
     const Skeleton = vi.fn<typeof DEPENDENCIES.Skeleton>(() => <div />);
     const GpuQuoteRequestFlow = vi.fn<typeof DEPENDENCIES.GpuQuoteRequestFlow>(() => <div>GPU quote request</div>);
     const ReserveCapacityCard = vi.fn<typeof DEPENDENCIES.ReserveCapacityCard>(() => <div>Reserve capacity</div>);
+    const ReservationCapacityCard = vi.fn<typeof DEPENDENCIES.ReservationCapacityCard>(() => <div>Reservation capacity</div>);
     const dependencies = MockComponents(DEPENDENCIES, {
       useRouter: () => router,
       useTemplates: () => templatesResult,
@@ -314,16 +417,26 @@ describe(NewDeploymentPage.name, () => {
       Skeleton,
       GpuQuoteRequestFlow,
       ReserveCapacityCard,
+      ReservationCapacityCard,
+      useReservationDeploy: input.reservationsProvider ? useReservationDeploy : () => input.reservationDeploy ?? null,
       useFlag: flag => flag === "git_deployments" && !!input.isGitDeploymentsEnabled
     });
 
-    render(
+    const page = <NewDeploymentPage dependencies={dependencies} />;
+    const reservationDependencies: typeof RESERVATION_DEPENDENCIES = {
+      useFlag: flag => flag === "reservations" && !!input.reservationsProvider?.isFlagOn,
+      useRequestedReservationId: () => ACTIVE_RESERVATION.id,
+      useTeamReservationsQuery: () => mock<ReturnType<typeof RESERVATION_DEPENDENCIES.useTeamReservationsQuery>>({ data: [ACTIVE_RESERVATION] }),
+      useNow: () => new Date("2027-06-01T00:00:00.000Z")
+    };
+    const { container } = render(
       <TestContainerProvider services={{ analyticsService: () => analyticsService }}>
-        <NewDeploymentPage dependencies={dependencies} />
+        {input.reservationsProvider ? <ReservationDeployProvider dependencies={reservationDependencies}>{page}</ReservationDeployProvider> : page}
       </TestContainerProvider>
     );
 
     return {
+      container,
       push,
       replace,
       chooseProject,
@@ -338,7 +451,18 @@ describe(NewDeploymentPage.name, () => {
       Skeleton,
       GpuQuoteRequestFlow,
       ReserveCapacityCard,
+      ReservationCapacityCard,
       CustomNextSeo: dependencies.CustomNextSeo
     };
   }
 });
+
+const ACTIVE_RESERVATION: TeamReservation = {
+  id: "r1",
+  providerAddress: "akash1first",
+  gpuModel: "H100",
+  gpuCount: 8,
+  startsAt: "2027-01-01",
+  endsAt: "2027-12-31",
+  monthlyFeeCents: 100
+};

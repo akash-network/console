@@ -2,7 +2,10 @@ import type { PropsWithChildren } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { TooltipProvider } from "@akashnetwork/ui/components";
 import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
+import type { FittingProvider, ReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import type { ProviderFeature } from "@src/components/reservations/reservationDeployPreview";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultService, defaultServiceWithPlacement } from "@src/utils/sdl/data";
 import { DEPENDENCIES, SecurityCard } from "./SecurityCard";
@@ -64,6 +67,27 @@ describe(SecurityCard.name, () => {
     expect(screen.getByRole("switch", { name: "Enable confidential compute" })).toBeDisabled();
   });
 
+  it("turns the switch off when the reserved provider picked lacks confidential compute", async () => {
+    setup({ dependencies: { useReservedProviderPick: () => pickWith(["IP endpoints"]) } });
+
+    expect(screen.getByRole("switch", { name: "Enable confidential compute" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Expand Confidential compute" }));
+    expect(screen.getByText("Not on akash1picked. Pick another provider in your reservation to turn it on.")).toBeInTheDocument();
+  });
+
+  it("keeps the switch on when the reserved provider picked offers confidential compute", () => {
+    setup({ dependencies: { useReservedProviderPick: () => pickWith(["Confidential compute"]) } });
+
+    expect(screen.getByRole("switch", { name: "Enable confidential compute" })).toBeEnabled();
+  });
+
+  it("lets an already enabled confidential compute be turned off on a provider that lacks it", () => {
+    setup({ tee: "cpu", dependencies: { useReservedProviderPick: () => pickWith([]) } });
+
+    expect(screen.getByRole("switch", { name: "Enable confidential compute" })).toBeEnabled();
+    expect(screen.getByRole("group", { name: "Attestation" })).toBeInTheDocument();
+  });
+
   it("says confidential compute is off when opened while off and locked", async () => {
     const { getValues } = setup({ locked: true });
 
@@ -73,6 +97,10 @@ describe(SecurityCard.name, () => {
     expect(screen.queryByRole("group", { name: "Attestation" })).not.toBeInTheDocument();
     expect(getValues().services[0].params?.tee).toBeUndefined();
   });
+
+  function pickWith(features: ProviderFeature[]) {
+    return mock<ReservedProviderPick>({ picked: mock<FittingProvider>({ address: "akash1picked", features }) });
+  }
 
   function setup(input: {
     tee?: "cpu" | "cpu-gpu";

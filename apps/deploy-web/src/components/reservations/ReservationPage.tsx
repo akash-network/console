@@ -46,7 +46,7 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
                 </Button>
               )}
               <Button asChild size="sm">
-                <Link href={UrlService.newDeployment()}>New deployment</Link>
+                <Link href={UrlService.newDeployment({ reservation: reservation.id })}>New deployment</Link>
               </Button>
             </div>
           )

@@ -20,6 +20,7 @@ export type ConfigureDeploymentParams = {
   gpuMemory?: string;
   gpuInterface?: string;
   org?: string;
+  reservation?: string;
 };
 
 export const domainName = "https://console.akash.network";
@@ -113,7 +114,8 @@ export const UrlService = {
   projects: ({ intent }: { intent?: "tools" } = {}) => `/projects${appendSearchParams({ intent })}`,
   project: (projectId: string) => `/projects/${projectId}`,
 
-  newDeployment: ({ projectId }: { projectId?: string } = {}) => `/new-deployment${appendSearchParams({ projectId })}`,
+  newDeployment: ({ projectId, reservation }: { projectId?: string; reservation?: string } = {}) =>
+    `/new-deployment${appendSearchParams({ projectId, reservation })}`,
 
   configureDeployment: (params: ConfigureDeploymentParams = {}) => {
     const {
@@ -131,7 +133,8 @@ export const UrlService = {
       gpuCount,
       gpuMemory,
       gpuInterface,
-      org
+      org,
+      reservation
     } = params;
     const base = dseq ? `/new-deployment/configure/${dseq}` : "/new-deployment/configure";
     return `${base}${appendSearchParams({
@@ -148,7 +151,8 @@ export const UrlService = {
       gpuCount,
       gpuMemory,
       gpuInterface,
-      org
+      org,
+      reservation
     })}`;
   },
 

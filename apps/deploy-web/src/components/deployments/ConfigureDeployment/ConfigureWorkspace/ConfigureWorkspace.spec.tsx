@@ -4,6 +4,8 @@ import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { ReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import type { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { defaultPlacement, defaultService, SSH_VM_IMAGES } from "@src/utils/sdl/data";
@@ -131,6 +133,28 @@ describe(ConfigureWorkspace.name, () => {
       expect(availabilityProps().placement).toMatchObject({ id: "p2", name: "gpu-pool" });
       expect(dependencies.MarketplacePane).not.toHaveBeenCalled();
       expect(dependencies.LockedDeploymentRail).not.toHaveBeenCalled();
+    });
+
+    it("shows the reservation's providers instead of the network availability when deploying on a reservation", () => {
+      const reservedProviderPick = mock<ReservedProviderPick>();
+      const { dependencies, reservationPaneProps } = setup({ reservedProviderPick, incompletePlacementId: "p1", blockedReason: "Held" });
+
+      expect(dependencies.AvailabilityPane).not.toHaveBeenCalled();
+      expect(reservationPaneProps()).toMatchObject({ pick: reservedProviderPick, isReady: false, isDeployDisabled: false, blockedReason: "Held" });
+    });
+
+    it("disables the reservation deploy while screening finds no provider for a placement", () => {
+      const { reservationPaneProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>(), hasPlacementWithoutProviders: true });
+
+      expect(reservationPaneProps().isDeployDisabled).toBe(true);
+    });
+
+    it("requests bids through the normal flow when deploying on a reservation", () => {
+      const { reservationPaneProps, requestQuotes } = setup({ reservedProviderPick: mock<ReservedProviderPick>() });
+
+      act(() => reservationPaneProps().onDeploy());
+
+      expect(requestQuotes).toHaveBeenCalled();
     });
 
     it("tells the availability panel once screening finds no provider for one of the placements", () => {
@@ -880,6 +904,7 @@ describe(ConfigureWorkspace.name, () => {
     editorHeader?: ReactNode;
     blockedReason?: string;
     onBlockedAttempt?: () => void;
+    reservedProviderPick?: ReservedProviderPick;
   }) {
     const first = { ...defaultPlacement({ name: "placement-1" }), id: "p1", regions: [] };
     const second = { ...defaultPlacement({ name: "gpu-pool" }), id: "p2", regions: ["us-west", "eu-west"] };
@@ -934,6 +959,7 @@ describe(ConfigureWorkspace.name, () => {
       }),
       useScreenedProviders,
       useHasPlacementWithoutProviders,
+      useReservedProviderPick: () => input.reservedProviderPick ?? null,
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService })
     });
     const flowIn = (phase: DeploymentFlow["phase"]) => {
@@ -1009,6 +1035,7 @@ describe(ConfigureWorkspace.name, () => {
         rendered.rerender(workspace(flowIn(next.phase), next.blockedReason ?? input.blockedReason)),
       headerProps: () => dependencies.ConfigureWorkspaceHeader.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureWorkspaceHeader>,
       editorProps: () => dependencies.ConfigureEditor.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureEditor>,
+      reservationPaneProps: () => dependencies.ReservationProvidersPane.mock.calls.at(-1)?.[0] as ComponentProps<typeof ReservationProvidersPane>,
       availabilityProps: () => dependencies.AvailabilityPane.mock.calls.at(-1)?.[0] as ComponentProps<typeof AvailabilityPane>,
       sheetBarProps: () => dependencies.ProvidersSheetBar.mock.calls.at(-1)?.[0] as ComponentProps<typeof ProvidersSheetBar>,
       sshKeyStepProps: () => dependencies.SshKeyStepDialog.mock.calls.at(-1)?.[0] as ComponentProps<typeof SshKeyStepDialog>,

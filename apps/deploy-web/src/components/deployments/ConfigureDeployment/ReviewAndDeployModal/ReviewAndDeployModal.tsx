@@ -2,6 +2,7 @@
 import type { ComponentProps, FC } from "react";
 import { useState } from "react";
 import {
+  Badge,
   Button,
   DialogV2,
   DialogV2Body,
@@ -16,6 +17,7 @@ import {
 import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert } from "lucide-react";
 import { useSnackbar } from "notistack";
 
+import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
@@ -47,7 +49,8 @@ export const DEPENDENCIES = {
   useDeploymentSettingQuery,
   useUpdateDeploymentSettingMutation,
   useSnackbar,
-  Snackbar
+  Snackbar,
+  useReservationDeploy
 };
 
 interface Props {
@@ -91,6 +94,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const { rows, pricedCount, totalCount } = d.useReviewRows({ dseq, placements, selections });
   /** Match the marketplace's cost unit: hourly for GPU (meaningful at that scale), monthly for CPU-only (so a cheap deployment reads as e.g. `$30/month` rather than rounding to `$0.00/hr`). */
   const showAsHourly = d.useDeploymentHasGpu();
+  const isOnReservation = !!d.useReservationDeploy();
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
@@ -214,7 +218,9 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Price</p>
-                  {row.price ? (
+                  {isOnReservation ? (
+                    <span className="text-sm font-medium">Included</span>
+                  ) : row.price ? (
                     <d.PricePerTimeUnit
                       denom={row.price.denom}
                       perBlockValue={udenomToDenom(row.price.amount, PRICE_DISPLAY_PRECISION)}
@@ -229,17 +235,21 @@ export const ReviewAndDeployModal: FC<Props> = ({
             ))}
           </ul>
 
-          <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
-              <p className="text-xs text-muted-foreground">
-                {pricedCount} of {totalCount} {totalCount === 1 ? "placement" : "placements"} priced
-              </p>
+          {isOnReservation ? (
+            <ReservationCost />
+          ) : (
+            <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
+                <p className="text-xs text-muted-foreground">
+                  {pricedCount} of {totalCount} {totalCount === 1 ? "placement" : "placements"} priced
+                </p>
+              </div>
+              <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
             </div>
-            <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
-          </div>
+          )}
 
-          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
+          {!isOnReservation && <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />}
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -309,6 +319,21 @@ function TrialShortfallNotice({ shortfall, onAddCredits }: { shortfall: TrialSho
       <Button variant="outline" size="sm" onClick={onAddCredits}>
         Add credits
       </Button>
+    </div>
+  );
+}
+
+function ReservationCost() {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-lg border bg-muted p-4">
+      <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
+      <div className="flex flex-col items-end gap-0.5 text-right">
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          Included in your reservation
+          <Badge variant="outline">Preview data</Badge>
+        </p>
+        <p className="text-xs text-muted-foreground">No deposit and no credits used</p>
+      </div>
     </div>
   );
 }

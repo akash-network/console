@@ -6,6 +6,8 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 
 import type { QuoteRequestSource } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteCatalog";
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
+import { useReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import { useServices } from "@src/context/ServicesProvider";
 import { useGpuModels } from "@src/queries/useGpuQuery";
@@ -52,6 +54,7 @@ export const DEPENDENCIES = {
   ConfigureWorkspaceHeader,
   ConfigureEditor,
   AvailabilityPane,
+  ReservationProvidersPane,
   MarketplacePane,
   LockedDeploymentRail,
   PlacementProviderChips,
@@ -75,6 +78,7 @@ export const DEPENDENCIES = {
   useConfigurationStatus,
   useScreenedProviders,
   useHasPlacementWithoutProviders,
+  useReservedProviderPick,
   useServices
 };
 
@@ -152,6 +156,7 @@ export const ConfigureWorkspace: FC<Props> = ({
   const retryDeploy = d.useRetryDeploy({ flow });
   const requestQuotes = d.useRequestQuotes({ flow, deploymentName: typedDeploymentName, onInvalid: revealFirstInvalidService });
   const { data: gpuCatalog } = d.useGpuModels();
+  const reservedProviderPick = d.useReservedProviderPick();
   const hasPlacementWithoutProviders = d.useHasPlacementWithoutProviders(sdl, placements);
   const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders;
   const noBidsGpu = placements.map(placement => notifiableGpuOf(services, placement.id)).find(gpu => gpu !== null) ?? null;
@@ -248,7 +253,15 @@ export const ConfigureWorkspace: FC<Props> = ({
     if (serviceId) onSelectService(serviceId);
   }
 
-  const availabilityPane = (
+  const availabilityPane = reservedProviderPick ? (
+    <d.ReservationProvidersPane
+      pick={reservedProviderPick}
+      isReady={isReady}
+      isDeployDisabled={isChooseProviderDisabled}
+      onDeploy={chooseProvider}
+      blockedReason={chooseProviderBlockedReason}
+    />
+  ) : (
     <d.AvailabilityPane
       sdl={sdl}
       placement={selectedPlacement}
