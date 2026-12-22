@@ -272,18 +272,61 @@ describe("deriveGovChanges", () => {
     expect(changes.deposits).toEqual([{ proposalId: 8, depositorAddress: "akash1granter", amount: [{ denom: "uakt", amount: "500" }], height: 100 }]);
   });
 
-  it("gives each proposal submitted through one authz exec its own id", () => {
-    const submit = (title: string) => ({ typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1prop", title } });
+  it("pairs a proposal submitted through authz with the event at its own position, and keeps a stub for one it cannot read", () => {
     const changes = deriveGovChanges(
       block({
-        messages: [{ typeUrl: MSG_EXEC, body: { msgs: [submit("A"), submit("B")] } }],
-        txEvents: [event("submit_proposal", { proposal_id: "10" }, 0), event("submit_proposal", { proposal_id: "11" }, 0)]
+        messages: [
+          {
+            typeUrl: MSG_EXEC,
+            body: {
+              msgs: [
+                { typeUrl: MSG_SUBMIT_PROPOSAL },
+                { typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1b", title: "B" } },
+                { typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1c", title: "C" } }
+              ]
+            }
+          }
+        ],
+        txEvents: [
+          event("submit_proposal", { proposal_id: "10", authz_msg_index: "0" }, 0),
+          event("submit_proposal", { proposal_id: "11", authz_msg_index: "1" }, 0),
+          event("submit_proposal", { voting_period_start: "11", authz_msg_index: "1" }, 0),
+          event("submit_proposal", { proposal_id: "12", authz_msg_index: "2" }, 0),
+          event("submit_proposal", { proposal_id: "13", authz_msg_index: "1" }, 1)
+        ],
+        signerAddresses: ["akash1hot"]
       })
     );
 
-    expect(changes.proposals.map(({ id, title }) => [id, title])).toEqual([
-      [10, "A"],
-      [11, "B"]
+    expect(changes.proposals.map(({ id, title, proposerAddress }) => [id, title, proposerAddress])).toEqual([
+      [11, "B", "akash1b"],
+      [12, "C", "akash1c"],
+      [10, null, null],
+      [13, null, null]
+    ]);
+  });
+
+  it("keeps a stub rather than guess the id of a proposal submitted through nested execs", () => {
+    const submit = { typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1a", title: "A" } };
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_EXEC, body: { msgs: [{ typeUrl: MSG_EXEC, decoded: { msgs: [submit] } }] } }],
+        txEvents: [event("submit_proposal", { proposal_id: "10", authz_msg_index: "0" }, 0)]
+      })
+    );
+
+    expect(changes.proposals).toEqual([
+      {
+        id: 10,
+        proposerAddress: null,
+        title: null,
+        summary: null,
+        messages: null,
+        metadata: null,
+        submitTime: SUBMIT_TIME,
+        submitHeight: 100,
+        initialDeposit: []
+      }
     ]);
   });
 

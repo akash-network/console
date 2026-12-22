@@ -7,17 +7,19 @@ export const MAX_EXEC_DEPTH = 2;
 export interface ExecutedMessage {
   typeUrl: string;
   body: unknown;
+  /** The position within each `MsgExec` around the message, outermost first; empty for a message sent directly. */
+  execPath: number[];
 }
 
 /** The messages a message runs: itself, or for a `MsgExec` the decoded ones inside it. An inner message the decoder could not read is left out. */
-export function toExecutedMessages(message: ExecutedMessage, depth = 0): ExecutedMessage[] {
-  if (message.typeUrl !== MSG_EXEC_TYPE_URL || depth >= MAX_EXEC_DEPTH) return [message];
+export function toExecutedMessages({ typeUrl, body }: { typeUrl: string; body: unknown }, execPath: number[] = []): ExecutedMessage[] {
+  if (typeUrl !== MSG_EXEC_TYPE_URL || execPath.length >= MAX_EXEC_DEPTH) return [{ typeUrl, body, execPath }];
 
-  const { msgs } = (message.body ?? {}) as { msgs?: unknown };
+  const { msgs } = (body ?? {}) as { msgs?: unknown };
   if (!Array.isArray(msgs)) return [];
 
-  return msgs.flatMap(inner => {
+  return msgs.flatMap((inner, position) => {
     const { typeUrl, decoded } = (inner ?? {}) as { typeUrl?: unknown; decoded?: unknown };
-    return typeof typeUrl === "string" && decoded ? toExecutedMessages({ typeUrl, body: decoded }, depth + 1) : [];
+    return typeof typeUrl === "string" && decoded ? toExecutedMessages({ typeUrl, body: decoded }, [...execPath, position]) : [];
   });
 }

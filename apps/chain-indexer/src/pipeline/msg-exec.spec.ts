@@ -7,22 +7,26 @@ const SEND = { typeUrl: "/cosmos.bank.v1beta1.MsgSend", body: { fromAddress: "ak
 
 describe(toExecutedMessages.name, () => {
   it("returns a message that wraps none as it is", () => {
-    expect(toExecutedMessages(VOTE)).toEqual([VOTE]);
-    expect(toExecutedMessages({ typeUrl: VOTE.typeUrl, body: null })).toEqual([{ typeUrl: VOTE.typeUrl, body: null }]);
+    expect(toExecutedMessages(VOTE)).toEqual([{ ...VOTE, execPath: [] }]);
+    expect(toExecutedMessages({ typeUrl: VOTE.typeUrl, body: null })).toEqual([{ typeUrl: VOTE.typeUrl, body: null, execPath: [] }]);
   });
 
-  it("returns the messages inside an exec, nested ones included, in order", () => {
-    expect(toExecutedMessages(exec(inner(VOTE), inner(exec(inner(SEND))), inner(VOTE)))).toEqual([VOTE, SEND, VOTE]);
+  it("returns the messages inside an exec, nested ones included, with where each stood", () => {
+    expect(toExecutedMessages(exec(inner(VOTE), inner(exec(inner(SEND))), inner(VOTE)))).toEqual([
+      { ...VOTE, execPath: [0] },
+      { ...SEND, execPath: [1, 0] },
+      { ...VOTE, execPath: [2] }
+    ]);
   });
 
   it("goes no deeper than the decoder does", () => {
     const tooDeep = exec(inner(VOTE));
 
-    expect(toExecutedMessages(exec(inner(exec(inner(tooDeep)))))).toEqual([tooDeep]);
+    expect(toExecutedMessages(exec(inner(exec(inner(tooDeep)))))).toEqual([{ ...tooDeep, execPath: [0, 0] }]);
   });
 
   it("leaves out inner messages the decoder could not read", () => {
-    expect(toExecutedMessages(exec({ typeUrl: VOTE.typeUrl }, { decoded: VOTE.body }, null, inner(SEND)))).toEqual([SEND]);
+    expect(toExecutedMessages(exec({ typeUrl: VOTE.typeUrl }, { decoded: VOTE.body }, null, inner(SEND)))).toEqual([{ ...SEND, execPath: [3] }]);
   });
 
   it("returns nothing for an exec without messages", () => {
