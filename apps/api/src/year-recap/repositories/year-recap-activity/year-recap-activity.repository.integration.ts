@@ -34,32 +34,27 @@ describe(YearRecapActivityRepository.name, () => {
   });
 
   describe("countDeploymentsPerOwner", () => {
-    it("counts each owner's deployments created in the range and leaves out owners with none", async () => {
+    it("counts the deployments every owner created in the range, leaving out the ones just outside it", async () => {
       const { repository, recapYear } = setup();
-      const [busy, quiet, idle, stranger] = [createAkashAddress(), createAkashAddress(), createAkashAddress(), createAkashAddress()];
+      const [busy, quiet, other] = [createAkashAddress(), createAkashAddress(), createAkashAddress()];
       await recapYear.deployment(busy, recapYear.at("12-31T23:00", -1));
       await recapYear.deployment(busy, recapYear.at("01-01T00:00"));
       await recapYear.deployment(busy, recapYear.at("11-30T23:00"));
       await recapYear.deployment(busy, recapYear.at("12-01T00:00"));
       await recapYear.deployment(quiet, recapYear.at("05-01T00:00"));
-      await recapYear.deployment(stranger, recapYear.at("05-01T00:00"));
+      await recapYear.deployment(other, recapYear.at("05-01T00:00"));
       const range = await rangeOf(repository, recapYear);
 
-      const counts = await repository.countDeploymentsPerOwner([busy, quiet, idle], range);
+      const counts = await repository.countDeploymentsPerOwner(range);
 
-      expect(counts).toHaveLength(2);
+      expect(counts).toHaveLength(3);
       expect(counts).toEqual(
         expect.arrayContaining([
           { owner: busy, deployments: 2 },
-          { owner: quiet, deployments: 1 }
+          { owner: quiet, deployments: 1 },
+          { owner: other, deployments: 1 }
         ])
       );
-    });
-
-    it("answers nothing for no owners", async () => {
-      const { repository } = setup();
-
-      await expect(repository.countDeploymentsPerOwner([], { fromHeight: 1, toHeight: 2 })).resolves.toEqual([]);
     });
   });
 

@@ -32,20 +32,27 @@ describe(YearRecapService.name, () => {
         { userId: "quiet", address: "akash1quiet", deployments: 2, topPercent: 100 }
       ]);
       expect(activityRepository.findHeightRange).toHaveBeenCalledWith(WINDOW);
-      expect(activityRepository.countDeploymentsPerOwner).toHaveBeenCalledWith(["akash1quiet", "akash1idle", "akash1busy"], RANGE);
+      expect(activityRepository.countDeploymentsPerOwner).toHaveBeenCalledWith(RANGE);
     });
 
-    it("counts the chain in batches of 5,000 owners", async () => {
+    it("ranks among Console builders only, leaving out chain owners without a Console wallet", async () => {
       const { service, audienceRepository, activityRepository } = setup();
-      const wallets = Array.from({ length: 5_001 }, (_, index) => ({ userId: `user-${index}`, address: `akash1${index}` }));
-      audienceRepository.findBuilderWallets.mockResolvedValue(wallets);
-      activityRepository.countDeploymentsPerOwner.mockImplementation(async owners => owners.map(owner => ({ owner, deployments: 1 })));
+      audienceRepository.findBuilderWallets.mockResolvedValue([
+        { userId: "busy", address: "akash1busy" },
+        { userId: "quiet", address: "akash1quiet" }
+      ]);
+      activityRepository.countDeploymentsPerOwner.mockResolvedValue([
+        { owner: "akash1outsider", deployments: 500 },
+        { owner: "akash1busy", deployments: 40 },
+        { owner: "akash1quiet", deployments: 2 }
+      ]);
 
       const builders = await service.findBuilders(WINDOW);
 
-      expect(activityRepository.countDeploymentsPerOwner.mock.calls.map(([owners]) => owners.length)).toEqual([5_000, 1]);
-      expect(activityRepository.countDeploymentsPerOwner.mock.calls[1][0]).toEqual(["akash15000"]);
-      expect(builders).toHaveLength(5_001);
+      expect(builders.map(({ userId, topPercent }) => ({ userId, topPercent }))).toEqual([
+        { userId: "busy", topPercent: 50 },
+        { userId: "quiet", topPercent: 100 }
+      ]);
     });
 
     it("finds nobody when the chain has no block in the window", async () => {
