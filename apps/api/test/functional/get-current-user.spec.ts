@@ -31,6 +31,16 @@ describe("GET /v1/user/me", () => {
     expect(data).not.toHaveProperty("trialUnavailableAt");
   });
 
+  it("leaves out the browser id kept for abuse checks", async () => {
+    const { user, headers } = await setup({ lastBrowserId: faker.string.uuid() });
+
+    const response = await app.request("/v1/user/me", { headers });
+    const { data } = (await response.json()) as { data: Record<string, unknown> };
+
+    expect(data.id).toBe(user.id);
+    expect(data).not.toHaveProperty("lastBrowserId");
+  });
+
   it("tells every other account its free trial is not unavailable", async () => {
     const { headers } = await setup();
 
@@ -39,9 +49,10 @@ describe("GET /v1/user/me", () => {
     expect(await response.json()).toMatchObject({ data: { isTrialUnavailable: false } });
   });
 
-  async function setup(input?: { trialUnavailableAt?: Date }) {
+  async function setup(input?: { trialUnavailableAt?: Date; lastBrowserId?: string }) {
     const user = await container.resolve(UserRepository).create({
       trialUnavailableAt: input?.trialUnavailableAt,
+      lastBrowserId: input?.lastBrowserId,
       userId: faker.string.uuid(),
       username: `user-${faker.string.alphanumeric(12)}`,
       email: faker.internet.email().toLowerCase(),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { readBrowserId } from "@src/lib/browser-id/browser-id-cookie";
 import { readBrowserTimezone } from "@src/lib/browser-timezone/browser-timezone-cookie";
 import { defineApiHandler } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
 import { readReferralCode } from "@src/lib/referral/referral-cookie";
@@ -45,7 +46,8 @@ export default defineApiHandler({
       captchaToken: body.captchaToken,
       testingClientToken: req.headers["x-testing-client-token"] as string | undefined,
       timezone: readBrowserTimezone(req),
-      referralCode: readReferralCode(req.cookies)
+      referralCode: readReferralCode(req.cookies),
+      browserId: readBrowserId(req.cookies)
     });
 
     if (result.ok) {

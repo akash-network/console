@@ -14,6 +14,7 @@ const IDENTITY_HASH_PURPOSE = "deleted-account-identity";
 const EMAIL_HASH_PURPOSE = "deleted-account-email";
 const FINGERPRINT_HASH_PURPOSE = "deleted-account-fingerprint";
 const BROWSER_HASH_PURPOSE = "refused-signup-browser";
+const BROWSER_ID_HASH_PURPOSE = "deleted-account-browser-id";
 const IPV4_MAPPED_IPV6_PREFIX = "::ffff:";
 
 export interface Browser {
@@ -33,6 +34,10 @@ export function hashAccount(secret: string, account: Pick<UserOutput, "userId" |
 
 export function hashFingerprint(secret: string, fingerprint: UserOutput["lastFingerprint"]): string | null {
   return fingerprint ? keyedHash(secret, FINGERPRINT_HASH_PURPOSE, fingerprint) : null;
+}
+
+export function hashBrowserId(secret: string, browserId: UserOutput["lastBrowserId"]): string | null {
+  return browserId ? keyedHash(secret, BROWSER_ID_HASH_PURPOSE, browserId) : null;
 }
 
 /** The user agent is cut to the length an account stores it at, so a refused request and the account created after it hash alike; null without an address and a user agent. */

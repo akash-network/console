@@ -81,7 +81,8 @@ export class UserService {
       subscribedToNewsletter: data.subscribedToNewsletter,
       lastIp: data.ip,
       lastUserAgent: data.userAgent,
-      lastFingerprint: data.fingerprint
+      lastFingerprint: data.fingerprint,
+      lastBrowserId: data.browserId
     };
 
     const upserted = await this.upsertUser({
@@ -346,6 +347,7 @@ type UpdateUserInput = Partial<{
   lastIp: string;
   lastUserAgent: string;
   lastFingerprint: string;
+  lastBrowserId: string;
 }>;
 
 export interface RegisterUserInput {
@@ -356,5 +358,6 @@ export interface RegisterUserInput {
   ip: string;
   userAgent: string;
   fingerprint: string;
+  browserId?: string;
   referralCode?: string;
 }

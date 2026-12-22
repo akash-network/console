@@ -33,6 +33,7 @@ export const Users = pgTable(
     lastIp: varchar("last_ip", { length: 255 }),
     lastUserAgent: varchar("last_user_agent", { length: userAgentMaxLength }),
     lastFingerprint: varchar("last_fingerprint", { length: 255 }),
+    lastBrowserId: uuid("last_browser_id"),
     onboardingSkippedAt: timestamp("onboardingSkippedAt"),
     fairUsePolicyAcceptedAt: timestamp("fair_use_policy_accepted_at", { withTimezone: true }),
     productUpdatesUnsubscribedAt: timestamp("product_updates_unsubscribed_at", { withTimezone: true }),
