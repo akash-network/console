@@ -172,6 +172,7 @@ describe("FundingImpactReviewSection", () => {
       chargeUsd: 100,
       cardLabel: "Visa **** 4242",
       trialDurationHours: 24,
+      trialShortfall: null,
       ...overrides
     };
   }

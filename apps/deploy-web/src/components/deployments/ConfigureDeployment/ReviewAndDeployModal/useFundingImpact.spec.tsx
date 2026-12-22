@@ -119,8 +119,65 @@ describe(useFundingImpact.name, () => {
   });
 
   it("ranks not enough available above the trial", () => {
-    const { result } = setup({ isTrialing: true, overview: { available: 100 } });
+    const { result } = setup({ isTrialing: true, overview: { available: 50 } });
     expect(result.current).toMatchObject({ state: "not-enough-available" });
+  });
+
+  it("needs a trial credit to cover only the hours before the trial deployment closes", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 100 } });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 100.5, availableAfterUsd: 0, trialShortfall: null });
+  });
+
+  it("escrows the whole target runway for a trial with credit to spare", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 200 } });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 144, availableAfterUsd: 56.5, trialShortfall: null });
+  });
+
+  it("says how far a trial credit falls short and how long it lasts", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 50 } });
+
+    expect(result.current).toMatchObject({
+      state: "not-enough-available",
+      escrowUsd: 72,
+      availableAfterUsd: null,
+      trialShortfall: { overUsd: 21.5, requiredUsd: 72, coveredUsd: 50.5, neededHours: 24 }
+    });
+    expect(result.current).toHaveProperty("trialShortfall.coveredHours", 50.5 / 3);
+  });
+
+  it("measures a trial shortfall over the configured trial deployment duration", () => {
+    const { result } = setup({ isTrialing: true, trialDurationHours: 20, overview: { available: 50 } });
+    expect(result.current).toMatchObject({ trialShortfall: { requiredUsd: 60, neededHours: 20 } });
+  });
+
+  it("covers a trial deployment whose runtime limit ends before the trial does", () => {
+    const { result } = setup({ isTrialing: true, runtimeLimitHours: 12, overview: { available: 50 } });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 36, trialShortfall: null });
+  });
+
+  it("treats a trial credit short by less than a cent as covering the deployment", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 71.495 } });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 72, availableAfterUsd: 0, trialShortfall: null });
+  });
+
+  it("counts a trial credit short by a cent or more as not covering the deployment", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 71.48 } });
+    expect(result.current).toMatchObject({ state: "not-enough-available" });
+  });
+
+  it("keeps the target runway for a trial account that buys credits automatically", () => {
+    const { result } = setup({ isTrialing: true, overview: { available: 100, autoReloadThreshold: 10 } });
+    expect(result.current).toMatchObject({ state: "not-enough-available", escrowUsd: 144, trialShortfall: null });
+  });
+
+  it("ends a trial account with a threshold but no card at the trial close", () => {
+    const { result } = setup({ isTrialing: true, paymentMethod: null, overview: { available: 100, autoReloadThreshold: 10 } });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 100.5, trialShortfall: null });
+  });
+
+  it("never reports a trial shortfall to a paying account", () => {
+    const { result } = setup({ overview: { available: 50 } });
+    expect(result.current).toMatchObject({ state: "not-enough-available", escrowUsd: 144, trialShortfall: null });
   });
 
   it("reports the trial for a trialing account with a card below the threshold rule", () => {

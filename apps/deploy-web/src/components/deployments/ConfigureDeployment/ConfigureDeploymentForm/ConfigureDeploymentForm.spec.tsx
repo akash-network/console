@@ -1373,6 +1373,15 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ fundingState: null, fitsAvailableCredit: null }));
   });
 
+  it.each([true, false])("records whether the dismissed review asked for credits to run a GPU as %s", async reviewNeedsCreditsForGpu => {
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace, reviewNeedsCreditsForGpu });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ needsCreditsForGpu: reviewNeedsCreditsForGpu }));
+  });
+
   it("seeds an ssh-ready vm service on a vm entry with no carried-in SDL", () => {
     setup({ initialSdl: undefined, vm: true, Workspace: VmStateProbeWorkspace });
 
@@ -1902,6 +1911,7 @@ describe(ConfigureDeploymentForm.name, () => {
     deployBalanceUsd?: number;
     minimumDepositUsd?: number;
     reviewFundingState?: FundingImpactState;
+    reviewNeedsCreditsForGpu?: boolean;
     templateSource?: TemplateSource;
     dseq?: string;
   }) {
@@ -1920,14 +1930,17 @@ describe(ConfigureDeploymentForm.name, () => {
     const ReviewAndDeployModal = vi.fn(
       (props: {
         open: boolean;
-        onBack: (fundingState: FundingImpactState | null) => void;
+        onBack: (fundingState: FundingImpactState | null, shown: { needsCreditsForGpu: boolean }) => void;
         onConfirm: () => void;
         onRetryDeploy: () => void;
         onBackToBids: () => void;
       }) =>
         props.open ? (
           <div>
-            <button type="button" onClick={() => props.onBack(input.reviewFundingState ?? null)}>
+            <button
+              type="button"
+              onClick={() => props.onBack(input.reviewFundingState ?? null, { needsCreditsForGpu: input.reviewNeedsCreditsForGpu ?? false })}
+            >
               back to marketplace
             </button>
             <button type="button" onClick={props.onConfirm}>

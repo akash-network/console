@@ -42,14 +42,73 @@ describe(ReviewAndDeployModal.name, () => {
     const onBack = vi.fn();
     setup({ onBack, fundingImpact: visibleFundingImpact({ state: "not-enough-available" }) });
     await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
-    expect(onBack).toHaveBeenCalledWith("not-enough-available");
+    expect(onBack).toHaveBeenCalledWith("not-enough-available", { needsCreditsForGpu: false });
   });
 
   it("goes back with an unknown funding state while the funding impact is still loading", async () => {
     const onBack = vi.fn();
     setup({ onBack, fundingImpact: { kind: "loading" } });
     await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
-    expect(onBack).toHaveBeenCalledWith(null);
+    expect(onBack).toHaveBeenCalledWith(null, { needsCreditsForGpu: false });
+  });
+
+  it("reports that the review asked a trial for credits to run a GPU", async () => {
+    const onBack = vi.fn();
+    setup({ onBack, hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial" }) });
+
+    await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
+
+    expect(onBack).toHaveBeenCalledWith("trial", { needsCreditsForGpu: true });
+  });
+
+  it("says by how much a trial deployment is over its credit and how long it still runs", () => {
+    setup({ fundingImpact: shortTrialImpact({ overUsd: 21.5, requiredUsd: 72, coveredUsd: 50.5, neededHours: 24, coveredHours: 16.8 }) });
+
+    expect(screen.getByText("$21.50 more than your trial credit covers")).toBeInTheDocument();
+    expect(screen.getByText(/Running this for/)).toHaveTextContent(
+      "Running this for about 24 hours takes about $72.00 and your trial credit covers $50.50. You can still deploy it now, and it runs for about 16 hours before it stops."
+    );
+  });
+
+  it.each([
+    { coveredHours: 1.9, expected: "it runs for 1 hour before it stops" },
+    { coveredHours: 0.9, expected: "it runs for less than an hour before it stops" }
+  ])("says $expected when the trial credit buys $coveredHours hours", ({ coveredHours, expected }) => {
+    setup({ fundingImpact: shortTrialImpact({ coveredHours }) });
+    expect(screen.getByText(/Running this for/)).toHaveTextContent(expected);
+  });
+
+  it("still lets a trial short on credit confirm the deploy", async () => {
+    const onConfirm = vi.fn();
+    setup({ onConfirm, fundingImpact: shortTrialImpact() });
+
+    await userEvent.click(screen.getByRole("button", { name: /confirm and deploy/i }));
+
+    expect(onConfirm).toHaveBeenCalled();
+  });
+
+  it("offers a trial short on credit to add credits from the notice", async () => {
+    const { openAddCredits } = setup({ fundingImpact: shortTrialImpact() });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(
+      expect.objectContaining({ initialTab: "purchase", context: "review_trial_credit_short", suggestFirstDeployment: false })
+    );
+  });
+
+  it("shows no trial shortfall on a review whose credit covers the deployment", () => {
+    setup({ fundingImpact: visibleFundingImpact({ state: "not-enough-available" }) });
+
+    expect(screen.queryByText(/more than your trial credit covers/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add credits" })).not.toBeInTheDocument();
+  });
+
+  it("asks a trial for GPU credits rather than reporting a shortfall as well", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: shortTrialImpact() });
+
+    expect(screen.getByText("GPUs aren't included in your free trial")).toBeInTheDocument();
+    expect(screen.queryByText(/more than your trial credit covers/)).not.toBeInTheDocument();
   });
 
   it("tells a trial user up front that their trial credit covers the deployment and needs no payment", () => {
@@ -349,7 +408,7 @@ describe(ReviewAndDeployModal.name, () => {
     totalCount?: number;
     hasGpu?: boolean;
     onConfirm?: () => void;
-    onBack?: (fundingState: string | null) => void;
+    onBack?: (fundingState: string | null, shown: { needsCreditsForGpu: boolean }) => void;
     fundingImpact?: FundingImpact;
     onRetryDeploy?: () => void;
     onBackToBids?: () => void;
@@ -474,6 +533,14 @@ describe(ReviewAndDeployModal.name, () => {
     return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits };
   }
 
+  function shortTrialImpact(overrides?: Partial<NonNullable<Extract<FundingImpact, { kind: "visible" }>["trialShortfall"]>>): FundingImpact {
+    return visibleFundingImpact({
+      state: "not-enough-available",
+      availableAfterUsd: null,
+      trialShortfall: { overUsd: 21.5, requiredUsd: 72, coveredUsd: 50.5, neededHours: 24, coveredHours: 16.8, ...overrides }
+    });
+  }
+
   function visibleFundingImpact(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {
     return {
       kind: "visible",
@@ -486,6 +553,7 @@ describe(ReviewAndDeployModal.name, () => {
       chargeUsd: 100,
       cardLabel: null,
       trialDurationHours: 24,
+      trialShortfall: null,
       ...overrides
     };
   }

@@ -13,7 +13,7 @@ import {
   Snackbar,
   Spinner
 } from "@akashnetwork/ui/components";
-import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket } from "lucide-react";
+import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert } from "lucide-react";
 import { useSnackbar } from "notistack";
 
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
@@ -26,9 +26,10 @@ import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
 import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { useDeploymentHasGpu } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
+import { formatUsd } from "../depositShortfall/depositShortfall";
 import { FundingImpactReviewSection } from "./FundingImpactReviewSection";
 import { RuntimeLimitReviewSection } from "./RuntimeLimitReviewSection";
-import type { FundingImpactState } from "./useFundingImpact";
+import type { FundingImpactState, TrialShortfall } from "./useFundingImpact";
 import { useFundingImpact } from "./useFundingImpact";
 import type { ReviewRow } from "./useReviewRows";
 import { useReviewRows } from "./useReviewRows";
@@ -61,7 +62,7 @@ interface Props {
   onRuntimeLimitHoursChange: (value: number | undefined) => void;
   onConfirm: () => void;
   /** Receives the funding state the review showed, or null while it was still unknown. */
-  onBack: (fundingState: FundingImpactState | null) => void;
+  onBack: (fundingState: FundingImpactState | null, shown: { needsCreditsForGpu: boolean }) => void;
   /** Re-sends the deploy for the same deployment and never creates another, since the slow request may still lease this one. */
   onRetryDeploy: () => void;
   onBackToBids: () => void;
@@ -119,7 +120,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const isRuntimeLimitIncomplete = isRuntimeLimitOffered && isRuntimeLimitOn && runtimeLimitHours === undefined;
   const fundingImpact = d.useFundingImpact({ rows, runtimeLimitHours: effectiveRuntimeLimitHours });
   const isCoveredByTrial = fundingImpact.kind === "visible" && fundingImpact.state === "trial";
-  const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null);
+  const trialShortfall = fundingImpact.kind === "visible" ? fundingImpact.trialShortfall : null;
+  const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null, { needsCreditsForGpu });
   /**
    * Only deployable once every placement is selected and still has a live (priced) bid: a closed or stale
    * bid leaves a row unpriced and would fail at create-lease.
@@ -190,6 +192,9 @@ export const ReviewAndDeployModal: FC<Props> = ({
         <DialogV2Body className="space-y-4">
           {needsCreditsForGpu && <GpuNeedsCreditsNotice />}
           {isCoveredByTrial && !needsCreditsForGpu && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+          {trialShortfall && !needsCreditsForGpu && (
+            <TrialShortfallNotice shortfall={trialShortfall} onAddCredits={() => openAddCredits(TRIAL_SHORTFALL_CREDITS_REQUEST)} />
+          )}
 
           <ul className="divide-y">
             {rows.map((row, index) => (
@@ -277,6 +282,38 @@ const GPU_CREDITS_REQUEST: AddCreditsRequest = {
   context: "review_trial_gpu_locked",
   suggestFirstDeployment: false
 };
+
+const TRIAL_SHORTFALL_CREDITS_REQUEST: AddCreditsRequest = {
+  initialTab: "purchase",
+  description: "Add credits to keep this deployment running for longer than your trial credit allows.",
+  context: "review_trial_credit_short",
+  suggestFirstDeployment: false
+};
+
+function TrialShortfallNotice({ shortfall, onAddCredits }: { shortfall: TrialShortfall; onAddCredits: () => void }) {
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+      <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+      <div className="flex-1 space-y-1">
+        <p className="text-sm font-medium">{formatUsd(shortfall.overUsd)} more than your trial credit covers</p>
+        <p className="text-sm text-muted-foreground">
+          Running this for {formatWholeHours(shortfall.neededHours)} takes about {formatUsd(shortfall.requiredUsd)} and your trial credit covers{" "}
+          {formatUsd(shortfall.coveredUsd)}. You can still deploy it now, and it runs for {formatWholeHours(shortfall.coveredHours)} before it stops.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onAddCredits}>
+        Add credits
+      </Button>
+    </div>
+  );
+}
+
+/** Rounds down, so a deployment is never promised more time than its credit buys. */
+function formatWholeHours(hours: number): string {
+  if (hours < 1) return "less than an hour";
+  const wholeHours = Math.floor(hours);
+  return wholeHours === 1 ? "1 hour" : `about ${wholeHours} hours`;
+}
 
 function GpuNeedsCreditsNotice() {
   return (
