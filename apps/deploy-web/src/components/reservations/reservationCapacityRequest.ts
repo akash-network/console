@@ -1,6 +1,6 @@
 import type { RequestTerm } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteCatalog";
 import type { DraftAnswers } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
-import { answersForGpuModel } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
+import { answersForGpuModel, snapGpuCount } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { formatDay, termEnd } from "./reservationFormat";
 
@@ -17,10 +17,17 @@ export function capacityRequestPrefill(reservation: TeamReservation, now: Date):
   const monthsLeft = wholeMonthsBetween(now, termEnd(reservation.endsAt));
   const term = TERMS_BY_MONTHS.find(([months]) => monthsLeft >= months)?.[1] ?? "month_to_month";
 
+  const modelAnswers = answersForGpuModel(reservation.gpuModel);
+  const hardware = reservation.gpuCount > 0 ? `${reservation.gpuCount}× ${reservation.gpuModel}` : reservation.gpuModel;
+  const note = `Starts from your reservation of ${hardware} until ${formatDay(reservation.endsAt)}`;
+  if (reservation.gpuCount <= 0) return { initialAnswers: { ...modelAnswers }, initialTerm: term, note: `${note}.` };
+
+  // The form asks for whole nodes (or racks), so the count it opens at is the snapped one, and the note says so.
+  const gpuCount = snapGpuCount(reservation.gpuCount, modelAnswers?.gpuModel);
   return {
-    initialAnswers: { ...answersForGpuModel(reservation.gpuModel), gpuCount: reservation.gpuCount },
+    initialAnswers: { ...modelAnswers, gpuCount },
     initialTerm: term,
-    note: `Starts from your reservation of ${reservation.gpuCount}× ${reservation.gpuModel} until ${formatDay(reservation.endsAt)}.`
+    note: gpuCount === reservation.gpuCount ? `${note}.` : `${note}, rounded up to ${gpuCount} GPUs.`
   };
 }
 

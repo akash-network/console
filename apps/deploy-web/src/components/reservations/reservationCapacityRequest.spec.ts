@@ -20,6 +20,24 @@ describe(capacityRequestPrefill.name, () => {
     });
   });
 
+  it("rounds a GPU count the form can't ask for up to whole nodes, and says the count it asks for", () => {
+    const prefill = capacityRequestPrefill({ ...RESERVATION, gpuCount: 4 }, NOW);
+
+    expect(prefill.initialAnswers.gpuCount).toBe(8);
+    expect(prefill.note).toBe("Starts from your reservation of 4× H100 until Dec 31, 2027, rounded up to 8 GPUs.");
+  });
+
+  it("rounds up to whole nodes when the reservation names no model", () => {
+    expect(capacityRequestPrefill({ ...RESERVATION, gpuModel: "", gpuCount: 4 }, NOW).initialAnswers).toEqual({ gpuCount: 8 });
+  });
+
+  it("leaves the GPU count to the form when the reservation has none", () => {
+    const prefill = capacityRequestPrefill({ ...RESERVATION, gpuCount: 0 }, NOW);
+
+    expect(prefill.initialAnswers).toEqual({ gpuModel: "h100", otherGpuModel: "" });
+    expect(prefill.note).toBe("Starts from your reservation of H100 until Dec 31, 2027.");
+  });
+
   it.each([
     ["2028-12-17", "24_months"],
     ["2028-12-16", "12_months"],
