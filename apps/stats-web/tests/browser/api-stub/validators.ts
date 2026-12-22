@@ -1,9 +1,13 @@
 import type {
   BlockSignature,
   ProposalStatus,
+  StakeChange,
+  StakeChangePage,
   Validator,
+  ValidatorDelegators,
   ValidatorDetail,
   ValidatorProposalVotes,
+  ValidatorStakeFlows,
   VoteOption
 } from "@/services/explorer-api/explorer-api.service";
 import type { ValidatorDetail as ConsoleApiValidatorDetail } from "@/types";
@@ -33,6 +37,18 @@ const VOTING_RECORD: ValidatorProposalVotes = {
   ]
 };
 
+const CIRRUS = { operatorAddress: "akashvaloper1cirrus", moniker: "Cirrus", avatarUrl: null };
+
+const STAKE_CHANGES: StakeChange[] = [
+  stakeChangeOf("cancel_undelegation", "2000000"),
+  stakeChangeOf("undelegate", "5000000"),
+  stakeChangeOf("redelegate_out", "70000000000", CIRRUS),
+  ...Array.from({ length: 9 }, () => stakeChangeOf("delegate", "1500000")),
+  stakeChangeOf("redelegate_in", "250000", CIRRUS)
+];
+
+const DELEGATOR_COUNT = 12;
+
 const VALIDATOR_DETAILS: ValidatorDetail[] = [
   detailOf(EXPLORER_VALIDATORS[1], {
     details: "Runs from the north",
@@ -56,6 +72,9 @@ export const EXPLORER_VALIDATOR_RESPONSES = {
       [`/explorer/v1/validators/${validator.operatorAddress}`, { data: validator }],
       [`/explorer/v1/validators/${validator.operatorAddress}/blocks`, validator.status === "bonded" ? listBlocks : { data: { blocks: [], nextCursor: null } }],
       [`/explorer/v1/validators/${validator.operatorAddress}/proposal-votes`, { data: VOTING_RECORD }],
+      [`/explorer/v1/validators/${validator.operatorAddress}/delegators`, listDelegators],
+      [`/explorer/v1/validators/${validator.operatorAddress}/stake-changes`, listStakeChanges],
+      [`/explorer/v1/validators/${validator.operatorAddress}/stake-flows`, listStakeFlows],
       [`/v1/validators/${validator.operatorAddress}`, toConsoleApiValidator(validator)]
     ])
   )
@@ -69,6 +88,55 @@ function votedProposalOf(id: number, title: string | null, status: ProposalStatu
     kind: "text",
     votingEndTime: "2026-12-17T12:42:32.693Z",
     vote: option && { options: [{ option, weight: "1.000000000000000000" }], height: 29_984_834, datetime: "2026-12-16T17:05:59.249Z" }
+  };
+}
+
+function stakeChangeOf(type: StakeChange["type"], amount: string, otherValidator: StakeChange["otherValidator"] = null): StakeChange {
+  return {
+    type,
+    amount,
+    otherValidator,
+    delegator: "akash1delegatorone",
+    height: LATEST_COMMIT,
+    datetime: "2026-12-22T18:00:00.000Z",
+    txHash: "6E57F98308619A8A"
+  };
+}
+
+function listStakeChanges(searchParams: URLSearchParams): { data: StakeChangePage } {
+  const type = searchParams.get("type") ?? "";
+  const start = Number(searchParams.get("before")?.split("-")[1] ?? 0);
+  const end = start + Number(searchParams.get("limit"));
+  const changes = STAKE_CHANGES.filter(change => change.type.includes(type) || (type === "undelegate" && change.type === "cancel_undelegation"));
+
+  return { data: { changes: changes.slice(start, end), nextCursor: changes.length > end ? `${LATEST_COMMIT}-${end}` : null } };
+}
+
+function listDelegators(searchParams: URLSearchParams): { data: ValidatorDelegators } {
+  const start = Number(searchParams.get("before")?.split("-")[1] ?? 0);
+  const end = start + Number(searchParams.get("limit"));
+  const delegators = Array.from({ length: DELEGATOR_COUNT }, (_, index) => ({
+    address: index === 1 ? "akash1borealis" : `akash1delegator${index}`,
+    amount: String((DELEGATOR_COUNT - index) * 1_000_000_000_000),
+    share: (DELEGATOR_COUNT - index) / 100
+  }));
+
+  return { data: { delegators: delegators.slice(start, end), nextCursor: delegators.length > end ? `1.000000000000000000-${end}` : null } };
+}
+
+function listStakeFlows(searchParams: URLSearchParams): { data: ValidatorStakeFlows } {
+  const isDay = searchParams.get("days") === "1";
+
+  return {
+    data: {
+      delegated: "13500000",
+      undelegated: "5000000",
+      undelegationCancelled: "2000000",
+      redelegatedIn: isDay ? "0" : "250000",
+      redelegatedOut: isDay ? "0" : "70000000000",
+      net: isDay ? "10500000" : "-69989250000",
+      validators: isDay ? [] : [{ validator: CIRRUS, redelegatedIn: "250000", redelegatedOut: "70000000000", net: "-69999750000" }]
+    }
   };
 }
 

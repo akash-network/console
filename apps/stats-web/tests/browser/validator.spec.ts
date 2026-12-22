@@ -99,6 +99,49 @@ test.describe("Validator", () => {
     await expect(voteRows(page)).toHaveCount(25);
   });
 
+  test("adds up the stake that came and left over a period", async ({ page }) => {
+    await page.goto(ACTIVE_VALIDATOR);
+    await page.getByRole("navigation", { name: "Validator" }).getByRole("link", { name: "Stake" }).click();
+    const flow = panel(page, "Stake flow");
+
+    await expect(page).toHaveURL(/\/validators\/akashvaloper1borealis\/stake/);
+    await expect(flow).toContainText("Net change-70.0K AKT");
+    await expect(flow).toContainText("Undelegation cancelled2 AKT");
+    await expect(flow.getByRole("list").getByRole("listitem")).toHaveText(["Cirrus-70.0K AKT"]);
+
+    await flow.getByRole("button", { name: "24 hours" }).click();
+    await expect(flow).toContainText("Net change+10.5 AKT");
+    await expect(flow).toContainText("No stake moved between this validator and another one.");
+  });
+
+  test("lists the stake changes, of one kind or all, more on request", async ({ page }) => {
+    await page.goto(`${ACTIVE_VALIDATOR}/stake`);
+    const changes = panel(page, "Stake changes");
+    const rows = tableRows(page, "Stake changes");
+
+    await expect(rows).toHaveCount(10);
+    await expect(rows.nth(0)).toContainText("Undelegation cancelled");
+    await expect(rows.nth(1)).toContainText("-5 AKT");
+    await expect(rows.nth(2)).toContainText("Redelegated to Cirrus");
+    await changes.getByRole("button", { name: "Show more stake changes" }).click();
+    await expect(rows).toHaveCount(13);
+
+    await changes.getByRole("button", { name: "Redelegated" }).click();
+    await expect(rows).toHaveText([/^Redelegated to Cirrus.*-70\.0K AKT/, /^Redelegated from Cirrus.*\+0\.25 AKT/]);
+    await expect(rows.nth(0).getByRole("link", { name: "Cirrus" })).toHaveAttribute("href", /\/validators\/akashvaloper1cirrus/);
+  });
+
+  test("lists the largest delegators and marks the validator's own stake", async ({ page }) => {
+    await page.goto(`${ACTIVE_VALIDATOR}/stake`);
+    const rows = tableRows(page, "Delegators");
+
+    await expect(rows).toHaveCount(10);
+    await expect(rows.nth(0)).toContainText("12.00M AKT12.00%");
+    await expect(rows.nth(1)).toContainText("the validator itself");
+    await page.getByRole("button", { name: "Show more delegators" }).click();
+    await expect(rows).toHaveCount(12);
+  });
+
   test("says so when there is no such validator", async ({ page }) => {
     await page.goto("/validators/akashvaloper1nobody/votes");
 
@@ -137,8 +180,12 @@ test.describe("Validator", () => {
 });
 
 function voteRows(page: Page) {
+  return tableRows(page, "Votes");
+}
+
+function tableRows(page: Page, name: string) {
   return page
-    .getByRole("table", { name: "Votes" })
+    .getByRole("table", { name })
     .getByRole("row")
     .filter({ has: page.getByRole("cell") });
 }

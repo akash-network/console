@@ -4,8 +4,11 @@ import { User } from "lucide-react";
 
 import { ValidatorBlocksPanel } from "./ValidatorBlocksPanel";
 import { ValidatorComparison } from "./ValidatorComparison";
+import { ValidatorDelegatorsPanel } from "./ValidatorDelegatorsPanel";
 import { ValidatorFactsPanel } from "./ValidatorFactsPanel";
+import { ValidatorFlowsPanel } from "./ValidatorFlowsPanel";
 import { ValidatorSigningPanel } from "./ValidatorSigningPanel";
+import { ValidatorStakeChangesPanel } from "./ValidatorStakeChangesPanel";
 import { ValidatorVotesPanel } from "./ValidatorVotesPanel";
 
 import { Link } from "@/components/Link/Link";
@@ -16,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { validatorStatusText } from "@/lib/validatorStatus/validatorStatus";
 import { useValidator } from "@/queries";
 
-export type ValidatorSection = "blocks" | "votes";
+export type ValidatorSection = "blocks" | "votes" | "stake";
 
 export function ValidatorView({ operatorAddress, section }: { operatorAddress: string; section: ValidatorSection }) {
   const { data: validator, isError, refetch } = useValidator(operatorAddress);
@@ -64,12 +67,19 @@ export function ValidatorView({ operatorAddress, section }: { operatorAddress: s
                 current={section}
                 sections={[
                   { section: "blocks", label: "Blocks", href: UrlService.validator(operatorAddress) },
-                  { section: "votes", label: "Votes", href: UrlService.validatorVotes(operatorAddress) }
+                  { section: "votes", label: "Votes", href: UrlService.validatorVotes(operatorAddress) },
+                  { section: "stake", label: "Stake", href: UrlService.validatorStake(operatorAddress) }
                 ]}
               />
-              {section === "votes" ? (
-                <ValidatorVotesPanel operatorAddress={operatorAddress} />
-              ) : (
+              {section === "votes" && <ValidatorVotesPanel operatorAddress={operatorAddress} />}
+              {section === "stake" && (
+                <>
+                  <ValidatorFlowsPanel operatorAddress={operatorAddress} />
+                  <ValidatorStakeChangesPanel operatorAddress={operatorAddress} />
+                  <ValidatorDelegatorsPanel validator={validator} />
+                </>
+              )}
+              {section === "blocks" && (
                 <>
                   <ValidatorSigningPanel validator={validator} />
                   <ValidatorBlocksPanel operatorAddress={operatorAddress} />

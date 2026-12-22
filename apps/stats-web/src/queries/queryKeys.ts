@@ -17,6 +17,9 @@ export class QueryKeys {
   static getExplorerValidatorKey = (operatorAddress: string) => ["EXPLORER_VALIDATORS", operatorAddress];
   static getValidatorBlocksKey = (operatorAddress: string) => ["EXPLORER_VALIDATORS", operatorAddress, "BLOCKS"];
   static getValidatorProposalVotesKey = (operatorAddress: string) => ["EXPLORER_VALIDATORS", operatorAddress, "PROPOSAL_VOTES"];
+  static getValidatorDelegatorsKey = (operatorAddress: string) => ["EXPLORER_VALIDATORS", operatorAddress, "DELEGATORS"];
+  static getValidatorStakeFlowsKey = (operatorAddress: string, days: number) => ["EXPLORER_VALIDATORS", operatorAddress, "STAKE_FLOWS", days];
+  static getValidatorStakeChangesKey = (operatorAddress: string, type: string | undefined) => ["EXPLORER_VALIDATORS", operatorAddress, "STAKE_CHANGES", type];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];
   static getProposalVotesKey = (id: number, option: string | undefined) => ["PROPOSALS", id, "VOTES", option];

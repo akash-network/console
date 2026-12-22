@@ -1,11 +1,13 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { nullWhenNotFound } from "./nullWhenNotFound";
 import { QueryKeys } from "./queryKeys";
 
+import type { StakeChangeFilter } from "@/services/explorer-api/explorer-api.service";
 import { createExplorerApi } from "@/services/explorer-api/explorer-api.service";
 
 const BLOCKS_PER_PAGE = 10;
+const STAKE_ROWS_PER_PAGE = 10;
 /** Every few blocks, so the grid of signed blocks keeps moving. */
 const REFRESH_MS = 30_000;
 
@@ -22,6 +24,34 @@ export function useValidatorProposalVotes(operatorAddress: string) {
   return useQuery({
     queryKey: QueryKeys.getValidatorProposalVotesKey(operatorAddress),
     queryFn: async ({ signal }) => (await createExplorerApi().listValidatorProposalVotes({ operatorAddress }, { signal })).data
+  });
+}
+
+export function useValidatorStakeFlows(operatorAddress: string, days: number) {
+  return useQuery({
+    queryKey: QueryKeys.getValidatorStakeFlowsKey(operatorAddress, days),
+    queryFn: async ({ signal }) => (await createExplorerApi().listValidatorStakeFlows({ operatorAddress, days }, { signal })).data,
+    placeholderData: keepPreviousData
+  });
+}
+
+export function useValidatorDelegators(operatorAddress: string) {
+  return useInfiniteQuery({
+    queryKey: QueryKeys.getValidatorDelegatorsKey(operatorAddress),
+    queryFn: async ({ signal, pageParam: before }) =>
+      (await createExplorerApi().listValidatorDelegators({ operatorAddress, before, limit: STAKE_ROWS_PER_PAGE }, { signal })).data,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: page => page.nextCursor ?? undefined
+  });
+}
+
+export function useValidatorStakeChanges(operatorAddress: string, type: StakeChangeFilter | undefined) {
+  return useInfiniteQuery({
+    queryKey: QueryKeys.getValidatorStakeChangesKey(operatorAddress, type),
+    queryFn: async ({ signal, pageParam: before }) =>
+      (await createExplorerApi().listValidatorStakeChanges({ operatorAddress, type, before, limit: STAKE_ROWS_PER_PAGE }, { signal })).data,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: page => page.nextCursor ?? undefined
   });
 }
 
