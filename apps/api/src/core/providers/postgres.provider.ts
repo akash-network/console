@@ -25,6 +25,7 @@ import * as secretSchemas from "@src/secret/model-schemas";
 import * as templateMarketplaceSchemas from "@src/template-marketplace/model-schemas";
 import * as userSchemas from "@src/user/model-schemas";
 import * as workloadAbuseSchemas from "@src/workload-abuse/model-schemas";
+import * as yearRecapSchemas from "@src/year-recap/model-schemas";
 import type { CoreConfig } from "./config.provider";
 import { CORE_CONFIG } from "./config.provider";
 import { LOGGER_FACTORY } from "./logging.provider";
@@ -82,7 +83,8 @@ const schema = {
   ...gpuWaitlistSchemas,
   ...templateMarketplaceSchemas,
   ...dashboardSchemas,
-  ...gitDeploymentSchemas
+  ...gitDeploymentSchemas,
+  ...yearRecapSchemas
 };
 const getDrizzleOptions = (config: Pick<CoreConfig, "SQL_LOG_FORMAT">) => ({
   logger: new PostgresLoggerService(container.resolve(LOGGER_FACTORY), { useFormat: config.SQL_LOG_FORMAT === "pretty" }),

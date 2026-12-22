@@ -20,7 +20,12 @@ export const FeatureFlags = {
   CHAIN_INDEXER_GPU_DEPLOYMENT_BIDS: "chain_indexer_gpu_deployment_bids",
   CHAIN_INDEXER_PROVIDER_LEASE_REVENUES: "chain_indexer_provider_lease_revenues",
   CHAIN_INDEXER_OWNER_WALLET_FREEZES: "chain_indexer_owner_wallet_freezes",
-  RESERVATIONS: "reservations"
+  RESERVATIONS: "reservations",
+  PROVIDER_INVENTORY_GRAPH_DATA: "provider_inventory_graph_data",
+  PROVIDER_INVENTORY_GPU_BREAKDOWN: "provider_inventory_gpu_breakdown",
+  PROVIDER_INVENTORY_NETWORK_CAPACITY: "provider_inventory_network_capacity",
+  PROVIDER_INVENTORY_GPUS: "provider_inventory_gpus",
+  PROVIDER_INVENTORY_PROVIDERS: "provider_inventory_providers"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];

@@ -174,7 +174,7 @@ describe(StreamLifecycleManagerService.name, () => {
       await manager.waitForPendingConnections();
 
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(1);
-      expect(logger.error).not.toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" }));
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" }));
     });
   });
 
@@ -375,7 +375,7 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(createProvider());
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(6);
       expect(writer.bulkMarkOffline).toHaveBeenCalledTimes(1);
     });
@@ -419,7 +419,7 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(createProvider());
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP", owner: "akash1owner" })), {
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP", owner: "akash1owner" })), {
         timeout: 5000
       });
       expect(incidents.openIncident).toHaveBeenCalledWith("akash1owner");
@@ -480,7 +480,7 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(offline);
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP", owner: "akash1owner" })), {
+      await vi.waitFor(() => expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP", owner: "akash1owner" })), {
         timeout: 5000
       });
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(2);
@@ -492,11 +492,11 @@ describe(StreamLifecycleManagerService.name, () => {
       streamFactory.disposeProvider.mockResolvedValue();
       streamFactory.openStatusStream.mockImplementation(async () => throwingStream(new Error("connection lost")));
       const { manager, logger } = setup({ streamFactory });
-      const countReconnects = () => logger.warn.mock.calls.filter(([arg]) => (arg as { event?: string })?.event === "STREAM_RECONNECTING").length;
+      const countReconnects = () => logger.debug.mock.calls.filter(([arg]) => (arg as { event?: string })?.event === "STREAM_RECONNECTING").length;
 
       manager.start(createProvider({ offlineSince: new Date(Date.now() - 10_000) }));
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      await vi.waitFor(() => expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
       expect(countReconnects()).toBe(1);
     });
 
@@ -508,7 +508,7 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(createProvider({ offlineSince: new Date(Date.now() - 100) }));
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      await vi.waitFor(() => expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(2);
     });
 
@@ -520,7 +520,7 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(createProvider({ offlineSince: null }));
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(5);
     });
 
@@ -554,10 +554,68 @@ describe(StreamLifecycleManagerService.name, () => {
 
       manager.start(createProvider({ offlineSince: new Date(Date.now() - 10_000) }));
 
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
       // Having come online once, it is no longer treated as potentially dead: it gets the full
       // budget (5 attempts) instead of being dropped after the reduced budget (2 attempts).
       expect(streamFactory.openStatusStream).toHaveBeenCalledTimes(5);
+    });
+
+    it("logs one info line per redial of a provider that is still offline, carrying the connection error", async () => {
+      const connectionError = new Error("connection refused");
+      const streamFactory = mock<ProviderStreamFactory>();
+      streamFactory.disposeProvider.mockResolvedValue();
+      streamFactory.openStatusStream.mockImplementation(async () => throwingStream(connectionError));
+      const { manager, logger } = setup({ streamFactory });
+
+      manager.start(createProvider({ offlineSince: new Date(Date.now() - 10_000) }));
+
+      await vi.waitFor(() => expect(logger.info).toHaveBeenCalledWith({ event: "STREAM_GAVE_UP", owner: "akash1owner", error: connectionError }), {
+        timeout: 5000
+      });
+      expect(logger.debug).toHaveBeenCalledWith({ event: "STREAM_ATTEMPT_FAILED", owner: "akash1owner", error: connectionError });
+      expect(logger.debug).toHaveBeenCalledWith({ event: "STREAM_RECONNECTING", owner: "akash1owner", attempt: 1 });
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("warns with the last connection error when a provider that was online gives up", async () => {
+      const connectionError = new Error("connection refused");
+      const streamFactory = mock<ProviderStreamFactory>();
+      streamFactory.disposeProvider.mockResolvedValue();
+      streamFactory.openStatusStream.mockImplementation(async () => throwingStream(connectionError));
+      const { manager, logger } = setup({ streamFactory });
+
+      manager.start(createProvider({ offlineSince: null }));
+
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith({ event: "STREAM_GAVE_UP", owner: "akash1owner", error: connectionError }), {
+        timeout: 5000
+      });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "STREAM_ATTEMPT_FAILED", owner: "akash1owner", error: connectionError });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "STREAM_RECONNECTING", owner: "akash1owner", attempt: 1 });
+      expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" }));
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("warns about failed attempts once an offline provider has come back online", async () => {
+      let attempt = 0;
+      const streamFactory = mock<ProviderStreamFactory>();
+      streamFactory.disposeProvider.mockResolvedValue();
+      streamFactory.openStatusStream.mockImplementation(async () => {
+        attempt++;
+        if (attempt === 1) return msgsThenThrow([createCluster()], new Error("dropped after coming online"));
+        return throwingStream(new Error("still down"));
+      });
+      const { manager, logger } = setup({ streamFactory });
+
+      manager.start(createProvider({ offlineSince: new Date(Date.now() - 10_000) }));
+
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_GAVE_UP" })), { timeout: 5000 });
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "STREAM_ATTEMPT_FAILED",
+        owner: "akash1owner",
+        error: expect.objectContaining({ message: "dropped after coming online" })
+      });
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "STREAM_RECONNECTING", owner: "akash1owner" }));
     });
   });
 
@@ -679,7 +737,7 @@ describe(StreamLifecycleManagerService.name, () => {
       streamFactory.disposeProvider.mockResolvedValue();
       streamFactory.openStatusStream.mockImplementation(async () => throwingStream(new Error("connection lost")));
       const { manager, logger } = setup({ streamFactory });
-      const giveUps = () => logger.error.mock.calls.filter(([arg]) => (arg as { event?: string })?.event === "STREAM_GAVE_UP").length;
+      const giveUps = () => logger.warn.mock.calls.filter(([arg]) => (arg as { event?: string })?.event === "STREAM_GAVE_UP").length;
       const providers = [
         createProvider({ owner: "a", hostUri: "https://a:8443" }),
         createProvider({ owner: "b", hostUri: "https://b:8443" }),

@@ -4,3 +4,8 @@ export { gpuSupplyRouter } from "./gpu-supply/gpu-supply.router";
 export { placementOptionsRouter } from "./placement-options/placement-options.router";
 export { providerOutagesRouter } from "./provider-outages/provider-outages.router";
 export { providerRouter } from "./provider/provider.router";
+export { providerUptimeRouter } from "./provider-uptime/provider-uptime.router";
+export { dailyStatsRouter } from "./daily-stats/daily-stats.router";
+export { providerStateRouter } from "./provider-state/provider-state.router";
+export { networkCapacityRouter } from "./network-capacity/network-capacity.router";
+export { gpuNodesRouter } from "./gpu-nodes/gpu-nodes.router";

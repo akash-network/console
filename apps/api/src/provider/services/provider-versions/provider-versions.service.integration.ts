@@ -1,9 +1,14 @@
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
+import type { LoggerService } from "@akashnetwork/logging";
 import { container } from "tsyringe";
 import { beforeAll, describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { CHAIN_DB } from "@src/chain";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { PROVIDER_CONFIG } from "@src/provider/providers/config.provider";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import type { ProviderInventoryStateHttpService } from "@src/provider/services/provider-inventory-state-http/provider-inventory-state-http.service";
 import { ProviderVersionsService } from "./provider-versions.service";
 
 import { createProvider, createProviderSnapshot } from "@test/seeders";
@@ -88,6 +93,13 @@ describe("Provider Dashboard", () => {
   });
 
   function setup() {
-    return new ProviderVersionsService(container.resolve(CHAIN_DB), container.resolve(PROVIDER_CONFIG));
+    const featureFlagsService = mock<FeatureFlagsService>({ isEnabled: () => false });
+
+    return new ProviderVersionsService(
+      container.resolve(CHAIN_DB),
+      container.resolve(PROVIDER_CONFIG),
+      mock<ProviderInventoryStateHttpService>(),
+      new ProviderInventoryDelegationService(featureFlagsService, () => mock<LoggerService>())
+    );
   }
 });

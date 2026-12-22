@@ -1296,7 +1296,11 @@ describe(DeploymentReaderService.name, () => {
 
       const result = await service.listWithResources({ address: wallet.address, status: "active" });
 
-      expect(providerService.getProviderListByAddresses).toHaveBeenCalledExactlyOnceWith([listedProvider.owner]);
+      expect(providerService.getProviderListByAddresses).toHaveBeenCalledExactlyOnceWith(
+        [listedProvider.owner],
+        false,
+        "/v1/addresses/{address}/deployments/{skip}/{limit}"
+      );
       expect(result.results[0].leases.map(({ provider }) => ({ address: provider?.address, hostUri: provider?.hostUri }))).toEqual([
         { address: listedProvider.owner, hostUri: listedProvider.hostUri },
         { address: listedProvider.owner, hostUri: listedProvider.hostUri }
