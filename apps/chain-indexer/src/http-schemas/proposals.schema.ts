@@ -99,7 +99,9 @@ export const GetProposalResponseSchema = z.object({
     }),
     liveTally: TallySchema.extend({ height: z.number(), time: z.string() })
       .nullable()
-      .openapi({ description: "The chain's running tally, copied every minute while voting is open; null otherwise" }),
+      .openapi({
+        description: "The chain's running tally, copied every minute while voting is open and served until the final tally is known; null otherwise"
+      }),
     expedited: z
       .boolean()
       .nullable()

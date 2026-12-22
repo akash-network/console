@@ -104,14 +104,15 @@ export class ProposalQueryService {
 
     const { proposal } = row;
     const content = readProposalContent(proposal.messages, this.#registry);
+    const finalTally = toFinalTally(proposal);
     const [votes, networkInfo] = await Promise.all([this.#countVotes(id), this.#networkInfo.findLatest()]);
     return {
       ...toProposalSummary(row, proposal.title ?? content.title),
       summary: proposal.summary ?? content.summary,
       metadata: proposal.metadata,
       messages: content.messages,
-      finalTally: toFinalTally(proposal),
-      liveTally: proposal.status === "voting_period" ? proposal.liveTally : null,
+      finalTally,
+      liveTally: finalTally ? null : proposal.liveTally,
       expedited: proposal.expedited,
       failedReason: proposal.failedReason,
       bondedTokens: await this.#getBondedTokens(proposal, networkInfo),
@@ -122,9 +123,8 @@ export class ProposalQueryService {
 
   async #getBondedTokens(proposal: ProposalRow, networkInfo: NetworkInfoSnapshot | null): Promise<string | null> {
     if (proposal.status === "voting_period") return networkInfo?.bondedTokens ?? null;
-    if (proposal.finalTallyYes === null || !proposal.votingEndTime) return null;
 
-    return this.#getBondedTokensAt(proposal.votingEndTime);
+    return proposal.votingEndTime && (await this.#getBondedTokensAt(proposal.votingEndTime));
   }
 
   /** The bonded stake is the balance of the pool that holds it, whose genesis entry is too old to use for any vote. */

@@ -1,3 +1,5 @@
+import { LiveTallyNote } from "./LiveTallyNote";
+
 import { Panel, PanelTitle } from "@/components/stats/Panel";
 import type { TallyCheck } from "@/lib/proposalResult/proposalResult";
 import { toTallyChecks, toVoteShares, VOTE_OPTION_LABELS } from "@/lib/proposalResult/proposalResult";
@@ -9,17 +11,18 @@ const OPTION_COLORS = { yes: "bg-emerald-500", no: "bg-akash", noWithVeto: "bg-a
 const UAKT_PER_AKT = 1_000_000;
 
 export function ProposalResultPanel({ proposal }: { proposal: ProposalDetail }) {
-  const { finalTally } = proposal;
-  const checks = toTallyChecks(proposal);
+  const { finalTally, liveTally } = proposal;
+  const tally = finalTally ?? liveTally;
+  const checks = tally && toTallyChecks(tally, proposal);
 
   return (
     <Panel label="Result" className="flex flex-col gap-5 px-5 py-5 sm:px-6">
       <div className="flex items-baseline justify-between gap-3">
-        <PanelTitle>Result</PanelTitle>
+        <PanelTitle>{liveTally ? "Result so far" : "Result"}</PanelTitle>
         {proposal.votes.total > 0 && <span className="font-mono text-[11px] text-faint">{formatNumber(proposal.votes.total)} accounts voted</span>}
       </div>
 
-      {finalTally ? <VoteShares tally={finalTally} /> : <p className="text-sm text-muted-foreground">{withoutTallyText(proposal)}</p>}
+      {tally ? <VoteShares tally={tally} /> : <p className="text-sm text-muted-foreground">{withoutTallyText(proposal)}</p>}
 
       {checks && (
         <div className="grid gap-5 border-t border-muted pt-5 sm:grid-cols-3">
@@ -32,6 +35,8 @@ export function ProposalResultPanel({ proposal }: { proposal: ProposalDetail }) 
           <CheckMeter label="No with veto" check={checks.veto} limitLabel="limit" outcomes={["Not vetoed", "Vetoed"]} />
         </div>
       )}
+
+      {liveTally && <LiveTallyNote liveTally={liveTally} votingEndTime={proposal.votingEndTime} missingUakt={checks?.turnout?.missingUakt ?? 0} />}
 
       {proposal.failedReason && <p className="break-words text-sm text-muted-foreground">The chain could not execute it: {proposal.failedReason}</p>}
     </Panel>
@@ -87,7 +92,7 @@ function CheckMeter({ label, check, limitLabel, outcomes }: { label: string; che
 function withoutTallyText({ status }: ProposalDetail) {
   switch (status) {
     case "voting_period":
-      return "Voting is open. The result appears here when it ends.";
+      return "Voting is open. Its running tally appears here within a few minutes.";
     case "deposit_period":
       return "Voting starts once the deposit reaches the minimum.";
     case "deposit_not_met":
