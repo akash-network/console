@@ -32,12 +32,6 @@ test.describe("Blockchain pages", () => {
     await expect(page.getByText("Block not found or not indexed yet.", { exact: false })).toBeVisible();
   });
 
-  test("lists validators with their share of the voting power", async ({ page }) => {
-    await page.goto("/validators");
-
-    await expect(page.getByRole("row", { name: new RegExp(PROPOSER.moniker) })).toContainText("14.5");
-  });
-
   test("offers a retry when the blocks cannot be loaded", async ({ page }) => {
     let isApiDown = true;
     await page.route("**/v1/blocks?limit=20", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));

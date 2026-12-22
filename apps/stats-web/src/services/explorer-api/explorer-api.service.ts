@@ -17,6 +17,7 @@ export type Proposal = ProposalPage["proposals"][number];
 export type ProposalDetail = Awaited<ReturnType<ExplorerApi["getProposal"]>>["data"];
 export type ProposalVote = Awaited<ReturnType<ExplorerApi["listProposalVotes"]>>["data"]["votes"][number];
 export type ValidatorVote = Awaited<ReturnType<ExplorerApi["listProposalValidatorVotes"]>>["data"][number];
+export type Validator = Awaited<ReturnType<ExplorerApi["listValidators"]>>["data"][number];
 export type VoteOption = ProposalVote["options"][number]["option"];
 export type ProposalStatus = Proposal["status"];
 export type ProposalKind = Proposal["kind"];

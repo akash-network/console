@@ -13,6 +13,7 @@ export class QueryKeys {
     JSON.stringify(filters)
   ];
   static getValidatorsKey = () => ["VALIDATORS"];
+  static getExplorerValidatorsKey = () => ["EXPLORER_VALIDATORS"];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];
   static getProposalVotesKey = (id: number, option: string | undefined) => ["PROPOSALS", id, "VOTES", option];

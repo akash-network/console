@@ -1,4 +1,5 @@
 import { PROPOSAL_RESPONSES } from "./proposals";
+import { EXPLORER_VALIDATORS } from "./validators";
 
 import type { Block, BlockDetail, DashboardData, MarketData, TransactionDetail, ValidatorSummaryDetail } from "@/types";
 
@@ -124,6 +125,7 @@ const DASHBOARD_DATA: DashboardData = {
 
 export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchParams) => object)> = {
   ...PROPOSAL_RESPONSES,
+  "/explorer/v1/validators": { data: EXPLORER_VALIDATORS },
   "/unleash": { toggles: [{ name: "block_explorer", enabled: true, impressionData: false, variant: { name: "disabled", enabled: false } }] },
   "/v1/blockchain-status": { isBlockchainReachable: true, latestBlockHeight: LATEST_HEIGHT },
   "/v1/blocks": BLOCKS,
