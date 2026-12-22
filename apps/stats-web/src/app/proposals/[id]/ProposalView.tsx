@@ -3,15 +3,20 @@ import { ProposalStatusLabel } from "../ProposalStatusLabel";
 import { ProposalFactsPanel } from "./ProposalFactsPanel";
 import { ProposalMessagesPanel } from "./ProposalMessagesPanel";
 import { ProposalResultPanel } from "./ProposalResultPanel";
+import { ProposalVotesPanel } from "./ProposalVotesPanel";
 
 import { Link } from "@/components/Link/Link";
-import { Eyebrow, LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
+import { Eyebrow, LoadError, Panel } from "@/components/stats/Panel";
 import { UntrustedMarkdown } from "@/components/UntrustedMarkdown/UntrustedMarkdown";
 import { PROPOSAL_KIND_LABELS, proposalTitle } from "@/lib/proposals";
 import { UrlService } from "@/lib/urlUtils";
+import { cn } from "@/lib/utils";
 import { useProposal } from "@/queries";
+import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
-export function ProposalView({ id }: { id: number }) {
+export type ProposalSection = "description" | "votes";
+
+export function ProposalView({ id, section }: { id: number; section: ProposalSection }) {
   const { data: proposal, isError, refetch } = useProposal(id);
 
   return (
@@ -38,21 +43,55 @@ export function ProposalView({ id }: { id: number }) {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex min-w-0 flex-col gap-4">
               <ProposalResultPanel proposal={proposal} />
-              <Panel label="Description" className="flex flex-col gap-4 px-5 py-5 sm:px-6">
-                <PanelTitle>Description</PanelTitle>
-                {proposal.summary ? (
-                  <UntrustedMarkdown>{proposal.summary}</UntrustedMarkdown>
-                ) : (
-                  <p className="text-sm text-muted-foreground">The author left no description.</p>
-                )}
-              </Panel>
-              {proposal.messages.length > 0 && <ProposalMessagesPanel messages={proposal.messages} />}
+              <SectionNav id={id} section={section} />
+              {section === "votes" ? <ProposalVotesPanel proposalId={id} /> : <ProposalContent proposal={proposal} />}
             </div>
             <ProposalFactsPanel proposal={proposal} />
           </div>
         </>
       )}
     </div>
+  );
+}
+
+function SectionNav({ id, section }: { id: number; section: ProposalSection }) {
+  const links: Array<{ section: ProposalSection; label: string; href: string }> = [
+    { section: "description", label: "Description", href: UrlService.proposal(id) },
+    { section: "votes", label: "Votes", href: UrlService.proposalVotes(id) }
+  ];
+
+  return (
+    <nav aria-label="Proposal" className="flex gap-5 border-b text-[13px] font-medium">
+      {links.map(link => (
+        <Link
+          key={link.section}
+          href={link.href}
+          scroll={false}
+          aria-current={link.section === section ? "page" : undefined}
+          className={cn(
+            "-mb-px border-b-2 py-2.5 transition-colors hover:text-foreground hover:no-underline",
+            link.section === section ? "border-akash text-foreground" : "border-transparent text-muted-foreground"
+          )}
+        >
+          {link.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function ProposalContent({ proposal }: { proposal: ProposalDetail }) {
+  return (
+    <>
+      <Panel label="Description" className="px-5 py-5 sm:px-6">
+        {proposal.summary ? (
+          <UntrustedMarkdown>{proposal.summary}</UntrustedMarkdown>
+        ) : (
+          <p className="text-sm text-muted-foreground">The author left no description.</p>
+        )}
+      </Panel>
+      {proposal.messages.length > 0 && <ProposalMessagesPanel messages={proposal.messages} />}
+    </>
   );
 }
 

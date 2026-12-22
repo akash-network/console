@@ -15,6 +15,8 @@ export class QueryKeys {
   static getValidatorsKey = () => ["VALIDATORS"];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];
+  static getProposalVotesKey = (id: number, option: string | undefined) => ["PROPOSALS", id, "VOTES", option];
+  static getProposalValidatorVotesKey = (id: number) => ["PROPOSALS", id, "VALIDATOR_VOTES"];
   static getProposalDepositsKey = (id: number) => ["PROPOSALS", id, "DEPOSITS"];
   static getGraphKey = (snapshot: string) => ["GRAPH", snapshot];
   static getProviderGraphKey = (snapshot: string) => ["PROVIDER_GRAPH", snapshot];

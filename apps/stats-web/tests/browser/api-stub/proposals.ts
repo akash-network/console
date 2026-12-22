@@ -1,3 +1,5 @@
+import { listVotes, VALIDATOR_VOTES } from "./votes";
+
 import type { Proposal, ProposalDetail, ProposalKind, ProposalPage, ProposalStatus } from "@/services/explorer-api/explorer-api.service";
 
 const DAY_MS = 86_400_000;
@@ -69,6 +71,8 @@ export const PROPOSAL_RESPONSES = {
       OLD_FAILED_PROPOSAL
     ].flatMap(proposal => [
       [`/explorer/v1/proposals/${proposal.id}`, { data: proposal }],
+      [`/explorer/v1/proposals/${proposal.id}/votes`, listVotes],
+      [`/explorer/v1/proposals/${proposal.id}/validator-votes`, { data: VALIDATOR_VOTES }],
       [
         `/explorer/v1/proposals/${proposal.id}/deposits`,
         {
