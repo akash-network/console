@@ -160,10 +160,16 @@ describe("envSchema", () => {
       );
     });
 
-    it("requires GENESIS_IMPORT to reset the balance module", () => {
-      expect(() => setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: "balance", BACKFILL_RESET_MODULE: "true" })).toThrow(
-        "GENESIS_IMPORT must be true to reset the balance module"
+    it.each(["balance", "staking"])("requires GENESIS_IMPORT to reset the %s module", module => {
+      expect(() => setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: module, BACKFILL_RESET_MODULE: "true" })).toThrow(
+        `GENESIS_IMPORT must be true to reset the ${module} module`
       );
+    });
+
+    it("needs no genesis import to reset a module without seed rows", () => {
+      const config = setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: "gov", BACKFILL_RESET_MODULE: "true" });
+
+      expect(config.BACKFILL_RESET_MODULE).toBe(true);
     });
 
     it("lets a balance reset run with the genesis import on", () => {

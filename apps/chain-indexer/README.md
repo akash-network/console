@@ -346,7 +346,7 @@ Each transfer row remembers the last event folded into it (`last_change_height`,
 
 `cosmos.validator_power_days` holds the voting power each validator ended a day with, for the days on which it changed. It is the chain's own figure, from the `validator_updates` of the block results: in whole AKT, slashes included, and zero once a validator leaves the active set. The powers the chain started with come from the genesis file, so set `GENESIS_IMPORT=true` on a `staking` replay from the first block; without them a validator only appears from its first change on.
 
-The unbonding log, the stake changes and the voting powers belong to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds all three from the archive. On a database that was filled before a table existed, that replay is what fills its history.
+The unbonding log, the stake changes and the voting powers belong to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true GENESIS_IMPORT=true` rebuilds all three from the archive. On a database that was filled before a table existed, that replay is what fills its history.
 
 ## Reconciliation
 
