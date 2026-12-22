@@ -38,6 +38,7 @@ describe(ReservationAlertsSection.name, () => {
     await userEvent.click(idle);
 
     expect(idle).not.toBeChecked();
+    expect(idle.closest("[role=row]")).toHaveAttribute("data-enabled", "false");
     expect(screen.getByText("2 of 3 enabled")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Enable Reservation ending alert" })).toBeChecked();
 

@@ -34,7 +34,7 @@ describe(useActiveReservations.name, () => {
   function setup(input: { reservations: TeamReservation[] | undefined; isEnabled?: boolean; organizationType?: OrganizationOutput["type"] | null }) {
     const organizationType = input.organizationType === undefined ? "team" : input.organizationType;
     const dependencies: typeof DEPENDENCIES = {
-      useFlag: () => input.isEnabled ?? true,
+      useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
           activeOrganization: organizationType ? mock<OrganizationOutput>({ type: organizationType }) : undefined
