@@ -20,7 +20,7 @@ describe(ReservationUsageSection.name, () => {
     expect(screen.getByText("Sample numbers built from your reservation, not your team's real usage yet.")).toBeInTheDocument();
     expect(tile("GPU hours used")).toHaveTextContent("5,702of 11,520 reserved · 49%");
     expect(tile("Idle GPU hours")).toHaveTextContent("5,818Reserved but not running");
-    expect(tile("Beyond reservation")).toHaveTextContent("58 hrsRun past your reserved GPUs");
+    expect(tile("Beyond reservation")).toHaveTextContent("0 hrsRun past your reserved GPUs");
     expect(tile("Term left")).toHaveTextContent("12 monthsEnds Dec 31, 2027");
   });
 

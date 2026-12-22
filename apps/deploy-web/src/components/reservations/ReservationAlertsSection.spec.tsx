@@ -25,7 +25,7 @@ describe(ReservationAlertsSection.name, () => {
       .slice(1);
     expect(rows.map(row => row.textContent)).toEqual([
       "Idle GPUsA reserved GPU sits idle for 24 hoursTriggered",
-      "Usage beyond reservationAnything runs past your reserved GPUsTriggered",
+      "Usage beyond reservationAnything runs past your reserved GPUsOk",
       "Reservation ending60 days before Dec 31, 2027Ok"
     ]);
     expect(screen.getByRole("checkbox", { name: "Enable Idle GPUs alert" })).toBeChecked();

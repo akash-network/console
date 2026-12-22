@@ -8,7 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HOURS_PER_DAY = 24;
 const LOWEST_UTILIZATION = 0.35;
 const UTILIZATION_SPREAD = 30;
-const BEYOND_SHARE = 200;
+/** Nothing reports usage past a reservation yet, and a made-up overage would trigger the alert on nothing. */
+const NO_USAGE_BEYOND_RESERVATION = 0;
 
 export type DailyUsage = { day: string; usedGpuHours: number; reservedGpuHours: number };
 export type ProviderUsage = { providerAddress: string; gpuModel: string; gpuCount: number; usedGpuHours: number; share: number };
@@ -44,7 +45,7 @@ export function previewUsage(reservations: TeamReservation[], now: Date): UsageP
     reservedGpuHours,
     usedGpuHours,
     idleGpuHours: reservedGpuHours - usedGpuHours,
-    beyondGpuHours: Math.round(reservedGpuHours / BEYOND_SHARE),
+    beyondGpuHours: NO_USAGE_BEYOND_RESERVATION,
     reservedGpuHoursPerDay: sum(reservations.map(reservation => reservation.gpuCount * HOURS_PER_DAY)),
     days,
     providers: usageByProvider(reservations, perReservation)

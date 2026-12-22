@@ -24,8 +24,14 @@ describe(previewUsage.name, () => {
     expect(usage.days.slice(0, 3).map(day => day.usedGpuHours)).toEqual([157, 184, 211]);
     expect(usage.usedGpuHours).toBe(usage.days.reduce((total, day) => total + day.usedGpuHours, 0));
     expect(usage.idleGpuHours).toBe(usage.reservedGpuHours - usage.usedGpuHours);
-    expect(usage.beyondGpuHours).toBe(Math.round(usage.reservedGpuHours / 200));
     expect(previewUsage([RESERVATION], NOW)).toEqual(usage);
+  });
+
+  it("shows no hours beyond the reservation, since nothing reports usage past it yet", () => {
+    const oneGpuForFiveDays = { ...RESERVATION, gpuCount: 1, startsAt: "2026-12-14T00:00:00.000Z" };
+
+    expect(previewUsage([oneGpuForFiveDays], NOW).beyondGpuHours).toBe(0);
+    expect(previewUsage([RESERVATION], NOW).beyondGpuHours).toBe(0);
   });
 
   it("counts nothing before a term starts or from the midnight after its last day", () => {
