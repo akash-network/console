@@ -1,6 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
 
+import { ValidatorsHeader } from "./ValidatorsHeader";
+
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel, StatCard } from "@/components/stats/Panel";
 import { EMPTY_VALUE, formatCompact, formatNumber, formatShare } from "@/lib/statsFormat/statsFormat";
@@ -42,7 +44,7 @@ export function ExplorerValidators() {
 
   return (
     <div className="flex flex-col gap-4 pt-7">
-      <h1 className="text-2xl font-semibold leading-tight tracking-[-0.025em]">Validators</h1>
+      <ValidatorsHeader current="list" />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active validators" value={formatNumber(rows?.active.length)} />

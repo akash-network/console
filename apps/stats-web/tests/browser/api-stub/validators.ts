@@ -1,11 +1,13 @@
 import type {
   BlockSignature,
+  NetworkPowerPoint,
   ProposalStatus,
   StakeChange,
   StakeChangePage,
   Validator,
   ValidatorDelegators,
   ValidatorDetail,
+  ValidatorPowerPoint,
   ValidatorProposalVotes,
   ValidatorStakeFlows,
   VoteOption
@@ -67,11 +69,13 @@ const VALIDATOR_DETAILS: ValidatorDetail[] = [
 
 export const EXPLORER_VALIDATOR_RESPONSES = {
   "/explorer/v1/validators": { data: EXPLORER_VALIDATORS },
+  "/explorer/v1/validator-power-history": listPowerHistory,
   ...Object.fromEntries(
     VALIDATOR_DETAILS.flatMap(validator => [
       [`/explorer/v1/validators/${validator.operatorAddress}`, { data: validator }],
       [`/explorer/v1/validators/${validator.operatorAddress}/blocks`, validator.status === "bonded" ? listBlocks : { data: { blocks: [], nextCursor: null } }],
       [`/explorer/v1/validators/${validator.operatorAddress}/proposal-votes`, { data: VOTING_RECORD }],
+      [`/explorer/v1/validators/${validator.operatorAddress}/power-history`, listValidatorPowerHistory],
       [`/explorer/v1/validators/${validator.operatorAddress}/delegators`, listDelegators],
       [`/explorer/v1/validators/${validator.operatorAddress}/stake-changes`, listStakeChanges],
       [`/explorer/v1/validators/${validator.operatorAddress}/stake-flows`, listStakeFlows],
@@ -103,11 +107,17 @@ function stakeChangeOf(type: StakeChange["type"], amount: string, otherValidator
   };
 }
 
+const STAKE_CHANGE_TYPES_BY_FILTER: Record<string, StakeChange["type"][]> = {
+  delegate: ["delegate"],
+  undelegate: ["undelegate", "cancel_undelegation"],
+  redelegate: ["redelegate_in", "redelegate_out"]
+};
+
 function listStakeChanges(searchParams: URLSearchParams): { data: StakeChangePage } {
-  const type = searchParams.get("type") ?? "";
+  const types = STAKE_CHANGE_TYPES_BY_FILTER[searchParams.get("type") ?? ""];
   const start = Number(searchParams.get("before")?.split("-")[1] ?? 0);
   const end = start + Number(searchParams.get("limit"));
-  const changes = STAKE_CHANGES.filter(change => change.type.includes(type) || (type === "undelegate" && change.type === "cancel_undelegation"));
+  const changes = STAKE_CHANGES.filter(change => !types || types.includes(change.type));
 
   return { data: { changes: changes.slice(start, end), nextCursor: changes.length > end ? `${LATEST_COMMIT}-${end}` : null } };
 }
@@ -122,6 +132,35 @@ function listDelegators(searchParams: URLSearchParams): { data: ValidatorDelegat
   }));
 
   return { data: { delegators: delegators.slice(start, end), nextCursor: delegators.length > end ? `1.000000000000000000-${end}` : null } };
+}
+
+function historyDays(searchParams: URLSearchParams) {
+  const count = Math.min(Number(searchParams.get("days")), 40);
+
+  return Array.from({ length: count }, (_, index) => ({
+    day: new Date(Date.UTC(2026, 11, 22 - count + 1 + index)).toISOString().slice(0, 10),
+    daysAgo: count - 1 - index
+  }));
+}
+
+function listValidatorPowerHistory(searchParams: URLSearchParams): { data: { startsOn: string; points: ValidatorPowerPoint[] } } {
+  const points = historyDays(searchParams).map(({ day, daysAgo }) => ({ day, power: 25_000_000 - daysAgo * 10_000, share: 0.25 - daysAgo * 0.001 }));
+
+  return { data: { startsOn: "2021-03-08", points } };
+}
+
+function listPowerHistory(searchParams: URLSearchParams): { data: { startsOn: string; points: NetworkPowerPoint[] } } {
+  const points = historyDays(searchParams).map(({ day, daysAgo }) => ({
+    day,
+    power: 100_000_000 - daysAgo * 50_000,
+    validators: 4,
+    top1: 0.3,
+    top5: 1 - daysAgo * 0.0001,
+    top10: 1,
+    validatorsToHalt: 2
+  }));
+
+  return { data: { startsOn: "2021-03-08", points } };
 }
 
 function listStakeFlows(searchParams: URLSearchParams): { data: ValidatorStakeFlows } {

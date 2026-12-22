@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { SeriesPoint } from "@/lib/series/series";
-import { axisTicks, fitSeries, labelIndexes, nearestIndex } from "@/lib/series/series";
-import { formatLongDate, formatShortDate } from "@/lib/statsFormat/statsFormat";
+import { axisTicks, fitSeries, labelIndexes, nearestIndex, spansYears } from "@/lib/series/series";
+import { formatLongDate, formatMonth, formatShortDate } from "@/lib/statsFormat/statsFormat";
 
 const CHART_PADDING = { top: 10, right: 60, bottom: 22, left: 8 };
 const AXIS_LABEL_STYLE = { font: "400 10px var(--font-geist-mono), monospace" };
@@ -55,6 +55,7 @@ export function LineChart({ series, minHeight, formatAxisValue, formatValue, lat
   const activeIndex = hoverIndex ?? series.length - 1;
   const activePoint = series[activeIndex];
   const gridRight = width - CHART_PADDING.right + 8;
+  const formatDateLabel = spansYears(series) ? formatMonth : formatShortDate;
 
   return (
     <div ref={containerRef} className="relative h-full w-full" style={{ minHeight }}>
@@ -89,7 +90,7 @@ export function LineChart({ series, minHeight, formatAxisValue, formatValue, lat
               className="fill-faint"
               style={AXIS_LABEL_STYLE}
             >
-              {formatShortDate(series[index].time)}
+              {formatDateLabel(series[index].time)}
             </text>
           ))}
 

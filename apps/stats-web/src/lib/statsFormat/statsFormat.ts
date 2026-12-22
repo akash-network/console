@@ -6,6 +6,11 @@ export function formatNumber(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : Math.round(value).toLocaleString("en-US");
 }
 
+/** For an axis over counts, whose ticks can fall between two of them. */
+export function formatCountTick(value: number) {
+  return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
 /** Values that would round up to "1000.00M" or "1000.0K" move to the next suffix instead. */
 const MIN_BILLIONS = 999_995_000;
 const MIN_MILLIONS = 999_950;
@@ -75,6 +80,10 @@ export function formatShortDate(time: number) {
 
 export function formatLongDate(time: number) {
   return new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+export function formatMonth(time: number) {
+  return new Date(time).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export function formatDateTime(time: number) {

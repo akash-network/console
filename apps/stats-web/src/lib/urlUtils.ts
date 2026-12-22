@@ -15,6 +15,7 @@ export class UrlService {
   static deployment = (owner: string, dseq: string) =>
     `/addresses/${owner}/deployments/${dseq}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static validators = () => "/validators";
+  static validatorConcentration = () => "/validators/concentration";
   static validator = (address: string) => `/validators/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static validatorStake = (address: string) => `/validators/${address}/stake${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static validatorVotes = (address: string) => `/validators/${address}/votes${appendSearchParams({ network: networkStore.selectedNetworkId })}`;

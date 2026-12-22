@@ -145,8 +145,8 @@ describe(averageValidatorRows.name, () => {
 });
 
 describe(countValidatorsToHalt.name, () => {
-  it("counts the largest validators that together hold more than a third", () => {
-    expect(countValidatorsToHalt([0.2, 1 / 3, 0.4].map(cumulativeShare => rowOf({ cumulativeShare })))).toBe(3);
+  it("counts the largest validators that together hold a third", () => {
+    expect(countValidatorsToHalt([0.2, 0.3, 1 / 3, 0.4].map(cumulativeShare => rowOf({ cumulativeShare })))).toBe(3);
     expect(countValidatorsToHalt([rowOf({ cumulativeShare: 0.5 })])).toBe(1);
     expect(countValidatorsToHalt([])).toBeUndefined();
   });

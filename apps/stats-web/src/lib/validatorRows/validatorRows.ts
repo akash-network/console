@@ -98,7 +98,7 @@ function averageOf(values: Array<number | undefined>) {
 }
 
 export function countValidatorsToHalt(rows: ValidatorRow[]) {
-  const index = rows.findIndex(({ cumulativeShare }) => cumulativeShare > HALTING_SHARE);
+  const index = rows.findIndex(({ cumulativeShare }) => cumulativeShare >= HALTING_SHARE);
 
   return index === -1 ? undefined : index + 1;
 }

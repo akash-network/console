@@ -8,6 +8,7 @@ import {
   formatAktChange,
   formatBytes,
   formatCompact,
+  formatCountTick,
   formatDateTime,
   formatDelta,
   formatDuration,
@@ -29,6 +30,12 @@ describe("statsFormat", () => {
 
     it("shows a dash without a value", () => {
       expect(formatNumber(undefined)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatCountTick.name, () => {
+    it("keeps a decimal only for a tick between two counts", () => {
+      expect([formatCountTick(4), formatCountTick(13 / 3), formatCountTick(1200)]).toEqual(["4", "4.3", "1,200"]);
     });
   });
 

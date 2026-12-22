@@ -99,6 +99,23 @@ test.describe("Validator", () => {
     await expect(voteRows(page)).toHaveCount(25);
   });
 
+  test("draws its voting power and share over a chosen period and says since when it is known", async ({ page }) => {
+    const requestedDays: Array<string | null> = [];
+    page.on("request", request => {
+      if (request.url().includes("/power-history")) requestedDays.push(new URL(request.url()).searchParams.get("days"));
+    });
+    await page.goto(`${ACTIVE_VALIDATOR}/stake`);
+    const history = panel(page, "Voting power over time");
+
+    await expect(history.getByRole("img", { name: "Latest value 25.00M AKT" })).toBeVisible();
+    await expect(history).toContainText("The history starts on Mar 8, 2021.");
+    await history.getByRole("button", { name: "Share" }).click();
+    await expect(history.getByRole("img", { name: "Latest value 25.00%" })).toBeVisible();
+
+    await history.getByRole("button", { name: "ALL" }).click();
+    await expect.poll(() => requestedDays).toEqual(["365", "10000"]);
+  });
+
   test("adds up the stake that came and left over a period", async ({ page }) => {
     await page.goto(ACTIVE_VALIDATOR);
     await page.getByRole("navigation", { name: "Validator" }).getByRole("link", { name: "Stake" }).click();
