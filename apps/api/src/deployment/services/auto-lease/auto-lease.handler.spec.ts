@@ -308,9 +308,8 @@ describe(AutoLeaseHandler.name, () => {
     await handler.handle(payload, FIRST_ATTEMPT);
 
     expect(activityService.settle).toHaveBeenCalledWith(payload.activityId, unmatchedLeaseActivityOf(payload, "deploymentClosed"));
-    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_failed", {
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_cancelled", {
       category: "onboarding",
-      reason: "deployment_closed",
       dseq: payload.dseq
     });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();

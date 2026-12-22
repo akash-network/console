@@ -6,10 +6,11 @@ import { ActivityService } from "@src/activity/services/activity/activity.servic
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, type JobHandler, type JobMeta, type JobPayload, type JobPermissions, LOGGER_FACTORY } from "@src/core";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
+import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { isLeaseClosedBeforeManifest, LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import { LeaseRematchService } from "@src/deployment/services/lease-rematch/lease-rematch.service";
 import { isAccessRevoked, MemberDeploymentAccessService } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
-import { createdLeaseActivityOf, failedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
+import { createdLeaseActivityOf, failedLeaseActivityOf, unmatchedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
 import { CreateLease } from "./create-lease.job";
 
@@ -35,6 +36,7 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     private readonly memberDeploymentAccessService: MemberDeploymentAccessService,
     private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService,
     private readonly leaseRematchService: LeaseRematchService,
+    private readonly deploymentReaderService: DeploymentReaderService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: CreateLeaseHandler.name });
@@ -57,6 +59,7 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     try {
       await this.leaseService.createQueuedLeases(await this.#signerOf(data), data.leases);
     } catch (error) {
+      if (await this.#isClosedUnderConsolePick(data)) return await this.#settleCancelled(data, error);
       if (isRematchable(data, error)) return await this.#rematchOrRefuse(data, error, job);
       if (isFinal(error, job)) return await this.#refuse(data, error);
       if (isLastAttempt(job)) await this.#settle(data, failedLeaseActivityOf(data, error));
@@ -73,6 +76,28 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
       userId,
       assertMayStillSign: () => this.memberDeploymentAccessService.assertMayStillSign({ userId, walletId, dseq: leases[0].dseq })
     };
+  }
+
+  /** Closing a deployment closes its bids and lease, so Console's lease then fails as if the provider had backed out. */
+  async #isClosedUnderConsolePick({ oneClickPick, walletId, leases }: JobPayload<CreateLease>): Promise<boolean> {
+    if (oneClickPick !== "console") return false;
+
+    const { dseq } = leases[0];
+    try {
+      const wallet = await this.walletReaderService.getWalletById(walletId);
+      const { deployment } = await this.deploymentReaderService.findByWalletAndDseqWithoutProviderStatus(wallet, dseq);
+      return deployment.state === "closed";
+    } catch (error) {
+      this.#logger.warn({ event: "BACKGROUND_LEASE_STATE_LOOKUP_FAILED", dseq, error });
+      return false;
+    }
+  }
+
+  async #settleCancelled({ userId, activityId, leases }: JobPayload<CreateLease>, error: unknown): Promise<void> {
+    const { dseq } = leases[0];
+    this.#logger.info({ event: "BACKGROUND_LEASE_CANCELLED", activityId, dseq, error });
+    const isSettled = await this.activityService.settle(activityId, unmatchedLeaseActivityOf({ userId, dseq }, "deploymentClosed"));
+    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq }, "deploymentClosed");
   }
 
   /** Matching again is retried like the lease itself, and only the last attempt gives up on it and tells the member the lease closed. */

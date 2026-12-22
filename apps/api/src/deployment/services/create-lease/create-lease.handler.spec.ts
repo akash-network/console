@@ -7,14 +7,16 @@ import type { ActivityService } from "@src/activity/services/activity/activity.s
 import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import type { DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
+import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE, type LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import type { LeaseRematchService } from "@src/deployment/services/lease-rematch/lease-rematch.service";
 import {
   ACCESS_REVOKED_ERROR_CODE,
   type MemberDeploymentAccessService
 } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
-import { createdLeaseActivityOf, failedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
+import { createdLeaseActivityOf, failedLeaseActivityOf, unmatchedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { CreateLeaseHandler } from "./create-lease.handler";
 
 import { createInitializedUserWallet, createOrganizationWallet } from "@test/seeders/user-wallet.seeder";
@@ -197,6 +199,86 @@ describe(CreateLeaseHandler.name, () => {
 
       expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, closed));
       expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_REMATCH_FAILED", activityId: "activity-1", dseq: "100", error: unavailable });
+    });
+  });
+
+  describe("when the deployment was closed before the lease Console picked for it landed", () => {
+    const CONSOLE_PICK = { ...PAYLOAD, oneClickPick: "console" as const };
+    const CANCELLED = unmatchedLeaseActivityOf({ userId: "user-1", dseq: "100" }, "deploymentClosed");
+
+    it.each([
+      { failure: "a refused bid", error: createError(400, "The selected bid is no longer open"), retryCount: 0 },
+      { failure: "a lease closed before its manifest", error: closedBeforeManifest(), retryCount: 1 },
+      { failure: "a server error", error: createError(500, "Failed query"), retryCount: 2 },
+      { failure: "a manifest still undelivered", error: createError(404, "unreachable", { errorCode: "manifest_not_delivered" }), retryCount: 6 }
+    ])("ends the match as closed on $failure, with no rematch and no retry", async ({ error, retryCount }) => {
+      const { handler, leaseService, leaseRematchService, activityService, analyticsService } = setup({ deploymentState: "closed" });
+      leaseService.createQueuedLeases.mockRejectedValue(error);
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount, retryLimit: 6 });
+
+      expect(leaseRematchService.rematch).not.toHaveBeenCalled();
+      expect(activityService.settle).toHaveBeenCalledTimes(1);
+      expect(activityService.settle).toHaveBeenCalledWith("activity-1", CANCELLED);
+      expect(analyticsService.track.mock.calls).toEqual([["user-1", "onboarding_match_cancelled", { category: "onboarding", dseq: "100" }]]);
+    });
+
+    it("reads the deployment with the wallet the request resolved", async () => {
+      const { handler, leaseService, walletReaderService, deploymentReaderService, wallet } = setup({ deploymentState: "closed" });
+      leaseService.createQueuedLeases.mockRejectedValue(createError(400, "The selected bid is no longer open"));
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(walletReaderService.getWalletById).toHaveBeenLastCalledWith(7);
+      expect(deploymentReaderService.findByWalletAndDseqWithoutProviderStatus).toHaveBeenCalledWith(wallet, "100");
+    });
+
+    it("logs the failure it set aside", async () => {
+      const { handler, leaseService, logger } = setup({ deploymentState: "closed" });
+      const refusal = createError(400, "The selected bid is no longer open");
+      leaseService.createQueuedLeases.mockRejectedValue(refusal);
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(logger.info).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_CANCELLED", activityId: "activity-1", dseq: "100", error: refusal });
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing when another run settled the activity first", async () => {
+      const { handler, leaseService, activityService, analyticsService } = setup({ deploymentState: "closed" });
+      leaseService.createQueuedLeases.mockRejectedValue(createError(400, "The selected bid is no longer open"));
+      activityService.settle.mockResolvedValue(false);
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(analyticsService.track).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { case: "a provider the member picked", payload: { ...PAYLOAD, oneClickPick: "user" as const } },
+      { case: "a lease that settles no one-click deploy", payload: PAYLOAD }
+    ])("still records $case as failed", async ({ payload }) => {
+      const { handler, leaseService, activityService, deploymentReaderService } = setup({ deploymentState: "closed" });
+      const refusal = createError(400, "The selected bid is no longer open");
+      leaseService.createQueuedLeases.mockRejectedValue(refusal);
+
+      await handler.handle(payload, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(deploymentReaderService.findByWalletAndDseqWithoutProviderStatus).not.toHaveBeenCalled();
+      expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, refusal));
+    });
+
+    it("records the failure when the deployment's state cannot be read", async () => {
+      const { handler, leaseService, activityService, deploymentReaderService, logger } = setup();
+      const refusal = createError(400, "The selected bid is no longer open");
+      const unavailable = createError(503, "Blockchain is unavailable");
+      leaseService.createQueuedLeases.mockRejectedValue(refusal);
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockRejectedValue(unavailable);
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, refusal));
+      expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_STATE_LOOKUP_FAILED", dseq: "100", error: unavailable });
     });
   });
 
@@ -411,11 +493,19 @@ describe(CreateLeaseHandler.name, () => {
     });
   }
 
-  function setup(input?: { pending?: boolean; wallet?: ReturnType<typeof createInitializedUserWallet> | ReturnType<typeof createOrganizationWallet> }) {
+  function setup(input?: {
+    pending?: boolean;
+    wallet?: ReturnType<typeof createInitializedUserWallet> | ReturnType<typeof createOrganizationWallet>;
+    deploymentState?: "active" | "closed";
+  }) {
     const wallet = input?.wallet ?? createInitializedUserWallet({ id: 7, userId: "user-1" });
     const walletReaderService = mock<WalletReaderService>();
     walletReaderService.getWalletById.mockResolvedValue(wallet);
     const leaseService = mock<LeaseService>();
+    const deploymentReaderService = mock<DeploymentReaderService>();
+    deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+      mock<DeploymentResponse>({ deployment: mock<DeploymentResponse["deployment"]>({ state: input?.deploymentState ?? "active" }) })
+    );
     const memberDeploymentAccessService = mock<MemberDeploymentAccessService>();
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input?.pending ?? true);
@@ -432,6 +522,7 @@ describe(CreateLeaseHandler.name, () => {
       memberDeploymentAccessService,
       new AutoDeployAnalyticsService(analyticsService),
       leaseRematchService,
+      deploymentReaderService,
       createLogger
     );
 
@@ -444,6 +535,7 @@ describe(CreateLeaseHandler.name, () => {
       memberDeploymentAccessService,
       analyticsService,
       leaseRematchService,
+      deploymentReaderService,
       logger,
       createLogger
     };

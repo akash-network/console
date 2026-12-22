@@ -36,7 +36,6 @@ describe(AutoDeployAnalyticsService.name, () => {
     it.each<{ reason: UnmatchedLeaseReason; reported: string }>([
       { reason: "noBids", reported: "no_bids" },
       { reason: "noReachableProvider", reported: "deadline" },
-      { reason: "deploymentClosed", reported: "deployment_closed" },
       { reason: "failed", reported: "error" }
     ])("reports a match given up as $reason with the reason $reported", ({ reason, reported }) => {
       const { service, analyticsService } = setup();
@@ -50,6 +49,14 @@ describe(AutoDeployAnalyticsService.name, () => {
         numberOfBids: 2,
         numberOfCandidates: 1
       });
+    });
+
+    it("reports a match whose deployment was closed as cancelled rather than failed", () => {
+      const { service, analyticsService } = setup();
+
+      service.trackUnmatched(DEPLOY, "deploymentClosed");
+
+      expect(analyticsService.track.mock.calls).toEqual([["user-1", "onboarding_match_cancelled", { category: "onboarding", dseq: "100" }]]);
     });
 
     it("reports a match without counts when none were taken", () => {
