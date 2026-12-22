@@ -93,6 +93,18 @@ describe(estimateGpuHourlyPriceUsd.name, () => {
     expect(estimateGpuHourlyPriceUsd([buildService({ models })], PRICES)).toBeUndefined();
   });
 
+  it.each([
+    { case: "any size of the model", model: { vendor: "nvidia", name: "a100" }, price: undefined },
+    { case: "only the priced size", model: { vendor: "nvidia", name: "a100", memory: "40Gi" }, price: 0.5 }
+  ])("gives $price when one size has no market price and the service accepts $case", ({ model, price }) => {
+    const prices = [
+      buildGpuPrice({ model: "a100", ram: "40Gi", interface: "PCIe", med: 0.5 }),
+      buildGpuPrice({ model: "a100", ram: "80Gi", interface: "SXM4", med: null })
+    ];
+
+    expect(estimateGpuHourlyPriceUsd([buildService({ models: [model] })], prices)).toBe(price);
+  });
+
   it("gives no figure when only part of the deployment can be priced", () => {
     const services = [buildService({ models: [{ vendor: "nvidia", name: "h100" }] }), buildService({ models: [{ vendor: "nvidia" }] })];
 
