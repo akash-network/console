@@ -22,6 +22,20 @@ export function formatCompact(value: number | undefined) {
   return formatNumber(value);
 }
 
+const UAKT_PER_AKT = 1_000_000;
+
+export function formatAkt(uakt: number | string) {
+  const akt = Number(uakt) / UAKT_PER_AKT;
+  const magnitude = Math.abs(akt);
+
+  return `${magnitude >= 1e4 ? formatCompact(akt) : akt.toLocaleString("en-US", { maximumFractionDigits: magnitude >= 1 ? 2 : 6 })} AKT`;
+}
+
+/** With its sign, for an amount that came or went. */
+export function formatAktChange(uakt: number | string) {
+  return `${Number(uakt) > 0 ? "+" : ""}${formatAkt(uakt)}`;
+}
+
 export function formatUsd(value: number | undefined, { compact = false } = {}) {
   if (value === undefined) return EMPTY_VALUE;
 

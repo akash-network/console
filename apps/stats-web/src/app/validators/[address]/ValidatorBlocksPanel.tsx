@@ -1,6 +1,7 @@
 "use client";
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
+import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
 import { formatAgo, formatDateTime, formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
@@ -63,16 +64,7 @@ export function ValidatorBlocksPanel({ operatorAddress }: { operatorAddress: str
         </div>
       )}
 
-      {hasNextPage && (
-        <button
-          type="button"
-          disabled={isFetchingNextPage}
-          onClick={() => fetchNextPage()}
-          className="self-center rounded-md border px-3 py-2 text-xs font-medium hover:border-border-strong hover:bg-nested disabled:opacity-60"
-        >
-          {isFetchingNextPage ? "Loading…" : "Show more"}
-        </button>
-      )}
+      {hasNextPage && <ShowMoreButton isLoading={isFetchingNextPage} onClick={() => fetchNextPage()} />}
     </Panel>
   );
 }

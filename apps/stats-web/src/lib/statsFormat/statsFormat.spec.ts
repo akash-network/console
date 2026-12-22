@@ -4,6 +4,8 @@ import {
   EMPTY_VALUE,
   formatAddress,
   formatAgo,
+  formatAkt,
+  formatAktChange,
   formatBytes,
   formatCompact,
   formatDateTime,
@@ -190,6 +192,26 @@ describe("statsFormat", () => {
 
     it.each([undefined, null])("shows a dash for %s", seconds => {
       expect(formatDuration(seconds)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatAkt.name, () => {
+    it.each([
+      ["0", "0 AKT"],
+      ["1", "0.000001 AKT"],
+      ["-250000", "-0.25 AKT"],
+      ["1234567", "1.23 AKT"],
+      ["9999000000", "9,999 AKT"],
+      ["10000000000", "10.0K AKT"],
+      [-8_210_000_000_000, "-8.21M AKT"]
+    ])("formats %s uakt as %s", (uakt, expected) => {
+      expect(formatAkt(uakt)).toBe(expected);
+    });
+  });
+
+  describe(formatAktChange.name, () => {
+    it("puts a sign on what came and what went, but not on nothing", () => {
+      expect([formatAktChange("5000000"), formatAktChange(-5_000_000), formatAktChange(0)]).toEqual(["+5 AKT", "-5 AKT", "0 AKT"]);
     });
   });
 

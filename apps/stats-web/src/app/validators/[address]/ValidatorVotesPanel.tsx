@@ -5,6 +5,7 @@ import { ProposalStatusLabel } from "../../proposals/ProposalStatusLabel";
 
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
+import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
 import { VoteLabel } from "@/components/VoteLabel";
 import { isOpenProposal, proposalTitle } from "@/lib/proposals";
 import type { ValidatorVoteFilter } from "@/lib/proposalVotes/proposalVotes";
@@ -107,15 +108,7 @@ export function ValidatorVotesPanel({ operatorAddress }: { operatorAddress: stri
         </div>
       )}
 
-      {proposals && proposals.length > shownCount && (
-        <button
-          type="button"
-          onClick={() => setShownCount(count => count + PAGE_SIZE)}
-          className="self-center rounded-md border px-3 py-2 text-xs font-medium hover:border-border-strong hover:bg-nested"
-        >
-          Show more
-        </button>
-      )}
+      {proposals && proposals.length > shownCount && <ShowMoreButton onClick={() => setShownCount(count => count + PAGE_SIZE)} />}
     </Panel>
   );
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel } from "@/components/stats/Panel";
+import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
 import { VoteLabel } from "@/components/VoteLabel";
 import type { ValidatorVoteFilter } from "@/lib/proposalVotes/proposalVotes";
 import { filterValidatorVotes, VOTE_LABELS } from "@/lib/proposalVotes/proposalVotes";
@@ -128,16 +129,7 @@ function AccountVotes({ proposalId, isOpen, option }: { proposalId: number; isOp
           </div>
         ))}
       </VotesTable>
-      {hasNextPage && (
-        <button
-          type="button"
-          disabled={isFetchingNextPage}
-          onClick={() => fetchNextPage()}
-          className="self-center rounded-md border px-3 py-2 text-xs font-medium hover:border-border-strong hover:bg-nested disabled:opacity-60"
-        >
-          {isFetchingNextPage ? "Loading…" : "Show more"}
-        </button>
-      )}
+      {hasNextPage && <ShowMoreButton isLoading={isFetchingNextPage} onClick={() => fetchNextPage()} />}
     </>
   );
 }
