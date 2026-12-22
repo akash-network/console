@@ -336,15 +336,8 @@ export class BlockCommitterService {
     const bmeSupplyDeltas = blocks.flatMap((block, index) => deriveBmeSupplyDelta(block, bmeChanges[index].changes) ?? []);
     const sinkChanges = blocks.map(block => deriveSinkChanges(block));
     const stakingUnbondings = blocks.map(block => deriveStakingUnbondings(block));
-    const accountIds = await this.#internAccounts(
-      balanceChanges,
-      accountTxs,
-      akashChanges,
-      bmeChanges,
-      sinkChanges,
-      stakingUnbondings,
-      blocks.map(deriveGovChanges)
-    );
+    const govChanges = blocks.map(block => deriveGovChanges(block));
+    const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges, sinkChanges, stakingUnbondings, govChanges);
     const balanceIntents = this.#resolveBalanceChanges(balanceChanges, accountIds);
     const accountTxRows = this.#resolveAccountTxs(accountTxs, accountIds);
 
@@ -376,7 +369,7 @@ export class BlockCommitterService {
         await this.#bulkInserter.insert(tx, AccountTxs, accountTxRows);
       }
       if (writes("gov")) {
-        await this.#govWriter.writeForBlocks(tx, blocks, accountIds);
+        await this.#govWriter.write(tx, govChanges, accountIds);
       }
 
       if (writes("provider")) {

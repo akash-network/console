@@ -9,8 +9,6 @@ import { ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import { sqlExcluded } from "@src/db/sql-excluded";
 import { sumFeeCoins } from "@src/gov/coin-total";
 import type { DerivedDeposit, DerivedProposal, DerivedStatusUpdate, DerivedVote, DerivedVotingStart, GovChanges } from "@src/gov/gov-deriver";
-import { deriveGovChanges } from "@src/gov/gov-deriver";
-import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { ChainTransaction } from "@src/providers/db.provider";
 
 /**
@@ -21,8 +19,8 @@ import type { ChainTransaction } from "@src/providers/db.provider";
  */
 @singleton()
 export class GovWriter {
-  async writeForBlocks(tx: ChainTransaction, blocks: DecodedBlock[], accountIds: Map<string, number>): Promise<void> {
-    const changes = merge(blocks.map(deriveGovChanges));
+  async write(tx: ChainTransaction, blocks: GovChanges[], accountIds: Map<string, number>): Promise<void> {
+    const changes = merge(blocks);
     if (changes.proposals.length === 0 && changes.votes.length === 0 && changes.deposits.length === 0 && changes.statusUpdates.length === 0) {
       return;
     }

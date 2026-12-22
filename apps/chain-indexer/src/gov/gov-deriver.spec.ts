@@ -306,6 +306,33 @@ describe("deriveGovChanges", () => {
     ]);
   });
 
+  it("adds no stub for a deposit to an earlier proposal, and one stub for a proposal named by two events", () => {
+    const changes = deriveGovChanges(
+      block({
+        txEvents: [
+          event("proposal_deposit", { proposal_id: "7" }, 0),
+          event("submit_proposal", { proposal_id: "10" }, 0),
+          event("submit_proposal", { proposal_id: "10", proposal_type: "Text" }, 0)
+        ]
+      })
+    );
+
+    expect(changes.proposals.map(({ id }) => id)).toEqual([10]);
+  });
+
+  it("passes over events that carry no id or belong to a deposit when it looks for the id of a submit", () => {
+    const messages = [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: { proposer: "akash1prop", title: "A" } }];
+    const events = (msgIndex?: number) => [
+      event("proposal_deposit", { proposal_id: "7" }, msgIndex),
+      event("submit_proposal", { voting_period_start: "10" }, msgIndex),
+      event("submit_proposal", { proposal_id: "10" }, msgIndex)
+    ];
+
+    for (const txEvents of [events(), events(0)]) {
+      expect(deriveGovChanges(block({ messages, txEvents })).proposals.map(({ id, title }) => [id, title])).toEqual([[10, "A"]]);
+    }
+  });
+
   it("keeps a stub rather than guess the id of a proposal submitted through nested execs", () => {
     const submit = { typeUrl: MSG_SUBMIT_PROPOSAL, decoded: { proposer: "akash1a", title: "A" } };
     const changes = deriveGovChanges(

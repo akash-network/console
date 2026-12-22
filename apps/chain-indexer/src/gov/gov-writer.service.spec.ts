@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
+import { deriveGovChanges } from "@src/gov/gov-deriver";
 import { GovWriter } from "@src/gov/gov-writer.service";
 import type { DecodedBlock, DecodedEvent } from "@src/pipeline/decoded-block";
 import type { ChainTransaction } from "@src/providers/db.provider";
@@ -17,7 +18,8 @@ describe(GovWriter.name, () => {
   it("inserts a submitted proposal with its proposer id, deposit_period status and initial deposit", async () => {
     const { govWriter, tx, inserts } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [
         block({
@@ -37,7 +39,8 @@ describe(GovWriter.name, () => {
   it("refreshes total_deposit from the full deposit history so a later deposit updates the running total", async () => {
     const { govWriter, tx, updates } = setup({ priorDeposits: [{ proposalId: 7, amount: [{ denom: "uakt", amount: "1000" }] }] });
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [block({ messages: [{ typeUrl: MSG_DEPOSIT, body: { proposalId: "7", depositor: "akash1dep", amount: [{ denom: "uakt", amount: "500" }] } }] })],
       new Map([["akash1dep", 3]])
@@ -50,7 +53,8 @@ describe(GovWriter.name, () => {
   it("upserts a vote with the resolved voter id and promotes the proposal into voting conditionally", async () => {
     const { govWriter, tx, inserts, updates } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [block({ messages: [{ typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } }] })],
       new Map([["akash1voter", 2]])
@@ -67,7 +71,8 @@ describe(GovWriter.name, () => {
   it("collapses a voter's re-vote across blocks in one batch to the latest vote by height", async () => {
     const { govWriter, tx, inserts } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [
         block({ height: 100, messages: [{ typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } }] }),
@@ -84,7 +89,8 @@ describe(GovWriter.name, () => {
   it("collapses two votes from the same voter in one block to the last one", async () => {
     const { govWriter, tx, inserts } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [
         block({
@@ -106,7 +112,8 @@ describe(GovWriter.name, () => {
   it("guards the vote upsert so a lower-height commit cannot overwrite a newer vote", async () => {
     const { govWriter, tx, upserts } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [block({ messages: [{ typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } }] })],
       new Map([["akash1voter", 2]])
@@ -120,11 +127,7 @@ describe(GovWriter.name, () => {
   it("applies a terminal status from an active_proposal without a status condition", async () => {
     const { govWriter, tx, updates } = setup();
 
-    await govWriter.writeForBlocks(
-      tx,
-      [block({ blockEvents: [event("active_proposal", { proposal_id: "7", proposal_result: "proposal_passed" })] })],
-      new Map()
-    );
+    await write(govWriter, tx, [block({ blockEvents: [event("active_proposal", { proposal_id: "7", proposal_result: "proposal_passed" })] })], new Map());
 
     expect(updates[0].set).toEqual({ status: "passed" });
     expect(whereSql(updates[0].where)).not.toContain("status");
@@ -133,7 +136,8 @@ describe(GovWriter.name, () => {
   it("stamps the voting start unconditionally when a deposit starts voting", async () => {
     const { govWriter, tx, updates } = setup();
 
-    await govWriter.writeForBlocks(
+    await write(
+      govWriter,
       tx,
       [
         block({
@@ -152,7 +156,7 @@ describe(GovWriter.name, () => {
   it("skips a vote whose voter was never interned", async () => {
     const { govWriter, tx, inserts } = setup();
 
-    await govWriter.writeForBlocks(tx, [block({ messages: [{ typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } }] })], new Map());
+    await write(govWriter, tx, [block({ messages: [{ typeUrl: MSG_VOTE, body: { proposalId: "7", voter: "akash1voter", option: 1 } }] })], new Map());
 
     expect(rowsFor(inserts, ProposalVotes)).toEqual([]);
   });
@@ -160,11 +164,15 @@ describe(GovWriter.name, () => {
   it("writes nothing for a block without governance", async () => {
     const { govWriter, tx, inserts, updates } = setup();
 
-    await govWriter.writeForBlocks(tx, [block({ messages: [{ typeUrl: "/cosmos.bank.v1beta1.MsgSend", body: {} }] })], new Map());
+    await write(govWriter, tx, [block({ messages: [{ typeUrl: "/cosmos.bank.v1beta1.MsgSend", body: {} }] })], new Map());
 
     expect(inserts).toEqual([]);
     expect(updates).toEqual([]);
   });
+
+  function write(govWriter: GovWriter, tx: ChainTransaction, blocks: DecodedBlock[], accountIds: Map<string, number>) {
+    return govWriter.write(tx, blocks.map(deriveGovChanges), accountIds);
+  }
 
   function setup(input?: { priorDeposits?: { proposalId: number; amount: { denom: string; amount: string }[] }[] }) {
     const inserts: { table: unknown; rows: Record<string, unknown>[] }[] = [];
