@@ -41,6 +41,15 @@ describe(previewUsage.name, () => {
     });
   });
 
+  it("counts the day a term starts on even when it starts after midnight, so the tiles agree with the reserved line", () => {
+    const startedThisAfternoon = { ...RESERVATION, id: "reservation-2", startsAt: "2026-12-18T09:00:00.000Z" };
+
+    const usage = previewUsage([startedThisAfternoon], NOW);
+
+    expect(usage.days.map(day => day.reservedGpuHours)).toEqual([...Array(PREVIEW_DAYS - 1).fill(0), 384]);
+    expect(usage.reservedGpuHours).toBe(usage.reservedGpuHoursPerDay);
+  });
+
   it("adds up the reservations of one provider and keeps each provider's share of its reserved hours", () => {
     const sameProvider = { ...RESERVATION, id: "reservation-2", gpuCount: 8 };
     const otherProvider = { ...RESERVATION, id: "reservation-3", providerAddress: "akash1other", gpuModel: "A100", gpuCount: 8 };

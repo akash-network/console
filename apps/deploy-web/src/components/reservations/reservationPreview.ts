@@ -29,7 +29,7 @@ export type ReservationAlertPreview = { id: "idle" | "beyond" | "ending"; name: 
 
 /** Usage, idle hours and overage have no API yet, so a preview derives them from the real reservation. */
 export function previewUsage(reservations: TeamReservation[], now: Date): UsagePreview {
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const today = utcDayOf(now);
   const dayStarts = Array.from({ length: PREVIEW_DAYS }, (_, index) => today - (PREVIEW_DAYS - 1 - index) * DAY_MS);
   const perReservation = reservations.map(reservation => dailyUsageOf(reservation, dayStarts));
   const days = dayStarts.map((dayStart, index) => ({
@@ -79,7 +79,7 @@ export function useReservationAlertsPreview(reservations: TeamReservation[], usa
 }
 
 function dailyUsageOf(reservation: TeamReservation, dayStarts: number[]): { used: number; reserved: number }[] {
-  const startsAt = new Date(reservation.startsAt).getTime();
+  const startsAt = utcDayOf(new Date(reservation.startsAt));
   const endsAt = termEnd(reservation.endsAt).getTime();
   const seed = seedOf(reservation.id);
 
@@ -112,6 +112,10 @@ function usageByProvider(reservations: TeamReservation[], perReservation: { used
     ...provider,
     share: reservedGpuHours > 0 ? provider.usedGpuHours / reservedGpuHours : 0
   }));
+}
+
+function utcDayOf(date: Date): number {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
 function seedOf(text: string): number {
