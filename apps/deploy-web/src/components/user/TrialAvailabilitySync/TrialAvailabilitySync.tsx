@@ -8,8 +8,12 @@ import type { CustomUserProfile } from "@src/types/user";
 
 export const PROFILE_RECHECK_DELAY_MS = 5_000;
 
-/** Bounds the re-reads for an account whose activation keeps failing, which shows neither a wallet nor a refusal. */
-export const MAX_PROFILE_RECHECKS = 12;
+export const SLOW_PROFILE_RECHECK_DELAY_MS = 30_000;
+
+export const MAX_QUICK_PROFILE_RECHECKS = 12;
+
+/** Bounds the re-reads for an account whose activation keeps failing; a refusal can still be recorded minutes after the first load. */
+export const MAX_PROFILE_RECHECKS = 70;
 
 export const DEPENDENCIES = { useUser, useManagedWallet, useServices };
 
@@ -63,6 +67,7 @@ function useSerialProfileRechecks({ isEnabled, checkSession }: { isEnabled: bool
   const [settledRecheckCount, setSettledRecheckCount] = useState(0);
   const isRecheckingRef = useRef(false);
   const hasRechecksLeft = settledRecheckCount < MAX_PROFILE_RECHECKS;
+  const recheckDelayMs = settledRecheckCount < MAX_QUICK_PROFILE_RECHECKS ? PROFILE_RECHECK_DELAY_MS : SLOW_PROFILE_RECHECK_DELAY_MS;
 
   useEffect(
     function recheckOnceThePreviousRecheckSettled() {
@@ -76,13 +81,13 @@ function useSerialProfileRechecks({ isEnabled, checkSession }: { isEnabled: bool
           isRecheckingRef.current = false;
           setSettledRecheckCount(count => count + 1);
         });
-      }, PROFILE_RECHECK_DELAY_MS);
+      }, recheckDelayMs);
 
       return function stopWaitingToRecheck() {
         clearTimeout(timer);
       };
     },
-    [isEnabled, hasRechecksLeft, settledRecheckCount, checkSession]
+    [isEnabled, hasRechecksLeft, recheckDelayMs, settledRecheckCount, checkSession]
   );
 
   return settledRecheckCount;
