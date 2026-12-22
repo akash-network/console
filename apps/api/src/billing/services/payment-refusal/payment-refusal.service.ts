@@ -1,4 +1,5 @@
 import createError from "http-errors";
+import chunk from "lodash/chunk";
 import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
@@ -21,8 +22,10 @@ const STRIPE_PAGE_SIZE = 100;
 
 const MAX_LISTED_SETUP_INTENTS = 1000;
 
-/** Bounds the Stripe calls one read makes; refused setup intents are read first, and this many of them already exceed the pause limit. */
+/** Caps the Stripe calls one read makes, at the cost of missing earlier refusals on a setup intent that later succeeded and has this many newer ones. */
 const MAX_INSPECTED_SETUP_INTENTS = 20;
+
+const SETUP_INTENT_CANCEL_BATCH_SIZE = 10;
 
 const AUTHENTICATION_FAILURE_CODES = new Set(["payment_intent_authentication_failure", "setup_intent_authentication_failure"]);
 
@@ -91,13 +94,18 @@ export class PaymentRefusalService {
     if (!pausedUntil) return;
 
     const setupIntents = await this.#listSetupIntents(customerId);
+    const confirmable = setupIntents.filter(setupIntent => CONFIRMABLE_SETUP_INTENT_STATUSES.has(setupIntent.status));
 
-    for (const { id } of setupIntents.filter(setupIntent => CONFIRMABLE_SETUP_INTENT_STATUSES.has(setupIntent.status))) {
-      try {
-        await this.stripe.setupIntents.cancel(id);
-      } catch (error) {
-        this.logger.warn({ event: "PAUSED_SETUP_INTENT_CANCEL_FAILED", setupIntentId: id, error });
-      }
+    for (const batch of chunk(confirmable, SETUP_INTENT_CANCEL_BATCH_SIZE)) {
+      await Promise.all(batch.map(({ id }) => this.#cancelSetupIntent(id)));
+    }
+  }
+
+  async #cancelSetupIntent(id: string): Promise<void> {
+    try {
+      await this.stripe.setupIntents.cancel(id);
+    } catch (error) {
+      this.logger.warn({ event: "PAUSED_SETUP_INTENT_CANCEL_FAILED", setupIntentId: id, error });
     }
   }
 

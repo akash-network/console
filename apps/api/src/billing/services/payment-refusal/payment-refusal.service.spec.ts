@@ -363,6 +363,25 @@ describe(PaymentRefusalService.name, () => {
       expect(stripe.setupIntents.cancel).toHaveBeenCalledWith(pendingIntent.id);
     });
 
+    it("cancels several setup intents at a time without sending them to Stripe all at once", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const openIntents = [setupIntent({ attempts }), ...Array.from({ length: 24 }, () => setupIntent({ attempts: [] }))];
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: openIntents });
+      let inFlight = 0;
+      let peakInFlight = 0;
+      vi.mocked(stripe.setupIntents.cancel).mockImplementation(async () => {
+        peakInFlight = Math.max(peakInFlight, ++inFlight);
+        await new Promise(resolve => setImmediate(resolve));
+        inFlight--;
+        return mock<Stripe.Response<Stripe.SetupIntent>>();
+      });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(peakInFlight).toBe(10);
+      expect(vi.mocked(stripe.setupIntents.cancel).mock.calls).toEqual(openIntents.map(({ id }) => [id]));
+    });
+
     it("keeps canceling and reports the setup intent Stripe would not cancel", async () => {
       const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
       const refusedIntent = setupIntent({ attempts });
