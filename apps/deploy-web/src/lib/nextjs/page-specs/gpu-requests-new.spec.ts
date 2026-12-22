@@ -36,8 +36,11 @@ describe("/gpu-requests/new getServerSideProps", () => {
     featureFlagService.isEnabledForCtx.mockResolvedValue(input.reservationsEnabled);
     const session = mock<Session>({ user: { id: "u1" }, accessTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600 });
 
-    const context = {
-      req: { url: "/gpu-requests/new", headers: { host: "localhost" } },
+    const req = mock<GetServerSidePropsContext["req"]>({ url: "/gpu-requests/new" });
+    req.headers = { host: "localhost" };
+
+    const context: GetServerSidePropsContext & { services: typeof services } = {
+      req,
       res: mock<GetServerSidePropsContext["res"]>(),
       query: input.query,
       params: {},
@@ -48,7 +51,7 @@ describe("/gpu-requests/new getServerSideProps", () => {
         getSession: vi.fn(async () => session),
         featureFlagService
       }
-    } as unknown as GetServerSidePropsContext;
+    };
 
     const result = await getServerSideProps(context);
     return { result, featureFlagService };
