@@ -72,6 +72,33 @@ test.describe("Validator", () => {
     await expect(page.getByText("No vote matches this filter.")).toBeVisible();
   });
 
+  test("shows a long voting record in parts, from the start again after a change of filter", async ({ page }) => {
+    const proposals = Array.from({ length: 60 }, (_, index) => ({
+      id: 60 - index,
+      title: `Proposal ${60 - index}`,
+      kind: "text",
+      status: "passed",
+      votingEndTime: "2026-12-17T12:42:32.693Z",
+      vote: null
+    }));
+    await page.route("**/validators/akashvaloper1borealis/proposal-votes", route =>
+      route.fulfill({ json: { data: { createdTime: null, possible: 60, cast: 0, proposals } } })
+    );
+    await page.goto(`${ACTIVE_VALIDATOR}/votes`);
+    const showMore = panel(page, "Votes").getByRole("button", { name: "Show more" });
+
+    await expect(page).toHaveTitle(/^Votes of validator akashvaloper1borealis/);
+    await expect(voteRows(page)).toHaveCount(25);
+    await showMore.click();
+    await expect(voteRows(page)).toHaveCount(50);
+    await showMore.click();
+    await expect(voteRows(page)).toHaveCount(60);
+    await expect(showMore).toBeHidden();
+
+    await panel(page, "Votes").getByRole("button", { name: "Did not vote" }).click();
+    await expect(voteRows(page)).toHaveCount(25);
+  });
+
   test("says so when there is no such validator", async ({ page }) => {
     await page.goto("/validators/akashvaloper1nobody/votes");
 

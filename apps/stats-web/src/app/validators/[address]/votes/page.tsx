@@ -5,11 +5,13 @@ import { ValidatorView } from "../ValidatorView";
 import { FeatureGate } from "@/components/FeatureGate/FeatureGate";
 import { PageContainer } from "@/components/PageContainer";
 
-export const metadata: Metadata = {
-  title: "Validator votes"
-};
+type ValidatorVotesPageProps = { params: Promise<{ address: string }> };
 
-export default async function ValidatorVotesPage({ params }: { params: Promise<{ address: string }> }) {
+export async function generateMetadata({ params }: ValidatorVotesPageProps): Promise<Metadata> {
+  return { title: `Votes of validator ${(await params).address}` };
+}
+
+export default async function ValidatorVotesPage({ params }: ValidatorVotesPageProps) {
   const { address } = await params;
 
   return (

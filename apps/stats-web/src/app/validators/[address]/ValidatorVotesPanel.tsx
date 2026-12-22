@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useValidatorProposalVotes } from "@/queries";
 
 const COLUMNS = "grid grid-cols-[36px_minmax(0,1fr)_112px] gap-x-3 md:grid-cols-[44px_minmax(0,1fr)_120px_130px_110px] md:gap-x-5";
+const PAGE_SIZE = 25;
 const FILTERS: Array<[ValidatorVoteFilter | undefined, string]> = [
   [undefined, "All"],
   ...(Object.entries(VOTE_LABELS) as Array<[ValidatorVoteFilter, string]>),
@@ -24,7 +25,13 @@ const FILTERS: Array<[ValidatorVoteFilter | undefined, string]> = [
 export function ValidatorVotesPanel({ operatorAddress }: { operatorAddress: string }) {
   const { data, isError, refetch } = useValidatorProposalVotes(operatorAddress);
   const [filter, setFilter] = useState<ValidatorVoteFilter>();
+  const [shownCount, setShownCount] = useState(PAGE_SIZE);
   const proposals = data && filterValidatorVotes(data.proposals, filter);
+
+  function filterBy(option: ValidatorVoteFilter | undefined) {
+    setFilter(option);
+    setShownCount(PAGE_SIZE);
+  }
 
   return (
     <Panel label="Votes" className="flex flex-col gap-4 px-5 py-5 sm:px-6">
@@ -44,7 +51,7 @@ export function ValidatorVotesPanel({ operatorAddress }: { operatorAddress: stri
             key={label}
             type="button"
             aria-pressed={filter === option}
-            onClick={() => setFilter(option)}
+            onClick={() => filterBy(option)}
             className={cn(
               "rounded-full border px-2.5 py-1.5 text-[11px] font-medium leading-none",
               filter === option ? "border-border-strong bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
@@ -72,7 +79,7 @@ export function ValidatorVotesPanel({ operatorAddress }: { operatorAddress: stri
             </span>
           </div>
           {proposals.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No vote matches this filter.</p>}
-          {proposals.map(proposal => (
+          {proposals.slice(0, shownCount).map(proposal => (
             <div key={proposal.id} role="row" className={cn(COLUMNS, "items-center border-b border-muted py-2.5 text-xs leading-tight")}>
               <span role="cell" className="font-mono text-muted-foreground">
                 {proposal.id}
@@ -98,6 +105,16 @@ export function ValidatorVotesPanel({ operatorAddress }: { operatorAddress: stri
             </div>
           ))}
         </div>
+      )}
+
+      {proposals && proposals.length > shownCount && (
+        <button
+          type="button"
+          onClick={() => setShownCount(count => count + PAGE_SIZE)}
+          className="self-center rounded-md border px-3 py-2 text-xs font-medium hover:border-border-strong hover:bg-nested"
+        >
+          Show more
+        </button>
       )}
     </Panel>
   );
