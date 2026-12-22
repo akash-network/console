@@ -123,6 +123,26 @@ describe(GenesisImportService.name, () => {
     });
   });
 
+  describe("seedValidatorPowers", () => {
+    it("seeds the voting powers alone, also when the genesis was seeded before", async () => {
+      const { service, stakingSeeder, markerInserts, tx } = setup({ existingMarker: true });
+
+      await service.seedValidatorPowers(1);
+
+      expect(stakingSeeder.seedValidatorPowers).toHaveBeenCalledWith(tx, expect.objectContaining({ initialHeight: 1 }));
+      expect(stakingSeeder.seed).not.toHaveBeenCalled();
+      expect(markerInserts).toEqual([]);
+    });
+
+    it("seeds nothing for a replay that starts after the genesis", async () => {
+      const { service, stakingSeeder } = setup({ existingMarker: true });
+
+      await service.seedValidatorPowers(2);
+
+      expect(stakingSeeder.seedValidatorPowers).not.toHaveBeenCalled();
+    });
+  });
+
   function setup(input?: { existingMarker?: boolean; claimReturnsEmpty?: boolean; snapshot?: BalanceSnapshot }) {
     const source = mock<GenesisSource>();
     source.fetchGenesis.mockResolvedValue(buildParsedGenesis());

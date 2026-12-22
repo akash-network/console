@@ -74,6 +74,7 @@ describe(ModuleReplayRunnerService.name, () => {
       transactions: [],
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

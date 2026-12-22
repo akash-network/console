@@ -143,6 +143,7 @@ describe("deriveActMigrationSignals", () => {
         : [],
       blockEvents: input.blockEvents ?? [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

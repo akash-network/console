@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { Delegations, Validators } from "@src/db/schema";
 import { StakingSeeder } from "@src/genesis/staking-seeder.service";
+import type { ValidatorPowerWriter } from "@src/staking/validator-power-writer.service";
 
 import { buildTxFake, rowsFor } from "@test/fakes/build-tx-fake";
 import { buildParsedGenesis } from "@test/fakes/genesis-fixtures";
@@ -34,6 +36,15 @@ describe(StakingSeeder.name, () => {
     ]);
   });
 
+  it("seeds the voting powers below the first block, on the day the chain started", async () => {
+    const { seeder, tx, validatorPowerWriter } = setup();
+    const genesis = { ...buildParsedGenesis(), genesisTime: "2021-03-08T15:00:00Z", initialHeight: 1, validatorPowers: [{ hexAddress: "AA", power: 5 }] };
+
+    await seeder.seed(tx, genesis, context());
+
+    expect(validatorPowerWriter.write).toHaveBeenCalledWith(tx, [{ hexAddress: "AA", power: 5, day: "2021-03-08", height: 0 }]);
+  });
+
   it("writes nothing when there are no validators or delegations", async () => {
     const { seeder, tx, inserts } = setup();
     const genesis = { ...buildParsedGenesis(), validators: [], delegations: [] };
@@ -56,6 +67,7 @@ describe(StakingSeeder.name, () => {
 
   function setup() {
     const { tx, inserts } = buildTxFake();
-    return { seeder: new StakingSeeder(), tx, inserts };
+    const validatorPowerWriter = mock<ValidatorPowerWriter>();
+    return { seeder: new StakingSeeder(validatorPowerWriter), tx, inserts, validatorPowerWriter };
   }
 });

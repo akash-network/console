@@ -354,6 +354,19 @@ describe(ModuleReplayRunnerService.name, () => {
     await runner.start();
 
     expect(genesisImport.ensureSeeded).not.toHaveBeenCalled();
+    expect(genesisImport.seedValidatorPowers).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, [[1]]],
+    [false, []]
+  ])("seeds the starting voting powers for a staking replay only with the import enabled (%s)", async (genesisImportEnabled, expected) => {
+    const { runner, genesisImport } = setup({ module: "staking", fromHeight: 1, toHeight: 2, genesisImportEnabled });
+
+    await runner.start();
+
+    expect(genesisImport.seedValidatorPowers.mock.calls).toEqual(expected);
+    expect(genesisImport.ensureSeeded).not.toHaveBeenCalled();
   });
 
   it("rejects with RunnerInterruptedError when stopped before the handoff", async () => {
@@ -546,6 +559,7 @@ describe(ModuleReplayRunnerService.name, () => {
       transactions: [],
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

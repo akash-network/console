@@ -90,6 +90,7 @@ describe("deriveAccountTxs", () => {
       transactions,
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

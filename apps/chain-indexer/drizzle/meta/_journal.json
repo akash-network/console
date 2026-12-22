@@ -337,6 +337,13 @@
       "when": 1797976060897,
       "tag": "0047_stake_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797978082407,
+      "tag": "0048_validator_power_days",
+      "breakpoints": true
     }
   ]
 }

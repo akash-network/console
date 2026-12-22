@@ -99,6 +99,7 @@ describe(BlockSignaturesWriter.name, () => {
       transactions: [],
       blockEvents: [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: input.commit
     };
   }

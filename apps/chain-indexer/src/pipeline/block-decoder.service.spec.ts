@@ -509,6 +509,17 @@ describe(BlockDecoderService.name, () => {
     expect(decoded.blockEvents).toEqual([]);
   });
 
+  it("reads the voting powers the block changed", () => {
+    const { decoder } = setup();
+    const results = buildBlockResults([], {
+      validator_updates: [{ pub_key: { Sum: { value: { ed25519: "7AaTbVWTaspcBBsJHHoxGx8wZb0rZbYL4l7QkQT+uPM=" } } }, power: "9994017" }]
+    });
+
+    expect(decoder.decode(buildBlock({ txs: [] }), results).validatorPowers).toEqual([
+      { hexAddress: "B1852D17FA66B5382A8F770725CC5B228B357750", power: 9994017 }
+    ]);
+  });
+
   function setup(input?: { maxBodyBytes?: number }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",

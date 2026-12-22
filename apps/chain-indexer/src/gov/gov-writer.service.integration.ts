@@ -145,6 +145,7 @@ function block(input: {
         : [],
     blockEvents: input.blockEvents ?? [],
     explorerBlockEvents: [],
+    validatorPowers: [],
     lastCommit: null
   };
 }

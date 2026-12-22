@@ -382,6 +382,7 @@ describe(ActMigrationService.name, () => {
         : [],
       blockEvents: input.blockEvents ?? [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }

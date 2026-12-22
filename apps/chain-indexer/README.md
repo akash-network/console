@@ -342,7 +342,11 @@ Each transfer row remembers the last event folded into it (`last_change_height`,
 
 `cosmos.stake_changes` holds one row per movement of a delegator's stake at one validator: delegated, undelegated, an undelegation taken back, or moved by a redelegation, which is one row at the validator it leaves and one at the validator it reaches. It is read from the messages of successful transactions, those sent through authz included, because the events don't name the delegator before October 2025. The amount is the one the message asks for; the chain rounds what it pays out for an undelegation or a redelegation down, so `staking_unbondings`, which holds the paid amount, can be a uakt lower. Rows are keyed by the block and their message's place in it, so a later version that reads more kinds of messages keeps the ordinals of the rows already stored. Three things are not in it: the stake validators held in the genesis, slashes, and stake a smart contract moves on its own. The validator is stored as its operator's account id, which keeps a row narrow; the operator address is the same bytes under another prefix.
 
-The unbonding log and the stake changes belong to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds both from the archive. On a database that was filled before a table existed, that replay is what fills its history.
+## Voting power history
+
+`cosmos.validator_power_days` holds the voting power each validator ended a day with, for the days on which it changed. It is the chain's own figure, from the `validator_updates` of the block results: in whole AKT, slashes included, and zero once a validator leaves the active set. The powers the chain started with come from the genesis file, so set `GENESIS_IMPORT=true` on a `staking` replay from the first block; without them a validator only appears from its first change on.
+
+The unbonding log, the stake changes and the voting powers belong to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds all three from the archive. On a database that was filled before a table existed, that replay is what fills its history.
 
 ## Reconciliation
 

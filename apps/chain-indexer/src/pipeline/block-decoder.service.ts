@@ -20,6 +20,7 @@ import type { RpcBlockResult, RpcBlockResultsResult, RpcEvent, RpcTxResult } fro
 import { parseLastCommit } from "@src/signatures/last-commit";
 import { SINK_EVENT_TYPES } from "@src/sink/sink-deriver";
 import { STAKING_UNBONDING_EVENT_TYPES } from "@src/staking/staking-unbonding-deriver";
+import { parseValidatorPowers } from "@src/staking/validator-power";
 
 /**
  * The ledger derives balances and reasons from the coin/transfer/mint/burn/slash/commission events; the gov events carry
@@ -87,7 +88,8 @@ export class BlockDecoderService {
       transactions: rawTxs.map((rawTx, index) => this.#decodeTransaction(rawTx, txResults[index], index)),
       blockEvents: this.#decodeEvents(blockEvents),
       explorerBlockEvents: toExplorerBlockEvents(blockEvents),
-      lastCommit: parseLastCommit(block, blockEvents)
+      lastCommit: parseLastCommit(block, blockEvents),
+      validatorPowers: parseValidatorPowers(blockResults.validator_updates)
     };
   }
 

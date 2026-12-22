@@ -55,9 +55,16 @@ export interface RpcTxResult {
   events?: RpcEvent[];
 }
 
+/** The new voting power of a validator, in whole tokens; the field is absent when the validator leaves the active set. */
+export interface RpcValidatorUpdate {
+  pub_key: { Sum: { value: { ed25519: string } } };
+  power?: string;
+}
+
 export interface RpcBlockResultsResult {
   height: string;
   txs_results: RpcTxResult[] | null;
+  validator_updates?: RpcValidatorUpdate[] | null;
   finalize_block_events?: RpcEvent[];
   begin_block_events?: RpcEvent[];
   end_block_events?: RpcEvent[];

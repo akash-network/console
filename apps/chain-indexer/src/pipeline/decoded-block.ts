@@ -2,6 +2,7 @@ import type { FeeCoin } from "@src/db/schema";
 import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TxSigner } from "@src/pipeline/tx-signers";
 import type { DecodedLastCommit } from "@src/signatures/last-commit";
+import type { ValidatorPower } from "@src/staking/validator-power";
 
 export interface DecodedMessage {
   index: number;
@@ -57,4 +58,6 @@ export interface DecodedBlock {
   explorerBlockEvents: ExplorerEvent[];
   /** Null for the chain's first block, which commits no earlier one. */
   lastCommit: DecodedLastCommit | null;
+  /** The voting power of every validator whose power the block changed. */
+  validatorPowers: ValidatorPower[];
 }

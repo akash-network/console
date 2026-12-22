@@ -130,6 +130,9 @@ export class ModuleReplayRunnerService {
     if (module === "balance" && this.#config.GENESIS_IMPORT) {
       await this.#genesisImport.ensureSeeded(fromHeight);
     }
+    if (module === "staking" && this.#config.GENESIS_IMPORT) {
+      await this.#genesisImport.seedValidatorPowers(fromHeight);
+    }
     await this.#seedContinuityHash(cursor);
     this.#archive.logState();
 

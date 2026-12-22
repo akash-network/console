@@ -27,6 +27,7 @@ import type { BlockSignaturesRow, BlockSignaturesWriter } from "@src/signatures/
 import type { SinkWriter } from "@src/sink/sink-writer.service";
 import type { StakeChangeWriter } from "@src/staking/stake-change-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
+import type { ValidatorPowerWriter } from "@src/staking/validator-power-writer.service";
 
 const NO_GOV_CHANGES = { proposals: [], votes: [], deposits: [], statusUpdates: [], votingStarts: [] };
 const MSG_EXEC = "/cosmos.authz.v1beta1.MsgExec";
@@ -544,7 +545,7 @@ describe(BlockCommitterService.name, () => {
       expect(stakingUnbondingWriter.write.mock.calls[0][2].get("akash1unbonder")).toBeDefined();
     });
 
-    it("leaves the unbonding log and the stake changes to a staking replay and writes only them for its batches", async () => {
+    it("leaves the unbonding log, the stake changes and the voting powers to a staking replay and writes only them for its batches", async () => {
       const underReplay = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["staking"] });
       const replaying = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
 
@@ -554,9 +555,11 @@ describe(BlockCommitterService.name, () => {
       expect(result.modulesSkipped).toEqual(["staking"]);
       expect(underReplay.stakingUnbondingWriter.write).not.toHaveBeenCalled();
       expect(underReplay.stakeChangeWriter.write).not.toHaveBeenCalled();
+      expect(underReplay.validatorPowerWriter.write).not.toHaveBeenCalled();
       expect(underReplay.sinkWriter.write).toHaveBeenCalledTimes(1);
       expect(replaying.stakingUnbondingWriter.write).toHaveBeenCalledTimes(1);
       expect(replaying.stakeChangeWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.validatorPowerWriter.write).toHaveBeenCalledTimes(1);
       expect(replaying.sinkWriter.write).not.toHaveBeenCalled();
     });
 
@@ -579,6 +582,15 @@ describe(BlockCommitterService.name, () => {
       ]);
       expect(accountIds.get("akash1staker")).toBeDefined();
       expect(accountIds.get("akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg")).toBeDefined();
+    });
+
+    it("hands the validator power writer the power each validator ended the batch's days with", async () => {
+      const { committer, validatorPowerWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const blocks = [10, 11].map(height => ({ ...buildBlock([MSG_SEND], height), validatorPowers: [{ hexAddress: "AA", power: height * 100 }] }));
+
+      await committer.commitBatch(blocks, { stream: "sync" });
+
+      expect(validatorPowerWriter.write).toHaveBeenCalledWith(expect.anything(), [{ hexAddress: "AA", day: "2026-08-11", power: 1100, height: 11 }]);
     });
 
     it("hands the network stats writer the batch blocks and the akash writer's deltas", async () => {
@@ -1221,6 +1233,7 @@ describe(BlockCommitterService.name, () => {
     const sinkWriter = mock<SinkWriter>();
     const stakingUnbondingWriter = mock<StakingUnbondingWriter>();
     const stakeChangeWriter = mock<StakeChangeWriter>();
+    const validatorPowerWriter = mock<ValidatorPowerWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const signaturesWriter = mock<BlockSignaturesWriter>();
@@ -1246,6 +1259,7 @@ describe(BlockCommitterService.name, () => {
       sinkWriter,
       stakingUnbondingWriter,
       stakeChangeWriter,
+      validatorPowerWriter,
       eventsWriter,
       signaturesWriter,
       networkStatsWriter,
@@ -1272,6 +1286,7 @@ describe(BlockCommitterService.name, () => {
       sinkWriter,
       stakingUnbondingWriter,
       stakeChangeWriter,
+      validatorPowerWriter,
       eventsWriter,
       signaturesWriter,
       networkStatsWriter,
@@ -1318,6 +1333,7 @@ describe(BlockCommitterService.name, () => {
       ],
       blockEvents: tx?.blockEvents ?? [],
       explorerBlockEvents: [],
+      validatorPowers: [],
       lastCommit: null
     };
   }
