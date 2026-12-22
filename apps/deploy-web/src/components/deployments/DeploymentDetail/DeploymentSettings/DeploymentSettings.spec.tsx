@@ -61,14 +61,14 @@ describe(DeploymentSettings.name, () => {
   });
 
   describe("for a deployment on the team's reservation", () => {
-    it("shows the reservation in billing, without a runtime limit of its own, asking with the deployment's leases", () => {
+    it("shows the reservation in billing, without a runtime limit of its own, asking with the deployment's dseq and leases", () => {
       const { useDeploymentReservation, ReservedDeploymentBilling, leases } = setup({ isSignedIn: true, reservation: RESERVATION });
 
-      expect(useDeploymentReservation).toHaveBeenCalledWith(leases);
+      expect(useDeploymentReservation).toHaveBeenCalledWith("1786440078202", leases);
       expect(screen.getByText("Billing")).toBeInTheDocument();
       expect(screen.getByText("reserved-billing")).toBeInTheDocument();
       expect(screen.queryByText("billing-section")).not.toBeInTheDocument();
-      expect(ReservedDeploymentBilling.mock.lastCall?.[0]).toEqual({ reservation: RESERVATION, leases, hasRuntimeLimit: false });
+      expect(ReservedDeploymentBilling.mock.lastCall?.[0]).toEqual({ reservation: RESERVATION, gpuCount: 6, hasRuntimeLimit: false });
     });
 
     it("keeps the runtime limit section under the reservation when the deployment has a limit set", () => {
@@ -122,7 +122,9 @@ describe(DeploymentSettings.name, () => {
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useDeploymentSettingQuery>>(), { data: input.isLoadingSettings ? undefined : settings });
     const DeploymentBillingSection: typeof DEPENDENCIES.DeploymentBillingSection = vi.fn(() => <div>billing-section</div>);
     const ReservedDeploymentBilling = vi.fn<typeof DEPENDENCIES.ReservedDeploymentBilling>(() => <div>reserved-billing</div>);
-    const useDeploymentReservation = vi.fn<typeof DEPENDENCIES.useDeploymentReservation>(() => input.reservation);
+    const useDeploymentReservation = vi.fn<typeof DEPENDENCIES.useDeploymentReservation>(() =>
+      input.reservation ? { reservation: input.reservation, gpuCount: 6 } : undefined
+    );
     const DeploymentNotificationsSection = vi.fn<typeof DEPENDENCIES.DeploymentNotificationsSection>(props => (
       <div>notifications:{String(props.isEnabled)}</div>
     ));

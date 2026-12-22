@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import type { LeaseDto } from "@src/types/deployment";
+import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
 import type { DEPENDENCIES } from "./useReservedDeployments";
 import { useActiveReservations, useDeploymentReservation } from "./useReservedDeployments";
 
@@ -27,31 +27,59 @@ describe("useReservedDeployments", () => {
   });
 
   describe(useDeploymentReservation.name, () => {
-    it("finds the reservation on the provider of the deployment's live GPU lease", () => {
-      const { result } = setup({ reservations: [RESERVATION], leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount: 8 })] });
-      expect(result.current.ofDeployment).toBe(RESERVATION);
+    it("puts the deployment on the reservation of its live GPU lease's provider, with its GPUs", () => {
+      const { result } = setup({ reservations: [RESERVATION], leases: [gpuLease(8)] });
+      expect(result.current.ofDeployment).toEqual({ reservation: RESERVATION, gpuCount: 8 });
     });
 
-    it("finds none without leases or with the flag off", () => {
+    it("leaves the deployment off once older active deployments have taken every reserved GPU", () => {
+      const reservation = { ...RESERVATION, gpuCount: 8 };
+      const older = mock<ListedDeploymentDto>({ dseq: "5", leases: [gpuLease(8)] });
+
+      expect(setup({ reservations: [reservation], leases: [gpuLease(8)], activeDeployments: [older] }).result.current.ofDeployment).toBeUndefined();
+    });
+
+    it("counts the deployment's own leases over the copy the list holds", () => {
+      const stale = mock<ListedDeploymentDto>({ dseq: DSEQ, leases: [gpuLease(32)] });
+      expect(setup({ reservations: [RESERVATION], leases: [gpuLease(4)], activeDeployments: [stale] }).result.current.ofDeployment?.gpuCount).toBe(4);
+    });
+
+    it("finds none without leases, with the flag off or before the active deployments load", () => {
       expect(setup({ reservations: [RESERVATION], leases: null }).result.current.ofDeployment).toBeUndefined();
-      expect(
-        setup({ reservations: [RESERVATION], isEnabled: false, leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount: 8 })] }).result.current
-          .ofDeployment
-      ).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], isEnabled: false, leases: [gpuLease(8)] }).result.current.ofDeployment).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], leases: [gpuLease(8)], activeDeployments: null }).result.current.ofDeployment).toBeUndefined();
+    });
+
+    it("asks for the active deployments only while a reservation is active", () => {
+      expect(setup({ reservations: [UPCOMING], leases: [gpuLease(8)] }).useDeploymentsListQuery).toHaveBeenCalledWith(
+        { state: "active", search: "", skip: 0, limit: 100 },
+        { enabled: false }
+      );
+      expect(setup({ reservations: [RESERVATION], leases: [gpuLease(8)] }).useDeploymentsListQuery).toHaveBeenCalledWith(expect.anything(), { enabled: true });
     });
   });
 
-  function setup(input: { reservations?: TeamReservation[]; isEnabled?: boolean; leases?: LeaseDto[] | null }) {
+  function setup(input: {
+    reservations?: TeamReservation[];
+    isEnabled?: boolean;
+    leases?: LeaseDto[] | null;
+    activeDeployments?: ListedDeploymentDto[] | null;
+  }) {
+    const page =
+      input.activeDeployments === null ? undefined : { deployments: input.activeDeployments ?? [], total: null, hasNextPage: false, isSearchTooBroad: false };
+    const useDeploymentsListQuery = vi.fn(() => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useDeploymentsListQuery>>(), { data: page }));
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
       useTeamReservationsQuery: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: input.reservations }),
-      useNow: () => new Date("2026-12-18T12:00:00.000Z")
+      useNow: () => new Date("2026-12-18T12:00:00.000Z"),
+      useDeploymentsListQuery
     };
 
-    return renderHook(() => ({
+    const rendered = renderHook(() => ({
       active: useActiveReservations(dependencies),
-      ofDeployment: useDeploymentReservation(input.leases, dependencies)
+      ofDeployment: useDeploymentReservation(DSEQ, input.leases, dependencies)
     }));
+    return { ...rendered, useDeploymentsListQuery };
   }
 });
 
@@ -66,3 +94,9 @@ const RESERVATION: TeamReservation = {
 };
 
 const UPCOMING: TeamReservation = { ...RESERVATION, id: "reservation-2", startsAt: "2027-01-01" };
+
+const DSEQ = "10";
+
+function gpuLease(gpuAmount: number) {
+  return mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount });
+}

@@ -62,7 +62,7 @@ export const DeploymentCard: FC<DeploymentCardProps> = ({
 }) => {
   const { leases, workload, endpoints, isLoadingEndpoints, unreachableReason } = d.useDeploymentReachability({ deployment, providers });
   const status = d.useDeploymentStatus({ dseq: deployment.dseq, state: deployment.state, leases, workload });
-  const reservation = d.useDeploymentReservation(leases);
+  const reservation = d.useDeploymentReservation(deployment.dseq, leases)?.reservation;
   const [isShowingEndpoints, setIsShowingEndpoints] = useState(false);
   const toggleEndpoints = () => setIsShowingEndpoints(current => !current);
   /** Endpoints can drop below the count that draws the toggle while the panel is open, which would strand it with nothing left to close it. */

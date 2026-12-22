@@ -3,7 +3,7 @@ import type { FC } from "react";
 
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { ReservedDeploymentBilling } from "@src/components/reservations/ReservedDeploymentBilling";
-import { describeGpus, reservedGpuCount } from "@src/components/reservations/reservedDeployments";
+import { describeGpus } from "@src/components/reservations/reservedDeployments";
 import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
 import { useUser } from "@src/hooks/useUser";
@@ -38,15 +38,16 @@ export const DeploymentSettings: FC<DeploymentSettingsProps> = ({ deployment, le
   const { canManage } = d.useCanManageDeployment(deployment.dseq);
   const { data: settings } = d.useDeploymentSettingQuery({ dseq: deployment.dseq });
   const showsBillingSection = !!settings?.runtimeLimitHours;
-  const reservation = d.useDeploymentReservation(leases);
-  const reservedGpus = reservation && describeGpus(reservedGpuCount(reservation, leases ?? []), reservation.gpuModel);
+  const reserved = d.useDeploymentReservation(deployment.dseq, leases);
+  const reservation = reserved?.reservation;
+  const reservedGpus = reserved && describeGpus(reserved.gpuCount, reserved.reservation.gpuModel);
 
   return (
     <div className="space-y-7">
       {(showsBillingSection || reservation) && canManage && (
         <SettingsSection title="Billing">
           <div className="space-y-4">
-            {reservation && <d.ReservedDeploymentBilling reservation={reservation} leases={leases ?? []} hasRuntimeLimit={showsBillingSection} />}
+            {reserved && <d.ReservedDeploymentBilling reservation={reserved.reservation} gpuCount={reserved.gpuCount} hasRuntimeLimit={showsBillingSection} />}
             {showsBillingSection && <d.DeploymentBillingSection deployment={deployment} leases={leases} onFundsChanged={onDeploymentChange} />}
           </div>
         </SettingsSection>

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
-import type { LeaseDto } from "@src/types/deployment";
 import { ReservedDeploymentBilling } from "./ReservedDeploymentBilling";
 
 import { render, screen } from "@testing-library/react";
@@ -28,8 +26,7 @@ describe(ReservedDeploymentBilling.name, () => {
   });
 
   function setup(input: { hasRuntimeLimit: boolean }) {
-    const leases = [mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount: 6 })];
-    return render(<ReservedDeploymentBilling reservation={RESERVATION} leases={leases} hasRuntimeLimit={input.hasRuntimeLimit} />);
+    return render(<ReservedDeploymentBilling reservation={RESERVATION} gpuCount={6} hasRuntimeLimit={input.hasRuntimeLimit} />);
   }
 });
 

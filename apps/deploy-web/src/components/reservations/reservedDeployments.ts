@@ -11,23 +11,48 @@ export function isReservationActive(reservation: Pick<TeamReservation, "startsAt
   return new Date(reservation.startsAt).getTime() <= now.getTime() && !hasEnded(reservation.endsAt, now);
 }
 
-/** A reservation holds GPUs only, so a lease that runs none is paid from escrow even on the reserved provider. */
-function isOnReservedProvider(lease: ReservationLease, reservation: Pick<TeamReservation, "providerAddress">): boolean {
-  return isLeaseLive(lease) && lease.provider === reservation.providerAddress && (lease.gpuAmount ?? 0) > 0;
-}
-
-/** A stand-in until deployments carry their reservation: a live GPU lease on an active reservation's provider puts it on that reservation. */
-export function reservationOfDeployment(reservations: TeamReservation[], leases: ReservationLease[], now: Date): TeamReservation | undefined {
-  return reservations.find(reservation => isReservationActive(reservation, now) && leases.some(lease => isOnReservedProvider(lease, reservation)));
-}
-
 export function reservedGpuCount(reservation: Pick<TeamReservation, "providerAddress">, leases: ReservationLease[]): number {
-  return leases.filter(lease => isOnReservedProvider(lease, reservation)).reduce((sum, lease) => sum + (lease.gpuAmount ?? 0), 0);
+  return leases.filter(lease => isLeaseLive(lease) && lease.provider === reservation.providerAddress).reduce((sum, lease) => sum + (lease.gpuAmount ?? 0), 0);
 }
 
-export function freeGpuCount(reservation: Pick<TeamReservation, "providerAddress" | "gpuCount">, leasesByDeployment: ReservationLease[][]): number {
-  const inUse = leasesByDeployment.reduce((sum, leases) => sum + reservedGpuCount(reservation, leases), 0);
-  return Math.max(0, reservation.gpuCount - inUse);
+export type ReservedDeployment = { reservation: TeamReservation; gpuCount: number };
+
+type AllocatedDeployment = { dseq: string; leases: ReservationLease[] };
+
+/**
+ * A stand-in until deployments carry their reservation: the oldest deployments first, each takes its live GPUs on a reserved provider
+ * from the first active reservation there with room for all of them. A deployment that fits nowhere pays from escrow.
+ */
+export function allocateReservations(activeReservations: TeamReservation[], deployments: AllocatedDeployment[]): Map<string, ReservedDeployment> {
+  const free = new Map(activeReservations.map(reservation => [reservation.id, reservation.gpuCount]));
+  const allocation = new Map<string, ReservedDeployment>();
+
+  for (const deployment of [...deployments].sort(byDseq)) {
+    for (const reservation of activeReservations) {
+      const gpuCount = reservedGpuCount(reservation, deployment.leases);
+      const room = free.get(reservation.id) ?? 0;
+      // A reservation holds GPUs only, so a deployment that runs none there is paid from escrow.
+      if (gpuCount > 0 && gpuCount <= room) {
+        free.set(reservation.id, room - gpuCount);
+        allocation.set(deployment.dseq, { reservation, gpuCount });
+        break;
+      }
+    }
+  }
+
+  return allocation;
+}
+
+/** Dseqs are block heights written without leading zeros, so the shorter one is older. */
+function byDseq(a: AllocatedDeployment, b: AllocatedDeployment): number {
+  return a.dseq.length - b.dseq.length || a.dseq.localeCompare(b.dseq);
+}
+
+export function freeGpuCount(reservation: Pick<TeamReservation, "id" | "gpuCount">, allocation: Map<string, ReservedDeployment>): number {
+  const inUse = [...allocation.values()]
+    .filter(allocated => allocated.reservation.id === reservation.id)
+    .reduce((sum, allocated) => sum + allocated.gpuCount, 0);
+  return reservation.gpuCount - inUse;
 }
 
 export function describeGpus(count: number, gpuModel: string): string {

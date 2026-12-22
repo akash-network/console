@@ -7,19 +7,22 @@ import Link from "next/link";
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import { UrlService } from "@src/utils/urlUtils";
 import { describeHardware } from "./reservationFormat";
-import { freeGpuCount } from "./reservedDeployments";
+import { allocateReservations, freeGpuCount } from "./reservedDeployments";
 import { useActiveReservations } from "./useReservedDeployments";
 
 export const DEPENDENCIES = { useActiveReservations };
 
 type Props = { deployments: ListedDeploymentDto[]; dependencies?: typeof DEPENDENCIES };
 
-/** Free GPUs are a preview: they subtract only the deployments this page has loaded, matched to the reservation by provider. */
+/** Free GPUs are a preview: they subtract only the deployments this page has loaded, each counted against one reservation of its provider. */
 export const ProjectReservationStrip: FC<Props> = ({ deployments, dependencies: d = DEPENDENCIES }) => {
   const reservations = d.useActiveReservations();
   if (!reservations.length) return null;
 
-  const leasesByDeployment = deployments.map(deployment => deployment.leases ?? []);
+  const allocation = allocateReservations(
+    reservations,
+    deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }))
+  );
 
   return (
     <div className="mb-4 space-y-2">
@@ -31,7 +34,7 @@ export const ProjectReservationStrip: FC<Props> = ({ deployments, dependencies: 
           <span className="min-w-0 flex-1">
             <span className="font-semibold">{describeHardware(reservation)}</span>{" "}
             <span className="text-muted-foreground">
-              · {freeGpuCount(reservation, leasesByDeployment)} of {reservation.gpuCount} GPUs free now
+              · {freeGpuCount(reservation, allocation)} of {reservation.gpuCount} GPUs free now
             </span>
           </span>
           <Badge variant="outline">Preview data</Badge>

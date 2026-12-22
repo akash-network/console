@@ -32,14 +32,14 @@ describe(DeploymentDetailHeader.name, () => {
     expect(screen.getByText("breadcrumb")).toBeInTheDocument();
   });
 
-  it("titles the hardware with the reservation the deployment runs on, asking with its leases", () => {
-    const useDeploymentReservation = vi.fn(() => mock<TeamReservation>({ gpuCount: 32, gpuModel: "H100" }));
+  it("titles the hardware with the reservation the deployment runs on, asking with its dseq and leases", () => {
+    const useDeploymentReservation = vi.fn(() => ({ reservation: mock<TeamReservation>({ gpuCount: 32, gpuModel: "H100" }), gpuCount: 8 }));
     const leases = [mock<LeaseDto>({ id: "1", provider: "akash1provider", state: "active" })];
     setup({ leases, dependencies: { useDeploymentReservation } });
 
     expect(screen.getByText("HARDWARE · ON 32× H100")).toBeInTheDocument();
     expect(screen.getByText("Included in the reservation")).toBeInTheDocument();
-    expect(useDeploymentReservation).toHaveBeenCalledWith(leases);
+    expect(useDeploymentReservation).toHaveBeenCalledWith("1786440078202", leases);
   });
 
   it("titles no hardware and shows no included cost for a deployment off any reservation", () => {

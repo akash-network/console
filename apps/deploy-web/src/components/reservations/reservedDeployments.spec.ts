@@ -3,7 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
-import { describeGpus, freeGpuCount, isReservationActive, reservationOfDeployment, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
+import { allocateReservations, describeGpus, freeGpuCount, isReservationActive, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
 
 describe("reservedDeployments", () => {
   describe(isReservationActive.name, () => {
@@ -18,24 +18,66 @@ describe("reservedDeployments", () => {
     });
   });
 
-  describe(reservationOfDeployment.name, () => {
-    it("finds the active reservation on the provider of a live lease", () => {
+  describe(allocateReservations.name, () => {
+    it("puts a deployment on the reservation of the provider its live GPU lease runs on", () => {
       const other = { ...RESERVATION, id: "reservation-2", providerAddress: "akash1other" };
 
-      expect(reservationOfDeployment([other, RESERVATION], [lease({ provider: "akash1provider" })], NOW)).toBe(RESERVATION);
-      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", state: "reclaiming" })], NOW)).toBe(RESERVATION);
+      expect(allocateReservations([other, RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 4 })])]).get("1")).toEqual({
+        reservation: RESERVATION,
+        gpuCount: 4
+      });
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", state: "reclaiming" })])]).get("1")?.reservation).toBe(
+        RESERVATION
+      );
     });
 
-    it("finds none for another provider, a closed lease, no lease or a reservation that is not active", () => {
-      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1other" })], NOW)).toBeUndefined();
-      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", state: "closed" })], NOW)).toBeUndefined();
-      expect(reservationOfDeployment([RESERVATION], [], NOW)).toBeUndefined();
-      expect(reservationOfDeployment([{ ...RESERVATION, startsAt: "2027-01-01" }], [lease({ provider: "akash1provider" })], NOW)).toBeUndefined();
+    it("leaves out a deployment on another provider, with a closed lease or no lease", () => {
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1other" })])]).size).toBe(0);
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", state: "closed" })])]).size).toBe(0);
+      expect(allocateReservations([RESERVATION], [deployment("1", [])]).size).toBe(0);
     });
 
-    it("finds none for a live lease on the reservation's provider that runs no GPU", () => {
-      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", gpuAmount: 0 })], NOW)).toBeUndefined();
-      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", gpuAmount: undefined })], NOW)).toBeUndefined();
+    it("leaves out a deployment whose live lease on the reserved provider runs no GPU", () => {
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 0 })])]).size).toBe(0);
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: undefined })])]).size).toBe(0);
+    });
+
+    it("puts a deployment on the reservation only while its GPUs fit in what the earlier deployments left", () => {
+      const reservation = { ...RESERVATION, gpuCount: 8 };
+      const allocation = allocateReservations(
+        [reservation],
+        [
+          { dseq: "100", leases: [lease({ provider: "akash1provider", gpuAmount: 4 })] },
+          { dseq: "20", leases: [lease({ provider: "akash1provider", gpuAmount: 4 })] },
+          { dseq: "19", leases: [lease({ provider: "akash1provider", gpuAmount: 4 })] }
+        ]
+      );
+
+      expect(allocation.get("19")).toEqual({ reservation, gpuCount: 4 });
+      expect(allocation.get("20")).toEqual({ reservation, gpuCount: 4 });
+      expect(allocation.has("100")).toBe(false);
+    });
+
+    it("never puts more GPUs on a reservation than it holds", () => {
+      const reservation = { ...RESERVATION, gpuCount: 8 };
+      expect(allocateReservations([reservation], [{ dseq: "1", leases: [lease({ provider: "akash1provider", gpuAmount: 16 })] }]).has("1")).toBe(false);
+    });
+
+    it("takes a deployment's GPUs from one reservation once, the first with room", () => {
+      const first = { ...RESERVATION, gpuCount: 4 };
+      const second = { ...RESERVATION, id: "reservation-2", gpuCount: 8 };
+      const allocation = allocateReservations(
+        [first, second],
+        [
+          { dseq: "1", leases: [lease({ provider: "akash1provider", gpuAmount: 4 })] },
+          { dseq: "2", leases: [lease({ provider: "akash1provider", gpuAmount: 6 })] }
+        ]
+      );
+
+      expect(allocation.get("1")).toEqual({ reservation: first, gpuCount: 4 });
+      expect(allocation.get("2")).toEqual({ reservation: second, gpuCount: 6 });
+      expect(freeGpuCount(first, allocation)).toBe(0);
+      expect(freeGpuCount(second, allocation)).toBe(2);
     });
   });
 
@@ -54,15 +96,14 @@ describe("reservedDeployments", () => {
   });
 
   describe(freeGpuCount.name, () => {
-    it("takes the GPUs in use across deployments from the reserved count", () => {
-      expect(freeGpuCount(RESERVATION, [[lease({ provider: "akash1provider", gpuAmount: 6 })], [lease({ provider: "akash1provider", gpuAmount: 2 })]])).toBe(
-        24
+    it("takes the GPUs of the deployments on the reservation from its count", () => {
+      const allocation = allocateReservations(
+        [RESERVATION],
+        [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 6 })]), deployment("2", [lease({ provider: "akash1provider", gpuAmount: 2 })])]
       );
-      expect(freeGpuCount(RESERVATION, [])).toBe(32);
-    });
 
-    it("never goes below zero", () => {
-      expect(freeGpuCount(RESERVATION, [[lease({ provider: "akash1provider", gpuAmount: 40 })]])).toBe(0);
+      expect(freeGpuCount(RESERVATION, allocation)).toBe(24);
+      expect(freeGpuCount(RESERVATION, new Map())).toBe(32);
     });
   });
 
@@ -97,6 +138,10 @@ const RESERVATION: TeamReservation = {
   endsAt: "2027-12-31",
   monthlyFeeCents: 100
 };
+
+function deployment(dseq: string, leases: ReturnType<typeof lease>[]) {
+  return { dseq, leases };
+}
 
 function lease(input: { provider: string; state?: string; gpuAmount?: number }) {
   return { state: "active", gpuAmount: 1, ...input };

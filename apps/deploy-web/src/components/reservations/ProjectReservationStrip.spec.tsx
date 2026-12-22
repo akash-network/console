@@ -13,10 +13,10 @@ describe(ProjectReservationStrip.name, () => {
     setup({
       reservations: [RESERVATION],
       deployments: [
-        deployment([lease({ provider: "akash1provider", gpuAmount: 6 })]),
-        deployment([lease({ provider: "akash1provider", gpuAmount: 2 })]),
-        deployment([lease({ provider: "akash1other", gpuAmount: 4 })]),
-        mock<ListedDeploymentDto>({ leases: undefined })
+        deployment("1", [lease({ provider: "akash1provider", gpuAmount: 6 })]),
+        deployment("2", [lease({ provider: "akash1provider", gpuAmount: 2 })]),
+        deployment("3", [lease({ provider: "akash1other", gpuAmount: 4 })]),
+        mock<ListedDeploymentDto>({ dseq: "4", leases: undefined })
       ]
     });
 
@@ -33,8 +33,21 @@ describe(ProjectReservationStrip.name, () => {
     expect(screen.getByText("· 8 of 8 GPUs free now")).toBeInTheDocument();
   });
 
+  it("takes a deployment's GPUs from one reservation only when two reservations share its provider", () => {
+    setup({
+      reservations: [
+        { ...RESERVATION, gpuCount: 8 },
+        { ...RESERVATION, id: "reservation-2", gpuCount: 8 }
+      ],
+      deployments: [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 4 })])]
+    });
+
+    expect(screen.getByText("· 4 of 8 GPUs free now")).toBeInTheDocument();
+    expect(screen.getByText("· 8 of 8 GPUs free now")).toBeInTheDocument();
+  });
+
   it("draws nothing without an active reservation", () => {
-    const { container } = setup({ reservations: [], deployments: [deployment([lease({ provider: "akash1provider", gpuAmount: 6 })])] });
+    const { container } = setup({ reservations: [], deployments: [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 6 })])] });
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -58,6 +71,6 @@ function lease(input: { provider: string; gpuAmount: number }) {
   return mock<LeaseDto>({ state: "active", ...input });
 }
 
-function deployment(leases: LeaseDto[]) {
-  return mock<ListedDeploymentDto>({ leases });
+function deployment(dseq: string, leases: LeaseDto[]) {
+  return mock<ListedDeploymentDto>({ dseq, leases });
 }

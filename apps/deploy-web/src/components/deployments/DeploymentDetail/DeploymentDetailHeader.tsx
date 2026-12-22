@@ -110,7 +110,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
   const teeTypes = d.useDeclaredTeeTypes(deployment);
   const interconnect = d.useDeclaredGpuInterconnect(deployment);
   const { canManage } = d.useCanManageDeployment(deployment.dseq);
-  const reservation = d.useDeploymentReservation(leases);
+  const reservation = d.useDeploymentReservation(deployment.dseq, leases)?.reservation;
 
   const liveLeases = useMemo(() => leases?.filter(isLeaseLive) ?? [], [leases]);
   const liveLeaseItems = useMemo(

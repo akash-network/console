@@ -24,7 +24,7 @@ describe("DeploymentCard", () => {
     expect(screen.getByText("project chip")).toBeInTheDocument();
   });
 
-  it("names the provider of a deployment on the team's reservation, asking with the card's leases", () => {
+  it("names the provider of a deployment on the team's reservation, asking with the card's dseq and leases", () => {
     const leases = [mock<LeaseDto>({ provider: "akash1provider", state: "active" })];
     const { useDeploymentReservation } = setup({
       deployment: { dseq: "100" },
@@ -33,7 +33,7 @@ describe("DeploymentCard", () => {
       providers: [mock<ApiProviderList>({ owner: "akash1provider", hostUri: "https://provider.example.com:8443" })]
     });
 
-    expect(useDeploymentReservation).toHaveBeenCalledWith(leases);
+    expect(useDeploymentReservation).toHaveBeenCalledWith("100", leases);
     expect(screen.getByText("provider.example.com")).toBeInTheDocument();
   });
 
@@ -339,7 +339,9 @@ describe("DeploymentCard", () => {
     const DeploymentGitSource = vi.fn<typeof DEPENDENCIES.DeploymentGitSource>(() => <span>git source</span>);
     const DeploymentBadges = vi.fn<typeof DEPENDENCIES.DeploymentBadges>(() => <div>badges</div>);
     const providers = input.providers ?? [];
-    const useDeploymentReservation = vi.fn<typeof DEPENDENCIES.useDeploymentReservation>(() => input.reservation);
+    const useDeploymentReservation = vi.fn<typeof DEPENDENCIES.useDeploymentReservation>(() =>
+      input.reservation ? { reservation: input.reservation, gpuCount: 8 } : undefined
+    );
     const onSelect = vi.fn();
     const deployment = { state: "active", cpuAmount: 1, memoryAmount: 1, storageAmount: 1, ...input.deployment } as ListedDeploymentDto;
 
