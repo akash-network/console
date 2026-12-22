@@ -2,7 +2,7 @@ import type { TemplateHardware } from "@akashnetwork/http-sdk";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 
-/** Mocks: deployments don't use the reservation wallet yet, so free GPUs, provider features and template fit derive from the real reservations. */
+/** Mocks: deployments don't use the reservation wallet yet, so every reserved GPU shows as free and provider features are made up per address. */
 export const PROVIDER_FEATURES = ["GPU interconnect", "Persistent storage", "Confidential compute", "IP endpoints"] as const;
 
 export type ProviderFeature = (typeof PROVIDER_FEATURES)[number];
