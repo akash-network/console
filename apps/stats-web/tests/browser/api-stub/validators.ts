@@ -1,14 +1,96 @@
-import type { Validator } from "@/services/explorer-api/explorer-api.service";
+import type { BlockSignature, Validator, ValidatorDetail } from "@/services/explorer-api/explorer-api.service";
+import type { ValidatorDetail as ConsoleApiValidatorDetail } from "@/types";
 
 const UPTIME_WINDOW = 10_000;
 
-export const EXPLORER_VALIDATORS: Validator[] = [
+const EXPLORER_VALIDATORS: Validator[] = [
   validatorOf("Aurora Validators", { tokens: "30000000000000", votingPowerShare: 0.3, commission: "0.050000000000000000", cast: 17, missed: 0 }),
   validatorOf("Borealis", { tokens: "25000000000000", votingPowerShare: 0.25, commission: "0.010000000000000000", cast: 173, missed: 25 }),
   validatorOf("Cirrus", { tokens: "24000000000000", votingPowerShare: 0.24, commission: "0.200000000000000000", cast: 90, missed: 1200 }),
   validatorOf("Drizzle", { tokens: "21000000000000", votingPowerShare: 0.21, commission: "0.100000000000000000", cast: 0, missed: 3 }),
   validatorOf("Eclipse", { tokens: "4000000000", votingPowerShare: null, commission: "0.030000000000000000", cast: 40, missed: null })
 ];
+
+const LATEST_COMMIT = 30_074_277;
+const PROPOSED_BLOCK_COUNT = 12;
+
+const VALIDATOR_DETAILS: ValidatorDetail[] = [
+  detailOf(EXPLORER_VALIDATORS[1], {
+    details: "Runs from the north",
+    website: "borealis.example",
+    signatures: ["commit", "missed", "nil", "commit"],
+    outstandingRewards: [{ denom: "uakt", amount: "1500000.250000000000000000" }],
+    accumulatedCommission: []
+  }),
+  detailOf(EXPLORER_VALIDATORS[4], {
+    inactiveSince: "2026-12-03T10:00:00.000Z",
+    signatures: ["none", "none"],
+    outstandingRewards: null,
+    accumulatedCommission: null
+  })
+];
+
+export const EXPLORER_VALIDATOR_RESPONSES = {
+  "/explorer/v1/validators": { data: EXPLORER_VALIDATORS },
+  ...Object.fromEntries(
+    VALIDATOR_DETAILS.flatMap(validator => [
+      [`/explorer/v1/validators/${validator.operatorAddress}`, { data: validator }],
+      [`/explorer/v1/validators/${validator.operatorAddress}/blocks`, validator.status === "bonded" ? listBlocks : { data: { blocks: [], nextCursor: null } }],
+      [`/v1/validators/${validator.operatorAddress}`, toConsoleApiValidator(validator)]
+    ])
+  )
+};
+
+function listBlocks(searchParams: URLSearchParams) {
+  const before = Number(searchParams.get("before") ?? Infinity);
+  const limit = Number(searchParams.get("limit"));
+  const heights = Array.from({ length: PROPOSED_BLOCK_COUNT }, (_, index) => LATEST_COMMIT - index * 70).filter(height => height < before);
+  const blocks = heights.slice(0, limit).map(height => ({ height, datetime: "2026-12-22T18:00:00.000Z", hash: "6E57F98308619A8A", transactionCount: 5 }));
+
+  return { data: { blocks, nextCursor: heights.length > limit ? blocks[limit - 1].height : null } };
+}
+
+function detailOf(
+  validator: Validator,
+  {
+    signatures,
+    ...detail
+  }: Partial<ValidatorDetail> & Pick<ValidatorDetail, "outstandingRewards" | "accumulatedCommission"> & { signatures: BlockSignature["signature"][] }
+): ValidatorDetail {
+  return {
+    ...validator,
+    details: null,
+    securityContact: null,
+    minSelfDelegation: "1",
+    unbondingHeight: null,
+    unbondingTime: null,
+    inactiveSince: null,
+    selfDelegation: "6000000",
+    delegatorCount: 3085,
+    recentBlocks: {
+      window: UPTIME_WINDOW,
+      proposed: PROPOSED_BLOCK_COUNT,
+      signatures: signatures.map((signature, index) => ({ height: LATEST_COMMIT - index, signature, proposed: index === 0 && signature === "commit" }))
+    },
+    ...detail
+  };
+}
+
+function toConsoleApiValidator({ operatorAddress, moniker, tokens }: ValidatorDetail): ConsoleApiValidatorDetail {
+  return {
+    rank: 1,
+    operatorAddress,
+    address: operatorAddress,
+    moniker: moniker ?? "",
+    votingPower: Number(tokens),
+    commission: 0.01,
+    maxCommission: 0.2,
+    maxCommissionChange: 0.01,
+    identity: "",
+    description: "The previous page",
+    website: ""
+  };
+}
 
 function validatorOf(
   moniker: string,

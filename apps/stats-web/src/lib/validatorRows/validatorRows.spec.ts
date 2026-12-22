@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ValidatorRow } from "./validatorRows";
-import { countValidatorsToHalt, searchValidatorRows, sortValidatorRows, toValidatorRows } from "./validatorRows";
+import { averageValidatorRows, countValidatorsToHalt, searchValidatorRows, sortValidatorRows, toValidatorRows } from "./validatorRows";
 
 import type { Validator } from "@/services/explorer-api/explorer-api.service";
 
@@ -122,6 +122,25 @@ describe(sortValidatorRows.name, () => {
     sortValidatorRows(rows, { key: "moniker", isDescending: false });
 
     expect(rows.map(({ moniker }) => moniker)).toEqual(["b", "c", "a"]);
+  });
+});
+
+describe(averageValidatorRows.name, () => {
+  it("averages each figure over the validators it is known for", () => {
+    const averages = averageValidatorRows([
+      rowOf({ commission: 0.1, apr: 0.04, voteShare: 0.5, votesPossible: 10, uptime: 1 }),
+      rowOf({ commission: 0.3, apr: 0.02, voteShare: 1, votesPossible: 1, uptime: 0.5 }),
+      rowOf({ commission: 0.2, apr: undefined, voteShare: 0, votesPossible: 0, uptime: undefined })
+    ]);
+
+    expect(averages.commission).toBeCloseTo(0.2);
+    expect(averages.apr).toBeCloseTo(0.03);
+    expect(averages.voteShare).toBe(0.75);
+    expect(averages.uptime).toBe(0.75);
+  });
+
+  it("knows no average without validators", () => {
+    expect(averageValidatorRows([])).toEqual({ commission: undefined, apr: undefined, voteShare: undefined, uptime: undefined });
   });
 });
 

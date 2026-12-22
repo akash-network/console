@@ -80,6 +80,23 @@ export function sortValidatorRows(rows: ValidatorRow[], { key, isDescending }: V
   });
 }
 
+export type ValidatorAverages = Record<"commission" | "apr" | "voteShare" | "uptime", number | undefined>;
+
+export function averageValidatorRows(rows: ValidatorRow[]): ValidatorAverages {
+  return {
+    commission: averageOf(rows.map(({ commission }) => commission)),
+    apr: averageOf(rows.map(({ apr }) => apr)),
+    voteShare: averageOf(rows.filter(({ votesPossible }) => votesPossible > 0).map(({ voteShare }) => voteShare)),
+    uptime: averageOf(rows.map(({ uptime }) => uptime))
+  };
+}
+
+function averageOf(values: Array<number | undefined>) {
+  const known = values.filter(value => value !== undefined);
+
+  return known.length > 0 ? known.reduce((sum, value) => sum + value, 0) / known.length : undefined;
+}
+
 export function countValidatorsToHalt(rows: ValidatorRow[]) {
   const index = rows.findIndex(({ cumulativeShare }) => cumulativeShare > HALTING_SHARE);
 

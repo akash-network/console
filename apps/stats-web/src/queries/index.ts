@@ -13,5 +13,6 @@ export * from "./useSinkTransfers";
 export * from "./useSinkUnbondings";
 export * from "./useGpuPrices";
 export * from "./useExplorerValidatorsQuery";
+export * from "./useValidatorQuery";
 export * from "./useProposalQuery";
 export * from "./useProposalsQuery";
