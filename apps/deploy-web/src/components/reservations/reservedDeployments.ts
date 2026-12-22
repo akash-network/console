@@ -21,7 +21,7 @@ type AllocatedDeployment = { dseq: string; leases: ReservationLease[] };
 
 /**
  * A stand-in until deployments carry their reservation: the oldest deployments first, each takes its live GPUs on a reserved provider
- * from the first active reservation there with room for all of them. A deployment that fits nowhere pays from escrow.
+ * from the first active reservation there with room for all of them. A deployment that runs no GPU there, or fits nowhere, pays from escrow.
  */
 export function allocateReservations(activeReservations: TeamReservation[], deployments: AllocatedDeployment[]): Map<string, ReservedDeployment> {
   const free = new Map(activeReservations.map(reservation => [reservation.id, reservation.gpuCount]));
@@ -31,7 +31,6 @@ export function allocateReservations(activeReservations: TeamReservation[], depl
     for (const reservation of activeReservations) {
       const gpuCount = reservedGpuCount(reservation, deployment.leases);
       const room = free.get(reservation.id) ?? 0;
-      // A reservation holds GPUs only, so a deployment that runs none there is paid from escrow.
       if (gpuCount > 0 && gpuCount <= room) {
         free.set(reservation.id, room - gpuCount);
         allocation.set(deployment.dseq, { reservation, gpuCount });
