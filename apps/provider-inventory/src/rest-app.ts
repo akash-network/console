@@ -7,6 +7,7 @@ import { container } from "tsyringe";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import {
   bidScreeningRouter,
+  dailyStatsRouter,
   gpuSupplyRouter,
   healthzRouter,
   placementOptionsRouter,
@@ -29,6 +30,7 @@ export async function bootstrap(): Promise<void> {
   app.route("/", placementOptionsRouter);
   app.route("/", providerRouter);
   app.route("/", providerUptimeRouter);
+  app.route("/", dailyStatsRouter);
   app.onError(container.resolve(HonoErrorHandlerService).handle);
 
   await startServer(app, createOtelLogger({ context: "REST" }), process, {

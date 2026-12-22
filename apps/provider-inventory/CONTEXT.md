@@ -66,6 +66,23 @@ _Avoid_: provider version (singular — there are two)
 Where a provider's host appears to be according to the **IP geolocation database**: the IP literal `host_uri` names, or else the lowest IPv4 address its host name resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). `ip_region_code` stays null, since the database names regions without an ISO code. Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
 _Avoid_: provider region
 
+### Daily history
+
+**daily provider stats**:
+One row per **provider** and UTC day in `provider_daily_stats`: active, pending and available CPU (millicores), GPU, memory, ephemeral and persistent storage (bytes), plus lease, deployment, node and GPU node counts, and `last_seen_at`. Active and pending come from the provider's reservations; available is the free capacity summed over nodes and storage pools, where an overcommitted or unlimited (-1) node adds nothing, as in the legacy indexer. Read through `GET /v1/provider-daily-stats`, which sums a day over providers and counts two owners sharing a `host_uri` once (the one seen last).
+_Avoid_: provider snapshot, daily snapshot
+
+**daily GPU stats**:
+One row per **provider**, UTC day and GPU vendor/model in `provider_gpu_daily_stats`: GPU nodes carrying the model, GPUs of the model, and leased GPUs. A node's allocated GPUs are shared out over its GPUs, so a node mixing models leases a fraction of a GPU per model; a GPU node that reports no GPU details is filed under `Unknown`/`Unknown`. Read through `GET /v1/gpu-daily-stats`, which rounds and caps leased GPUs at the total per day and model.
+_Avoid_: gpu snapshot, gpu breakdown (the `apps/api` route built on top)
+
+**daily stats recorder**:
+The providers-sync worker's loop that writes **daily provider stats** and **daily GPU stats** for today (UTC). Self-pacing like the **enrichment loop** (runs on boot, then `PROVIDER_DAILY_STATS_INTERVAL_MS` after each run, 15 min by default). Records only providers the **prefilter** would trust (`is_online AND is_online_since IS NOT NULL`), so a row left over from a previous streamer generation is never recorded. Each run overwrites today's rows of the providers it sees, so a day keeps the last values recorded for it, the stream-fed counterpart of the legacy "last successful snapshot of the day". Never deletes a past day.
+_Avoid_: snapshot job, stats poller
+
+**day-end grace**:
+The optional `dayEndGraceMinutes` on the daily stats routes: count a provider on a day only when its `last_seen_at` is within that many minutes of the day's end (of now, for today). Mirrors the legacy provider graphs, which only count a provider whose last successful snapshot is within `PROVIDER_UPTIME_GRACE_PERIOD_MINUTES` of the day's last block. Leaving it out counts every provider recorded that day, as the legacy GPU breakdown does.
+
 ### Requests
 
 **GroupSpec**:
@@ -165,6 +182,7 @@ _Avoid_: matcher, scheduler
 - `apps/api` calls the **bid-screening proxy** for every `/v1/bid-screening` request; the proxy makes a single internal HTTP call to `apps/provider-inventory` and returns the response unchanged.
 - The legacy **provider snapshot** tables coexist; readers other than bid screening still use them.
 - **Provider versions** and **provider location** are written only by the **enrichment loop**; the **streamer** and the **discovery loop** leave those columns alone.
+- **Daily provider stats** and **daily GPU stats** are written only by the **daily stats recorder**, which reads only `provider_inventory`; they never read or write the legacy **provider snapshot** tables.
 
 ## Example dialogue
 
@@ -187,6 +205,7 @@ _Avoid_: matcher, scheduler
 ## Flagged ambiguities
 
 - **"snapshot"** was used for both the legacy historical row and the bid-screening current state. Resolved: legacy = **provider snapshot**, bid-screening = **provider inventory**.
+- **"daily stats" source: snapshot or stream?** Resolved: stream. The legacy history is an append-only **provider snapshot** per provider every 15 min (plus node, CPU, GPU and storage rows), written by its own HTTP/gRPC poll; its readers only ever use the last successful snapshot of each day. Provider inventory already holds every provider's current state from the **streamer**, so the **daily stats recorder** rolls that into one row per provider and day instead of polling providers a second time and keeping intraday rows no reader needs. Intraday history is therefore not kept, and the day's values are the last ones recorded while the provider's stream was trusted.
 - **"online"** in `provider.isOnline` (legacy) means "passed the last 15-min HTTP probe". In `provider_inventory.is_online` it means "streamer has an open `streamStatus` channel and has received at least one message since reconnect". These will diverge intentionally.
 - **"attribute"** without qualifier is ambiguous. Always say **self-attribute** or **signed-attribute** — they are independent on-chain facts and the **prefilter** treats them differently.
 - **"architecture"** without qualifier is ambiguous, and the three senses disagree on purpose. **requested** comes from the deployment, **reported** from the node's inventory, **declared** from the provider's own attribute. Precedence is reported, then declared, then `amd64` — and only a **reported** value can take a node out of the running entirely.

@@ -50,6 +50,13 @@
       "when": 1797794468181,
       "tag": "0006_add_provider_versions_and_location",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797795832694,
+      "tag": "0007_add_provider_daily_stats",
+      "breakpoints": true
     }
   ]
 }
