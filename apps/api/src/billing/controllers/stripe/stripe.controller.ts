@@ -80,6 +80,7 @@ export class StripeController {
     if (payer.user.accountStatus === "active") await this.accountStatusGuard.assertMaySpend(screenedUser);
 
     const stripeCustomerId = await this.customerService.getStripeCustomerId(payer);
+    await this.paymentRefusalService.assertMayAddPaymentMethod(stripeCustomerId);
     const isFreeTrial = !payer.team && ((await this.userWalletRepository.findOneUsedBy(payer.user.id))?.isTrialing ?? true);
 
     const setupIntent = await this.stripe.createSetupIntent(stripeCustomerId, { isFreeTrial, isCardOnly: cardOnly });

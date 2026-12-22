@@ -61,6 +61,9 @@ const PAYMENTS_PAUSED_CODE = "payments_paused";
 
 const SETUP_AUTHENTICATION_FAILURE_CODE = "setup_intent_authentication_failure";
 
+/** What Stripe answers for a setup intent the API canceled when it paused payments. */
+const SPENT_SETUP_INTENT_CODE = "setup_intent_unexpected_state";
+
 const MS_PER_MINUTE = 60_000;
 
 const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
@@ -221,7 +224,9 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const amountError = amount > 0 && amount < topUpMinAmountUsd ? `Minimum amount is $${topUpMinAmountUsd}` : undefined;
   const isSetupLoading = setupIntentStatus === "pending" || setupIntentStatus === "idle";
   const isNewCard = selectedMethodId === NEW_CARD || (selectedMethodId === undefined && !isLoadingMethods && !paymentMethods?.length);
-  const isPaymentFormLoading = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "loading";
+  const isPaused = refusals.pausedUntil !== null;
+  const isCardFormWithheld = isPaused && !setupIntent;
+  const isPaymentFormLoading = isNewCard && !isCardFormWithheld && setupIntentStatus !== "error" && paymentFormLoad.status === "loading";
   const isPaymentFormSlow = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "slow";
   const isPaymentFormStalled = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "stalled";
   const isPaymentFormPending = isPaymentFormLoading || isPaymentFormSlow;
@@ -229,7 +234,6 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const isPaymentFormBlocked =
     hasPaymentFormFailed && (paymentFormLoad.failure === "script_blocked" || paymentFormLoad.failedLoads >= PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED);
   const isBusy = isProcessing || isWalletOpen;
-  const isPaused = refusals.pausedUntil !== null;
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;
   const pendingWalletType = pendingWallet?.type;
@@ -259,11 +263,24 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
 
   useEffect(
     function createSetupIntentForNewCard() {
-      if (isNewCard && setupIntentStatus === "idle") {
+      if (isNewCard && !isPaused && setupIntentStatus === "idle") {
         createSetupIntent();
       }
     },
-    [isNewCard, setupIntentStatus, createSetupIntent]
+    [isNewCard, isPaused, setupIntentStatus, createSetupIntent]
+  );
+
+  const refreshRecentRefusals = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: api.v1.listPaymentMethodRefusals.getKey() });
+  }, [queryClient, api]);
+
+  useEffect(
+    function recoverFromARefusedSetupIntent() {
+      if (setupIntentStatus !== "error") return;
+      if (isPaused) resetSetupIntent();
+      else refreshRecentRefusals();
+    },
+    [setupIntentStatus, isPaused, resetSetupIntent, refreshRecentRefusals]
   );
 
   const trackPaymentFailed = useCallback(
@@ -282,15 +299,26 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     setSelectedMethodId(NEW_CARD);
   }, [resetSetupIntent]);
 
+  const replaceSpentCardForm = () => {
+    leadWithNewPaymentMethod();
+    setError("The card form expired. Please enter your card again.");
+  };
+
   const findNewCardRefusal = (failure: PaymentMethodSetupFailure): PaymentMethodSetupFailure | null => {
     if (isRefusedByStripe(failure)) return failure;
     return repeatsRefusal(failure, lastNewCardRefusalRef.current) ? lastNewCardRefusalRef.current : null;
   };
 
+  /** The API counts a refused setup from Stripe's records, so rereading them shows a pause reached across tabs and devices. */
+  const recordRefusedSetup = () => {
+    refusals.record();
+    refreshRecentRefusals();
+  };
+
   const recordNewCardSetup = (result: PaymentMethodSetupResult) => {
     const refusal = "failure" in result ? findNewCardRefusal(result.failure) : null;
     lastNewCardRefusalRef.current = refusal;
-    if (refusal) refusals.record();
+    if (refusal) recordRefusedSetup();
     consecutiveNewCardRefusalsRef.current = refusal && isBankRefusal(refusal) ? consecutiveNewCardRefusalsRef.current + 1 : 0;
     if (consecutiveNewCardRefusalsRef.current < NEW_CARD_REFUSALS_BEFORE_RESET) return;
 
@@ -341,6 +369,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           if (!wallet) recordNewCardSetup(setupResult);
           if ("failure" in setupResult) {
             trackPaymentFailed(analytics, "payment_method_setup", setupResult.failure);
+            if (wallet && isRefusedByStripe(setupResult.failure)) recordRefusedSetup();
+            if (!wallet && setupResult.failure.errorCode === SPENT_SETUP_INTENT_CODE) replaceSpentCardForm();
             setIsProcessing(false);
             return;
           }
@@ -409,10 +439,6 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     },
     [refreshPaymentMethods]
   );
-
-  const refreshRecentRefusals = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: api.v1.listPaymentMethodRefusals.getKey() });
-  }, [queryClient, api]);
 
   const stopForPausedPayments = useCallback(() => {
     setCharge(null);
@@ -838,7 +864,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             </Alert>
           )}
 
-          {isNewCard && !hasPaymentFormFailed && (
+          {isNewCard && !hasPaymentFormFailed && !isCardFormWithheld && (
             <d.AddCreditsNewPaymentMethodFields
               key={paymentFormLoad.attempt}
               ref={paymentMethodRef}

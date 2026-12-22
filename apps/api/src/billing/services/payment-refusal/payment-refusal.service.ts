@@ -4,6 +4,7 @@ import { inject, singleton } from "tsyringe";
 
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import { AUTO_RECHARGE_METADATA_KEY } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 
 /** Kept equal to the Add credits form, so a refusal counts the same whichever tab or browser the customer pays from. */
 export const MAX_REFUSALS_PER_WINDOW = 5;
@@ -16,9 +17,14 @@ export const PAYMENT_METHOD_REFUSED_ERROR_CODE = "payment_method_refused";
 
 export const PAYMENTS_PAUSED_ERROR_CODE = "payments_paused";
 
-const MAX_LISTED_PAYMENT_INTENTS = 100;
+const STRIPE_PAGE_SIZE = 100;
 
-const PAYMENT_AUTHENTICATION_FAILURE_CODE = "payment_intent_authentication_failure";
+const MAX_LISTED_SETUP_INTENTS = 1000;
+
+/** Bounds the Stripe calls one read makes; more refused setup intents than this already exceed the pause limit. */
+const MAX_INSPECTED_SETUP_INTENTS = 20;
+
+const AUTHENTICATION_FAILURE_CODES = new Set(["payment_intent_authentication_failure", "setup_intent_authentication_failure"]);
 
 const MS_PER_SECOND = 1000;
 
@@ -32,14 +38,20 @@ interface Refusal {
   refusedAt: number;
 }
 
-/** Reads the customer's recent payments from Stripe, so refusals are remembered across tabs and devices without a table of our own. */
+/** Reads the customer's recent payments and card setups from Stripe, so refusals are remembered across tabs and devices without a table of our own. */
 @singleton()
 export class PaymentRefusalService {
-  constructor(@inject(STRIPE_CLIENT) private readonly stripe: Stripe) {}
+  private readonly logger: ReturnType<CreateLogger>;
+
+  constructor(
+    @inject(STRIPE_CLIENT) private readonly stripe: Stripe,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.logger = createLogger({ context: PaymentRefusalService.name });
+  }
 
   async findRecentRefusals(customerId: string): Promise<PaymentRefusals> {
-    const now = Date.now();
-    const refusals = await this.#listRefusalsSinceLastPayment(customerId, now);
+    const refusals = await this.#listRefusalsSinceLastPayment(customerId, Date.now());
 
     return {
       refusedPaymentMethodIds: findRefusedPaymentMethodIds(refusals),
@@ -50,13 +62,7 @@ export class PaymentRefusalService {
   async assertMayCharge(customerId: string, paymentMethodId: string): Promise<void> {
     const { refusedPaymentMethodIds, pausedUntil } = await this.findRecentRefusals(customerId);
 
-    if (pausedUntil) {
-      throw createError(429, "Too many payments were refused in a short time. Please try again later.", {
-        errorCode: PAYMENTS_PAUSED_ERROR_CODE,
-        errorType: "payment_error",
-        headers: { "Retry-After": String(Math.ceil((pausedUntil.getTime() - Date.now()) / MS_PER_SECOND)) }
-      });
-    }
+    if (pausedUntil) throw paymentsPausedError(pausedUntil);
 
     if (refusedPaymentMethodIds.includes(paymentMethodId)) {
       throw createError(402, "Your bank refused this payment method. Try a different card or payment method.", {
@@ -66,27 +72,79 @@ export class PaymentRefusalService {
     }
   }
 
+  async assertMayAddPaymentMethod(customerId: string): Promise<void> {
+    const { pausedUntil } = await this.findRecentRefusals(customerId);
+
+    if (pausedUntil) throw paymentsPausedError(pausedUntil);
+  }
+
+  /** The browser confirms a setup intent with Stripe directly, so only canceling it stops further attempts on one it already holds. */
+  async cancelOpenSetupsWhilePaused(customerId: string): Promise<void> {
+    const { pausedUntil } = await this.findRecentRefusals(customerId);
+    if (!pausedUntil) return;
+
+    const setupIntents = await this.#listSetupIntents(customerId);
+
+    for (const { id } of setupIntents.filter(setupIntent => setupIntent.status === "requires_payment_method")) {
+      try {
+        await this.stripe.setupIntents.cancel(id);
+      } catch (error) {
+        this.logger.warn({ event: "PAUSED_SETUP_INTENT_CANCEL_FAILED", setupIntentId: id, error });
+      }
+    }
+  }
+
   async #listRefusalsSinceLastPayment(customerId: string, now: number): Promise<Refusal[]> {
-    const { data } = await this.stripe.paymentIntents.list({
-      customer: customerId,
-      created: { gt: Math.floor((now - REFUSAL_WINDOW_MS) / MS_PER_SECOND) },
-      limit: MAX_LISTED_PAYMENT_INTENTS
-    });
+    const windowStart = Math.floor((now - REFUSAL_WINDOW_MS) / MS_PER_SECOND);
+    const [{ data }, setupAttempts] = await Promise.all([
+      this.stripe.paymentIntents.list({ customer: customerId, created: { gt: windowStart }, limit: STRIPE_PAGE_SIZE }),
+      this.#listSetupAttempts(customerId, windowStart)
+    ]);
     const paymentIntents = data.filter(paymentIntent => paymentIntent.metadata?.[AUTO_RECHARGE_METADATA_KEY] !== "true");
     const lastPaidAt = Math.max(0, ...paymentIntents.filter(paymentIntent => paymentIntent.status === "succeeded").map(paymentIntent => paymentIntent.created));
 
-    return paymentIntents
-      .filter(
-        paymentIntent =>
-          paymentIntent.status !== "succeeded" && isRefusedByPaymentMethod(paymentIntent.last_payment_error) && paymentIntent.created > lastPaidAt
-      )
-      .map(paymentIntent => ({ paymentMethodId: refusedPaymentMethodIdOf(paymentIntent), refusedAt: paymentIntent.created * MS_PER_SECOND }));
+    const refusedCharges = paymentIntents
+      .filter(paymentIntent => paymentIntent.status !== "succeeded" && isRefusedByPaymentMethod(paymentIntent.last_payment_error))
+      .map(paymentIntent => ({ paymentMethodId: refusedPaymentMethodIdOf(paymentIntent), created: paymentIntent.created }));
+    const refusedSetups = setupAttempts
+      .filter(setupAttempt => isRefusedByPaymentMethod(setupAttempt.setup_error))
+      .map(setupAttempt => ({ paymentMethodId: undefined, created: setupAttempt.created }));
+
+    return [...refusedCharges, ...refusedSetups]
+      .filter(({ created }) => created > lastPaidAt)
+      .map(({ paymentMethodId, created }) => ({ paymentMethodId, refusedAt: created * MS_PER_SECOND }));
+  }
+
+  /** A setup intent keeps only its last error, so every refusal of a new payment method is read from its setup attempts. */
+  async #listSetupAttempts(customerId: string, windowStart: number): Promise<Stripe.SetupAttempt[]> {
+    const setupIntents = await this.#listSetupIntents(customerId);
+    const recentlyAttempted = setupIntents
+      .map(setupIntent => ({ id: setupIntent.id, lastAttemptedAt: lastAttemptedAtOf(setupIntent) }))
+      .filter(setupIntent => setupIntent.lastAttemptedAt > windowStart)
+      .sort((a, b) => b.lastAttemptedAt - a.lastAttemptedAt)
+      .slice(0, MAX_INSPECTED_SETUP_INTENTS);
+
+    const attemptLists = await Promise.all(
+      recentlyAttempted.map(({ id }) => this.stripe.setupAttempts.list({ setup_intent: id, created: { gt: windowStart }, limit: STRIPE_PAGE_SIZE }))
+    );
+
+    return attemptLists.flatMap(attemptList => attemptList.data);
+  }
+
+  #listSetupIntents(customerId: string): Promise<Stripe.SetupIntent[]> {
+    return this.stripe.setupIntents
+      .list({ customer: customerId, limit: STRIPE_PAGE_SIZE, expand: ["data.latest_attempt"] })
+      .autoPagingToArray({ limit: MAX_LISTED_SETUP_INTENTS });
   }
 }
 
 /** Matches the Add credits form: only the card or its 3D Secure check refusing counts, not a processing or request error. */
-function isRefusedByPaymentMethod(error: Stripe.PaymentIntent.LastPaymentError | null): boolean {
-  return error?.type === "card_error" || error?.code === PAYMENT_AUTHENTICATION_FAILURE_CODE;
+function isRefusedByPaymentMethod(error: { type: string; code?: string } | null): boolean {
+  return error?.type === "card_error" || (!!error?.code && AUTHENTICATION_FAILURE_CODES.has(error.code));
+}
+
+function lastAttemptedAtOf({ latest_attempt }: Stripe.SetupIntent): number {
+  return typeof latest_attempt === "string" ? 0 : latest_attempt?.created ?? 0;
 }
 
 function refusedPaymentMethodIdOf(paymentIntent: Stripe.PaymentIntent): string | undefined {
@@ -108,4 +166,12 @@ function findPauseEnd(refusals: Refusal[]): Date | null {
   if (refusals.length < MAX_REFUSALS_PER_WINDOW) return null;
   const refusalTimes = refusals.map(refusal => refusal.refusedAt).sort((a, b) => a - b);
   return new Date(refusalTimes[refusalTimes.length - MAX_REFUSALS_PER_WINDOW] + REFUSAL_WINDOW_MS);
+}
+
+function paymentsPausedError(pausedUntil: Date) {
+  return createError(429, "Too many payments were refused in a short time. Please try again later.", {
+    errorCode: PAYMENTS_PAUSED_ERROR_CODE,
+    errorType: "payment_error",
+    headers: { "Retry-After": String(Math.ceil((pausedUntil.getTime() - Date.now()) / MS_PER_SECOND)) }
+  });
 }

@@ -6,6 +6,8 @@ import { useTheme } from "next-themes";
 
 import { AddPaymentMethodPopup } from "@src/components/billing-usage/AddPaymentMethodPopup/AddPaymentMethodPopup";
 import { useRefreshPaymentMethods, useSetupIntentMutation } from "@src/queries";
+import type { AppError } from "@src/types";
+import { extractErrorData } from "@src/utils/errorUtils";
 
 export const DEPENDENCIES = {
   useTheme,
@@ -28,7 +30,13 @@ export const BillingActionsProvider: React.FunctionComponent<{ children: ReactNo
 }) => {
   const { resolvedTheme } = d.useTheme();
   const { toast } = d.useToast();
-  const { data: setupIntent, mutate: createSetupIntent, reset: resetSetupIntent, isError: isSetupIntentError } = d.useSetupIntentMutation();
+  const {
+    data: setupIntent,
+    mutate: createSetupIntent,
+    reset: resetSetupIntent,
+    error: setupIntentError,
+    isError: isSetupIntentError
+  } = d.useSetupIntentMutation();
   const refreshPaymentMethods = d.useRefreshPaymentMethods();
   const [isOpen, setIsOpen] = useState(false);
   const pendingOnSuccess = useRef<(() => void) | undefined>(undefined);
@@ -52,9 +60,9 @@ export const BillingActionsProvider: React.FunctionComponent<{ children: ReactNo
     function notifyAndClosePopupOnSetupIntentError() {
       if (!isSetupIntentError) return;
       closeAddPaymentMethod();
-      toast({ title: "Couldn't start adding a payment method", description: "Please try again.", variant: "destructive" });
+      toast({ title: "Couldn't start adding a payment method", description: describeSetupIntentFailure(setupIntentError), variant: "destructive" });
     },
-    [isSetupIntentError, toast, closeAddPaymentMethod]
+    [isSetupIntentError, setupIntentError, toast, closeAddPaymentMethod]
   );
 
   const onAddCardSuccess = useCallback(async () => {
@@ -79,6 +87,12 @@ export const BillingActionsProvider: React.FunctionComponent<{ children: ReactNo
     </BillingActionsContext.Provider>
   );
 };
+
+/** Trying again cannot work while payments are paused, so the API's explanation replaces the invitation to retry. */
+function describeSetupIntentFailure(error: AppError): string {
+  const data = extractErrorData(error);
+  return data?.code === "payments_paused" ? data.message : "Please try again.";
+}
 
 export function useBillingActions(): BillingActions {
   const context = useContext(BillingActionsContext);
