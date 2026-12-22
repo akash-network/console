@@ -26,6 +26,7 @@ describe(JobsRunnerService.name, () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await runner.dispose();
     await running;
+    vi.useRealTimers();
 
     expect(liveTally.run).toHaveBeenCalledTimes(2);
   });
