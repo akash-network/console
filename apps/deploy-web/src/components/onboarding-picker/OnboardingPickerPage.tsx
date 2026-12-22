@@ -146,6 +146,7 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
   }
 
   useWhen(!!queuedDeploy && !!isTrialSettled, startQueuedDeploy);
+  useWhen(!!queuedDeploy && !isActivating && !isTrialSettled, cancelQueuedDeploy);
 
   const addCreditsSheet = (
     <d.AddCreditsSheet

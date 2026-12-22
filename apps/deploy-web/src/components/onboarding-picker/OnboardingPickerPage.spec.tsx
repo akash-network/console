@@ -152,6 +152,18 @@ describe(OnboardingPickerPage.name, () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("does not revive the held deploy when a failed wallet lookup later recovers", () => {
+    const { IntentFirstPicker, TrialActivationStatus, push, update } = setup({ isActivating: true });
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    update({ isActivating: false, hasWallet: false });
+    update({ isActivating: true });
+    expect(statusProps(TrialActivationStatus).hasQueuedDeploy).toBeUndefined();
+    update({ isActivating: false, hasWallet: true });
+
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("opens the add-credits sheet for the out-of-credit funnel instead of redirecting when a template is deployed without credit", () => {
     const { IntentFirstPicker, AddCreditsSheet, push, analyticsService } = setup({ isOutOfCredit: true });
 
