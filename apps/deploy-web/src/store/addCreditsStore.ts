@@ -3,10 +3,15 @@ import { atom } from "jotai";
 
 import type { AddCreditsTab } from "@src/components/billing-usage/AddCreditsTabs/AddCreditsTabs";
 
+/** A GPU the free trial can't deploy on, priced when its price is known. */
+export type TrialGpuPick = { hourlyPriceUsd?: number };
+
 export type AddCreditsRequest = {
   initialTab?: AddCreditsTab;
   description?: ReactNode;
   deploymentDailyCostUsd?: number;
+  /** Set when a trial opens the sheet over a GPU, so the sheet says what it costs and keeps a way back to the trial. */
+  trialGpu?: TrialGpuPick;
   /** Where the sheet was opened from; sent with its lifecycle events for funnel segmentation. */
   context?: string;
   nextStepLabel?: string;

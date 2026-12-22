@@ -19,7 +19,7 @@ import { useUser } from "@src/hooks/useUser";
 import type { ApiTemplate } from "@src/types";
 import { UrlService } from "@src/utils/urlUtils";
 import Layout from "../layout/Layout";
-import { needsGpu, needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
+import { importServices, needsGpu, needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
 import { TemplateDeploysAs } from "./TemplateDeploysAs/TemplateDeploysAs";
 import { TemplateDocuments } from "./TemplateDocuments/TemplateDocuments";
 import { describeAwesomeAkashTemplate } from "./templateEvents/templateEvents";
@@ -63,6 +63,7 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
     [isTrialGpuDisabled, template.deploy, blockedGpuModels]
   );
   const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
+  const services = useMemo(() => importServices(template.deploy), [template.deploy]);
   const { user } = d.useUser();
   const deployUrl = UrlService.configureDeployment({ templateId: template.id });
   const saveAsTemplate = d.useSaveAsTemplate();
@@ -142,7 +143,12 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
 
           <aside className="flex min-w-0 flex-col gap-3.5">
             {offersTrialGpuAlternatives && (
-              <d.BlockedGpuAlternatives templateId={template.id} placement="template_detail" {...(isTrialGpuDisabled ? { isEveryGpuLocked: true } : {})} />
+              <d.BlockedGpuAlternatives
+                templateId={template.id}
+                placement="template_detail"
+                services={services}
+                {...(isTrialGpuDisabled ? { isEveryGpuLocked: true } : {})}
+              />
             )}
             <d.TemplateDeploysAs sdl={template.deploy} />
 

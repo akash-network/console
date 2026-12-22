@@ -83,6 +83,17 @@ describe(ReviewAndDeployModal.name, () => {
     expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "purchase", context: "review_trial_gpu_locked" }));
   });
 
+  it.each([
+    { case: "the picked bids cost", fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 }), hourlyPriceUsd: 3 },
+    { case: "nothing while their cost is unknown", fundingImpact: { kind: "loading" } as const, hourlyPriceUsd: undefined }
+  ])("opens the add credits sheet saying $case", async ({ fundingImpact, hourlyPriceUsd }) => {
+    const { openAddCredits } = setup({ hasGpu: true, isGpuLocked: true, fundingImpact });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd } }));
+  });
+
   it("does not claim trial coverage for a GPU deployment the trial doesn't include", () => {
     setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial", trialDurationHours: 12 }) });
 

@@ -127,6 +127,11 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
   const preventDefault = (e: Event) => e.preventDefault();
 
+  const addCreditsForGpu = () => {
+    const hourlyPriceUsd = fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
+    openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu: { hourlyPriceUsd } });
+  };
+
   /**
    * The limit is stored on the deployment before any lease exists, so the countdown can anchor at lease
    * start. A failed patch blocks the deploy rather than deploying without the limit the user asked for:
@@ -257,7 +262,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
               </Button>
             ) : needsCreditsForGpu ? (
-              <Button onClick={() => openAddCredits(GPU_CREDITS_REQUEST)}>Add credits to deploy</Button>
+              <Button onClick={addCreditsForGpu}>Add credits to deploy</Button>
             ) : (
               <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
                 Confirm and deploy
@@ -270,6 +275,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
     </DialogV2>
   );
 };
+
+const HOURS_PER_DAY = 24;
 
 const GPU_CREDITS_REQUEST: AddCreditsRequest = {
   initialTab: "purchase",

@@ -6,6 +6,7 @@ import { CheckCircle2, Lock } from "lucide-react";
 import Link from "next/link";
 
 import { type AddCreditsTab, AddCreditsTabs } from "@src/components/billing-usage/AddCreditsTabs/AddCreditsTabs";
+import { TrialGpuOffer } from "@src/components/billing-usage/TrialGpuOffer/TrialGpuOffer";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
@@ -13,6 +14,7 @@ import { useCanManageBilling } from "@src/hooks/useCanManageBilling";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { useUserApiKeys } from "@src/queries/useApiKeysQuery";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
+import type { TrialGpuPick } from "@src/store/addCreditsStore";
 import { helloWorldTemplate } from "@src/utils/templates";
 import { UrlService } from "@src/utils/urlUtils";
 
@@ -23,6 +25,7 @@ export const DEPENDENCIES = {
   SheetTitle,
   SheetDescription,
   AddCreditsTabs,
+  TrialGpuOffer,
   useServices,
   useWalletBalance,
   useWallet,
@@ -54,6 +57,7 @@ interface AddCreditsSheetProps {
   nextStepLabel?: string;
   suggestFirstDeployment?: boolean;
   deploymentDailyCostUsd?: number;
+  trialGpu?: TrialGpuPick;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -69,6 +73,7 @@ export function AddCreditsSheet({
   nextStepLabel = "Done",
   suggestFirstDeployment = false,
   deploymentDailyCostUsd,
+  trialGpu,
   dependencies: d = DEPENDENCIES
 }: AddCreditsSheetProps) {
   const { analyticsService } = d.useServices();
@@ -124,6 +129,11 @@ export function AddCreditsSheet({
     requestOpenChange(false);
   };
 
+  const leaveForTheFreeTrial = () => {
+    analyticsService.track("add_credits_trial_fallback_clicked", { category: "billing", context });
+    requestOpenChange(false);
+  };
+
   const renderBody = (firstDeploymentOffer: FirstDeploymentOffer) =>
     purchase ? (
       <PurchaseSuccess
@@ -157,6 +167,10 @@ export function AddCreditsSheet({
             {purchase ? "Your credits are ready to use." : canManageBilling ? description : "Credits pay for your team's deployments."}
           </d.SheetDescription>
         </d.SheetHeader>
+
+        {open && trialGpu && !purchase && canManageBilling && (
+          <d.TrialGpuOffer hourlyPriceUsd={trialGpu.hourlyPriceUsd} offersWayBack={!isProcessing} onBackToTrial={leaveForTheFreeTrial} />
+        )}
 
         {open &&
           (suggestFirstDeployment ? (
