@@ -3,6 +3,7 @@ import "@src/providers/legacy-postgres.provider";
 
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import sortBy from "lodash/sortBy";
 import postgres from "postgres";
 import { container } from "tsyringe";
 import { afterAll, describe, expect, it } from "vitest";
@@ -140,7 +141,7 @@ describe(LegacyHistoryImporterService.name, () => {
 
       await importer.import(createArgs({ from: "2026-03-01", to: "2026-03-01" }));
 
-      expect(await db.select().from(providerGpuDailyStats).orderBy(asc(providerGpuDailyStats.vendor), asc(providerGpuDailyStats.model))).toEqual([
+      expect(sortBy(await db.select().from(providerGpuDailyStats), ["vendor", "model"])).toEqual([
         { date: "2026-03-01", owner: "akash1gpu", vendor: "Unknown", model: "Unknown", nodeCount: 1, totalGpus: 0, leasedGpus: 0 },
         { date: "2026-03-01", owner: "akash1gpu", vendor: "nvidia", model: "a100", nodeCount: 1, totalGpus: 2, leasedGpus: 2 / 3 },
         { date: "2026-03-01", owner: "akash1gpu", vendor: "nvidia", model: "h100", nodeCount: 2, totalGpus: 2, leasedGpus: 1 / 3 + 1 }

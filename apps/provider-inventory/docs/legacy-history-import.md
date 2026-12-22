@@ -11,7 +11,7 @@ For each UTC day in the range, each provider's last successful snapshot of the d
 - GPU rows go through the same code as the recorder: nodes with `gpuAllocatable > 0`, allocated GPUs shared out over the node's GPU entries, and nodes without entries filed under `Unknown`/`Unknown`.
 - A provider day whose values do not fit the columns (negative or too large) is skipped and logged as `LEGACY_HISTORY_OUT_OF_RANGE`, as the recorder does.
 
-A provider day that provider inventory already holds is never overwritten (`ON CONFLICT DO NOTHING`). Rows written by the recorder always win, and running the import again changes nothing. To import a range again, delete those rows first.
+A provider day that provider inventory already holds is never overwritten (`ON CONFLICT DO NOTHING`). Rows written by the recorder always win, and running the import again changes nothing. To import a range again, first delete the rows of those provider days from both `provider_daily_stats` and `provider_gpu_daily_stats`: no foreign key links them, and GPU rows left behind would keep their old counts.
 
 The import reads the legacy database over a connection whose transactions are all read-only, so it cannot write there.
 
@@ -27,7 +27,7 @@ The import reads the legacy database over a connection whose transactions are al
 | `--from YYYY-MM-DD` | The legacy history's first day |
 | `--to YYYY-MM-DD` | Yesterday (UTC). Today is refused, it belongs to the recorder. |
 | `--dry-run` | Off. Logs the counts it would import and writes nothing. |
-| `--batch-size N` | 500 providers per page, at most 5000 |
+| `--batch-size N` | 500 providers per page, at most 1000 |
 
 It works one day at a time, in pages of providers ordered by owner, and each page commits in its own transaction. If it stops, run it again: days it already imported are kept and counted as `keptCount`.
 
@@ -60,4 +60,4 @@ spec:
                   key: <key>
 ```
 
-Run it with `--dry-run` first and check the `LEGACY_HISTORY_IMPORT_COMPLETED` log line, then run it again without the flag. Each day logs a `LEGACY_HISTORY_DAY_IMPORTED` event with `foundCount`, `importedCount`, `keptCount` and `outOfRangeCount`. The process exits with code 1 and logs `LEGACY_HISTORY_IMPORT_FAILED` on any error.
+Run it with `--dry-run` first and check the `LEGACY_HISTORY_IMPORT_COMPLETED` log line, then run it again without the flag. A finished or failed Job keeps its name, so delete it before each new run, retries included: `kubectl delete job provider-inventory-import-legacy-history`. Each day logs a `LEGACY_HISTORY_DAY_IMPORTED` event with `foundCount`, `importedCount`, `keptCount` and `outOfRangeCount`. The process exits with code 1 and logs `LEGACY_HISTORY_IMPORT_FAILED` on any error.

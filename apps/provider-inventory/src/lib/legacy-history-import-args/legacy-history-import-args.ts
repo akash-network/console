@@ -12,7 +12,8 @@ export interface LegacyHistoryImportArgs {
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_BATCH_SIZE = 500;
-export const MAX_BATCH_SIZE = 5000;
+/** A page is inserted in one statement, and Postgres takes at most 65,535 parameters per statement at 23 per provider. */
+export const MAX_BATCH_SIZE = 1000;
 
 export function parseLegacyHistoryImportArgs(argv: string[], now: Date): LegacyHistoryImportArgs {
   const { values } = parseArgs({
