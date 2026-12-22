@@ -9,7 +9,6 @@ import { readProposalContent } from "@src/gov/proposal-content";
 import type {
   ListProposalDepositsResponse,
   ListProposalsResponse,
-  ListProposalVotesResponse,
   ProposalDetail,
   ProposalKind,
   ProposalStatus,
@@ -30,7 +29,7 @@ export interface ProposalsPage {
   before?: number;
 }
 
-export interface ProposalVotesPage {
+export interface ProposalDepositsPage {
   limit: number;
   before?: string;
 }
@@ -65,8 +64,8 @@ const BONDED_POOL_ADDRESS = deriveModuleAddress("bonded_tokens_pool", AKASH_ADDR
 const NO_PROPOSALS: Record<ProposalStatus, number> = { deposit_period: 0, voting_period: 0, passed: 0, rejected: 0, failed: 0, deposit_not_met: 0 };
 
 /**
- * Read side of the gov tables. Proposals are a few hundred rows read newest first by key; a proposal's votes are one range of
- * the `(proposal_id, voter_account_id)` key, counted per option and paged by the height of each voter's latest vote.
+ * Read side of the gov tables. Proposals are a few hundred rows read newest first by key; a proposal's votes are
+ * counted per option over one range of the `(proposal_id, voter_account_id)` key.
  */
 @singleton()
 export class ProposalQueryService {
@@ -165,37 +164,8 @@ export class ProposalQueryService {
     return change?.balance ?? null;
   }
 
-  /** Null when no proposal has that id, so an unknown proposal is told apart from one nobody voted on. */
-  async listVotes(proposalId: number, { limit, before }: ProposalVotesPage): Promise<ListProposalVotesResponse["data"] | null> {
-    const [proposal] = await this.#db.select({ id: Proposals.id }).from(Proposals).where(eq(Proposals.id, proposalId));
-    if (!proposal) {
-      return null;
-    }
-
-    const cursor = before?.split("-").map(Number);
-    const rows = await this.#db
-      .select({ voter: Accounts.address, voterAccountId: ProposalVotes.voterAccountId, options: ProposalVotes.options, height: ProposalVotes.height })
-      .from(ProposalVotes)
-      .innerJoin(Accounts, eq(Accounts.id, ProposalVotes.voterAccountId))
-      .where(
-        and(
-          eq(ProposalVotes.proposalId, proposalId),
-          cursor === undefined ? undefined : sql`(${ProposalVotes.height}, ${ProposalVotes.voterAccountId}) < (${cursor[0]}, ${cursor[1]})`
-        )
-      )
-      .orderBy(desc(ProposalVotes.height), desc(ProposalVotes.voterAccountId))
-      .limit(limit + 1);
-    const page = rows.slice(0, limit);
-    const last = page[page.length - 1];
-
-    return {
-      votes: page.map(row => ({ voter: row.voter, options: row.options, height: row.height })),
-      nextCursor: rows.length > limit ? `${last.height}-${last.voterAccountId}` : null
-    };
-  }
-
   /** Null when no proposal has that id; deposits are one range of the `(proposal_id, depositor_account_id, height)` key, ordered newest first. */
-  async listDeposits(proposalId: number, { limit, before }: ProposalVotesPage): Promise<ListProposalDepositsResponse["data"] | null> {
+  async listDeposits(proposalId: number, { limit, before }: ProposalDepositsPage): Promise<ListProposalDepositsResponse["data"] | null> {
     const [proposal] = await this.#db.select({ id: Proposals.id }).from(Proposals).where(eq(Proposals.id, proposalId));
     if (!proposal) {
       return null;

@@ -7,6 +7,7 @@ import {
   ListProposalDepositsResponseSchema,
   ListProposalsQuerySchema,
   ListProposalsResponseSchema,
+  ListProposalValidatorVotesResponseSchema,
   ListProposalVotesQuerySchema,
   ListProposalVotesResponseSchema,
   ProposalParamsSchema
@@ -14,6 +15,7 @@ import {
 import { createRoute } from "@src/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
 import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
+import { ProposalVotesService } from "@src/services/proposal-votes/proposal-votes.service";
 
 export const proposalsRouter = new OpenApiHonoHandler();
 
@@ -102,7 +104,39 @@ const listProposalVotesRoute = createRoute({
 
 proposalsRouter.openapi(listProposalVotesRoute, async function routeListProposalVotes(c) {
   const { id } = c.req.valid("param");
-  const votes = await container.resolve(ProposalQueryService).listVotes(id, c.req.valid("query"));
+  const votes = await container.resolve(ProposalVotesService).list(id, c.req.valid("query"));
+  if (!votes) {
+    throw createError(404, "Proposal not found");
+  }
+  return c.json({ data: votes }, 200);
+});
+
+const listProposalValidatorVotesRoute = createRoute({
+  method: "get",
+  path: "/v1/proposals/{id}/validator-votes",
+  operationId: "listProposalValidatorVotes",
+  summary: "List how each validator voted on a governance proposal",
+  tags: ["Governance"],
+  request: {
+    params: ProposalParamsSchema
+  },
+  responses: {
+    200: {
+      description: "Every bonded validator and any other that voted, with its latest vote",
+      content: {
+        "application/json": {
+          schema: ListProposalValidatorVotesResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed proposal has that id"
+    }
+  }
+});
+
+proposalsRouter.openapi(listProposalValidatorVotesRoute, async function routeListProposalValidatorVotes(c) {
+  const votes = await container.resolve(ProposalVotesService).listByValidator(c.req.valid("param").id);
   if (!votes) {
     throw createError(404, "Proposal not found");
   }

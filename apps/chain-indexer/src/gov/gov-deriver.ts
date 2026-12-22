@@ -10,6 +10,8 @@ const VOTE = new Set(["/cosmos.gov.v1.MsgVote", "/cosmos.gov.v1beta1.MsgVote"]);
 const VOTE_WEIGHTED = new Set(["/cosmos.gov.v1.MsgVoteWeighted", "/cosmos.gov.v1beta1.MsgVoteWeighted"]);
 const DEPOSIT = new Set(["/cosmos.gov.v1.MsgDeposit", "/cosmos.gov.v1beta1.MsgDeposit"]);
 
+export const VOTE_MESSAGE_TYPES = [...VOTE, ...VOTE_WEIGHTED];
+
 const FULL_WEIGHT = "1.000000000000000000";
 
 /** cosmos `VoteOption` enum → the stored option; the unspecified/unknown value has no vote and is dropped. */

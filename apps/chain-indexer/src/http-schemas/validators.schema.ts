@@ -2,7 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 import { RecentBlockSignatureSchema, UptimeSchema } from "@src/http-schemas/validator-uptime.schema";
 
-const VALIDATOR_STATUSES = ["bonded", "unbonding", "unbonded"] as const;
+export const VALIDATOR_STATUSES = ["bonded", "unbonding", "unbonded"] as const;
 
 export const ListValidatorsQuerySchema = z.object({
   status: z.enum(VALIDATOR_STATUSES).optional().openapi({ description: "Only list validators with this bond status", example: "bonded" })

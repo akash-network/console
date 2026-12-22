@@ -174,31 +174,6 @@ describe(ProposalQueryService.name, () => {
     const { service } = await setup();
 
     expect(await service.getById(9)).toBeNull();
-    expect(await service.listVotes(9, { limit: 20 })).toBeNull();
-  });
-
-  it("pages through each voter's latest vote, most recent first", async () => {
-    const { service, voters } = await setup();
-
-    const first = await service.listVotes(1, { limit: 2 });
-    const second = await service.listVotes(1, { limit: 2, before: first!.nextCursor! });
-
-    expect(first).toEqual({
-      votes: [
-        { voter: "akash1carol", options: [{ option: "no", weight: "1.000000000000000000" }], height: 130 },
-        {
-          voter: "akash1bob",
-          options: [
-            { option: "yes", weight: "0.500000000000000000" },
-            { option: "no", weight: "0.500000000000000000" }
-          ],
-          height: 120
-        }
-      ],
-      nextCursor: `120-${voters.bob}`
-    });
-    expect(second).toEqual({ votes: [{ voter: "akash1alice", options: [{ option: "yes", weight: "1.000000000000000000" }], height: 120 }], nextCursor: null });
-    expect(await service.listVotes(2, { limit: 20 })).toEqual({ votes: [], nextCursor: null });
   });
 
   it("pages through a proposal's deposits newest first with their block time", async () => {
