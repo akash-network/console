@@ -55,7 +55,7 @@ The Akash and Cosmos SDK versions a provider reports at `GET {hostUri}/version`,
 _Avoid_: provider version (singular — there are two)
 
 **provider location**:
-Where a provider's host appears to be according to the **IP geolocation database**: the lowest IPv4 address `host_uri` resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). `ip_region_code` stays null, since the database names regions without an ISO code. Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
+Where a provider's host appears to be according to the **IP geolocation database**: the IP literal `host_uri` names, or else the lowest IPv4 address its host name resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). `ip_region_code` stays null, since the database names regions without an ISO code. Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
 _Avoid_: provider region
 
 ### Requests

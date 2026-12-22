@@ -55,12 +55,16 @@ export function createForbidPrivateNetworkLookup(baseLookup: BaseLookup = dns.lo
 
 /** A dial to an IP literal never consults its lookup, so the host is checked through the lookup before anything is dialed. */
 export async function assertPublicHost(url: string, lookup: NetworkLookup = createForbidPrivateNetworkLookup()): Promise<void> {
-  const { hostname } = new URL(url);
-  const host = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
+  const host = toBareHost(new URL(url).hostname);
 
   await new Promise<void>((resolve, reject) => {
     lookup(host, { all: true }, err => (err ? reject(err) : resolve()));
   });
+}
+
+/** `URL` keeps the brackets around an IPv6 literal hostname, which neither DNS nor `isIP` accept. */
+export function toBareHost(hostname: string): string {
+  return hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
 }
 
 export function isPrivateAddress(address: string, blockList: BlockList = PRIVATE_NETWORK_BLOCK_LIST): boolean {

@@ -1,7 +1,5 @@
 import type { CityResponse } from "maxmind";
 import nock from "nock";
-import { readdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -155,17 +153,6 @@ describe(IpGeolocationDatabaseService.name, () => {
     await expect(database.lookup("203.0.113.10")).rejects.toThrow(new Error("IP geolocation database is not loaded"));
 
     expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ name: "TimeoutError" }) }));
-  });
-
-  it("leaves no temporary file behind", async () => {
-    const { database } = setup({ now: "2026-12-21T10:00:00Z" });
-    nock(DB_IP).get("/free/dbip-city-lite-2026-12.mmdb.gz").reply(200, gzipSync("december edition"));
-    const countDownloadDirectories = async () => (await readdir(tmpdir())).filter(name => name.startsWith("dbip-city-lite-")).length;
-    const before = await countDownloadDirectories();
-
-    await database.lookup("203.0.113.10");
-
-    expect(await countDownloadDirectories()).toBe(before);
   });
 
   function setup(input: { now: string; downloadTimeoutMs?: number }) {

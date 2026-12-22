@@ -1,6 +1,7 @@
 import nock from "nock";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
+import { ZodError } from "zod";
 
 import { createForbidPrivateNetworkLookup } from "@src/lib/private-network/private-network";
 import { createProviderFetch } from "@src/lib/provider-fetch/provider-fetch";
@@ -80,7 +81,7 @@ describe(ProviderVersionClient.name, () => {
       .get("/version")
       .reply(200, { kube: { major: "1" } });
 
-    await expect(client.getVersions(HOST_URI)).rejects.toThrow();
+    await expect(client.getVersions(HOST_URI)).rejects.toBeInstanceOf(ZodError);
   });
 
   it("refuses a provider whose host resolves to a private address without calling it", async () => {
