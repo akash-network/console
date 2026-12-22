@@ -310,7 +310,7 @@ describe(MarketplacePane.name, () => {
   });
 
   it("states the rule behind a recommendation while the recommended bid is on offer", () => {
-    setup({ offers: [buildOffer({ offerState: "submitted", bidId: "bid-1", owner: "akash1a" })], cheapestRecommendedBidId: "bid-1" });
+    setup({ offers: [buildOffer({ offerState: "submitted", bidId: "bid-1", owner: "akash1a" }), buildOffer()], cheapestRecommendedBidId: "bid-1" });
     expect(screen.getByText(/cheapest of the first bids/)).toBeInTheDocument();
   });
 

@@ -38,6 +38,37 @@ describe(useRecommendedProviders.name, () => {
     expect(recommendProvider).not.toHaveBeenCalled();
   });
 
+  it("counts the wait from the first bid rather than from when the page opened", () => {
+    const { recommendProvider, advance, update } = setup({ bids: [] });
+    advance(RECOMMENDATION_SETTLE_MS);
+
+    update({ bids: [bid("akash1cheap", 100)] });
+    advance(RECOMMENDATION_SETTLE_MS - 1);
+    expect(recommendProvider).not.toHaveBeenCalled();
+    advance(1);
+
+    expect(recommendProvider).toHaveBeenCalledWith("web", "akash1cheap/42/1/1");
+  });
+
+  it("waits again for the bids of a new deployment", () => {
+    const { recommendProvider, settle, update } = setup({ bids: [bid("akash1old", 100)], selections: { web: "akash1old/42/1/1" } });
+    settle();
+
+    update({ dseq: "43", selections: {}, bids: [bid("akash1new", 100, { dseq: "43" })] });
+    expect(recommendProvider).not.toHaveBeenCalled();
+    settle();
+
+    expect(recommendProvider).toHaveBeenCalledWith("web", "akash1new/43/1/1");
+  });
+
+  it("leaves no wait running after the page is left", () => {
+    const { unmount } = setup({ bids: [bid("akash1cheap", 100)] });
+
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("selects the only bid there is", () => {
     const { recommendProvider, settle } = setup({ bids: [bid("akash1only", 100)] });
 
@@ -229,7 +260,7 @@ describe(useRecommendedProviders.name, () => {
       getPlacementGseq: (_sdl, name) => placementNames.indexOf(name) + 1
     };
 
-    const { result, rerender } = renderHook(() =>
+    const { result, rerender, unmount } = renderHook(() =>
       useRecommendedProviders(
         {
           flow: {
@@ -252,6 +283,7 @@ describe(useRecommendedProviders.name, () => {
 
     return {
       result,
+      unmount,
       recommendProvider,
       useFirstReachableProvider,
       advance,
