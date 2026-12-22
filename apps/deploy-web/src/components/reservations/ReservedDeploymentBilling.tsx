@@ -8,10 +8,11 @@ import { UrlService } from "@src/utils/urlUtils";
 import { formatDay } from "./reservationFormat";
 import { describeGpus } from "./reservedDeployments";
 
-type Props = { reservation: TeamReservation; gpuCount: number; hasRuntimeLimit: boolean };
+/** `runtimeLimitHours` is null when the deployment has no limit, and undefined until its settings load. */
+type Props = { reservation: TeamReservation; gpuCount: number; runtimeLimitHours: number | null | undefined };
 
 /** Preview data: a deployment counts as on the reservation when its live GPUs on the provider fit in it, until deployments carry their reservation. */
-export const ReservedDeploymentBilling: FC<Props> = ({ reservation, gpuCount, hasRuntimeLimit }) => (
+export const ReservedDeploymentBilling: FC<Props> = ({ reservation, gpuCount, runtimeLimitHours }) => (
   <div className="rounded-xl border bg-card p-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="min-w-0 flex-1 space-y-1">
@@ -28,7 +29,7 @@ export const ReservedDeploymentBilling: FC<Props> = ({ reservation, gpuCount, ha
       </Link>
     </div>
 
-    {!hasRuntimeLimit && (
+    {runtimeLimitHours === null && (
       <div className="mt-6 space-y-1 border-t pt-6">
         <div className="font-medium">Runtime limit</div>
         <p className="text-sm text-muted-foreground">None. It keeps running until you close it or the reservation ends on {formatDay(reservation.endsAt)}.</p>

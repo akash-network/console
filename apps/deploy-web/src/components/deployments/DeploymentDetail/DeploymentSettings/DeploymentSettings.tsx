@@ -47,7 +47,9 @@ export const DeploymentSettings: FC<DeploymentSettingsProps> = ({ deployment, le
       {(showsBillingSection || reservation) && canManage && (
         <SettingsSection title="Billing">
           <div className="space-y-4">
-            {reserved && <d.ReservedDeploymentBilling reservation={reserved.reservation} gpuCount={reserved.gpuCount} hasRuntimeLimit={showsBillingSection} />}
+            {reserved && (
+              <d.ReservedDeploymentBilling reservation={reserved.reservation} gpuCount={reserved.gpuCount} runtimeLimitHours={settings?.runtimeLimitHours} />
+            )}
             {showsBillingSection && <d.DeploymentBillingSection deployment={deployment} leases={leases} onFundsChanged={onDeploymentChange} />}
           </div>
         </SettingsSection>

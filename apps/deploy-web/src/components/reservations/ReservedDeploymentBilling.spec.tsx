@@ -7,7 +7,7 @@ import { render, screen } from "@testing-library/react";
 
 describe(ReservedDeploymentBilling.name, () => {
   it("says the deployment runs on the reservation, draws no balance and has no runtime limit until the term ends", () => {
-    setup({ hasRuntimeLimit: false });
+    setup({ runtimeLimitHours: null });
 
     expect(screen.getByText("Included in your reservation")).toBeInTheDocument();
     expect(screen.getByText("Preview data")).toBeInTheDocument();
@@ -17,16 +17,21 @@ describe(ReservedDeploymentBilling.name, () => {
     expect(screen.getByText("None. It keeps running until you close it or the reservation ends on Dec 31, 2027.")).toBeInTheDocument();
   });
 
+  it("says nothing about the runtime limit before the deployment's settings load", () => {
+    setup({ runtimeLimitHours: undefined });
+    expect(screen.queryByText("Runtime limit")).not.toBeInTheDocument();
+  });
+
   it("leaves the runtime limit to the section that shows the one set", () => {
-    setup({ hasRuntimeLimit: true });
+    setup({ runtimeLimitHours: 12 });
 
     expect(screen.getByText("Included in your reservation")).toBeInTheDocument();
     expect(screen.queryByText("Runtime limit")).not.toBeInTheDocument();
     expect(screen.queryByText(/None\. It keeps running/)).not.toBeInTheDocument();
   });
 
-  function setup(input: { hasRuntimeLimit: boolean }) {
-    return render(<ReservedDeploymentBilling reservation={RESERVATION} gpuCount={6} hasRuntimeLimit={input.hasRuntimeLimit} />);
+  function setup(input: { runtimeLimitHours: number | null | undefined }) {
+    return render(<ReservedDeploymentBilling reservation={RESERVATION} gpuCount={6} runtimeLimitHours={input.runtimeLimitHours} />);
   }
 });
 
