@@ -109,6 +109,7 @@ describe(GovProposalsJob.name, () => {
           id: 1,
           status: "rejected",
           messages: [],
+          expedited: false,
           depositEndTime: new Date(1_793_000_000_000),
           votingStartTime: new Date(1_792_000_000_000),
           votingEndTime: new Date(1_792_604_800_000),

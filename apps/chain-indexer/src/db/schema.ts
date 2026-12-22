@@ -379,6 +379,8 @@ export const Proposals = cosmosSchema.table("proposals", {
   messages: jsonb("messages"),
   metadata: text("metadata"),
   status: proposalStatus("status").notNull(),
+  expedited: boolean("expedited"),
+  failedReason: text("failed_reason"),
   submitTime: timestamp("submit_time", { withTimezone: true }),
   depositEndTime: timestamp("deposit_end_time", { withTimezone: true }),
   votingStartTime: timestamp("voting_start_time", { withTimezone: true }),

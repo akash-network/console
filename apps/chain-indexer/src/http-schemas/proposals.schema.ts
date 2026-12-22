@@ -76,6 +76,12 @@ export const ListProposalsResponseSchema = z.object({
 
 const TallySchema = z.object({ yes: z.string(), abstain: z.string(), no: z.string(), noWithVeto: z.string() });
 
+const TallyRulesSchema = z.object({
+  quorum: z.string().openapi({ description: "Share of the bonded stake that has to vote", example: "0.334000000000000000" }),
+  threshold: z.string().openapi({ description: "Share of the votes other than abstain that has to be yes", example: "0.500000000000000000" }),
+  vetoThreshold: z.string().openapi({ description: "Share of the votes above which no with veto rejects the proposal", example: "0.334000000000000000" })
+});
+
 export const GetProposalResponseSchema = z.object({
   data: ProposalSummarySchema.extend({
     summary: z.string().nullable(),
@@ -88,6 +94,18 @@ export const GetProposalResponseSchema = z.object({
     ),
     finalTally: TallySchema.nullable().openapi({
       description: "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
+    }),
+    expedited: z
+      .boolean()
+      .nullable()
+      .openapi({ description: "An expedited proposal has a shorter vote and a higher threshold; null until copied from the chain" }),
+    failedReason: z.string().nullable().openapi({ description: "Why the chain could not execute a proposal that passed" }),
+    bondedTokens: z.string().nullable().openapi({
+      description:
+        "The stake bonded when voting ended, or now while it is open, which turnout is a share of; null before voting and for votes older than the balance ledger"
+    }),
+    tallyRules: TallyRulesSchema.nullable().openapi({
+      description: "The chain's current rules for a proposal like this one; null until the network-info job has run"
     }),
     votes: z.object({
       total: z.number(),

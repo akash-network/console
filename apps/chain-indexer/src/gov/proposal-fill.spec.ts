@@ -92,6 +92,25 @@ describe("proposalFill", () => {
     expect(fill).toEqual({ finalTallyYes: "900", finalTallyAbstain: "50", finalTallyNo: "40", finalTallyNoWithVeto: "10" });
   });
 
+  it("fills whether the proposal is expedited and why it could not be executed", () => {
+    const open = { status: "failed", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END } as const;
+
+    expect(proposalFill(stored({ ...open, expedited: null }), chain({}))).toEqual({ expedited: false });
+    expect(proposalFill(stored({ ...open, expedited: true }), chain({}))).toEqual({ expedited: false });
+    expect(proposalFill(stored(open), chain({ failedReason: "out of gas" }))).toEqual({ failedReason: "out of gas" });
+    expect(proposalFill(stored({ ...open, failedReason: "out of gas" }), chain({ failedReason: "out of gas" }))).toBeNull();
+    expect(proposalFill(stored({ ...open, failedReason: "out of gas" }), chain({}))).toBeNull();
+  });
+
+  it("holds the failure reason back while the stored proposal is still in voting", () => {
+    const fill = proposalFill(
+      stored({ status: "voting_period", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END }),
+      chain({ failedReason: "out of gas" })
+    );
+
+    expect(fill).toBeNull();
+  });
+
   it("fills the content of a proposal stored without its messages", () => {
     const fill = proposalFill(
       stored({ status: "voting_period", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END, hasMessages: false }),
@@ -105,6 +124,8 @@ describe("proposalFill", () => {
     return {
       id: 7,
       hasMessages: true,
+      expedited: false,
+      failedReason: null,
       depositEndTime: null,
       votingStartTime: null,
       votingEndTime: null,
@@ -130,6 +151,8 @@ describe("genesisProposalRow", () => {
       title: "Proposal 7",
       summary: null,
       metadata: null,
+      expedited: false,
+      failedReason: null,
       messages,
       submitTime,
       totalDeposit: [{ denom: "uakt", amount: "5" }],
@@ -162,6 +185,8 @@ function chain(input: Partial<ChainProposal>): ChainProposal {
     title: "Proposal 7",
     summary: null,
     metadata: null,
+    expedited: false,
+    failedReason: null,
     messages: [],
     totalDeposit: [],
     submitTime: null,

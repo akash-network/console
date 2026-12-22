@@ -77,6 +77,8 @@ export class GovProposalsJob {
       .select({
         id: Proposals.id,
         status: Proposals.status,
+        expedited: Proposals.expedited,
+        failedReason: Proposals.failedReason,
         depositEndTime: Proposals.depositEndTime,
         votingStartTime: Proposals.votingStartTime,
         votingEndTime: Proposals.votingEndTime,
@@ -94,7 +96,8 @@ export class GovProposalsJob {
           isNull(Proposals.votingStartTime),
           isNull(Proposals.votingEndTime),
           isNull(Proposals.finalTallyYes),
-          isNull(Proposals.messages)
+          isNull(Proposals.messages),
+          isNull(Proposals.expedited)
         )
       )
       .orderBy(Proposals.id);

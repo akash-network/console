@@ -33,6 +33,8 @@ describe("decodeProposals", () => {
           title: "Raise the block size",
           summary: "Why",
           metadata: "ipfs://1",
+          expedited: true,
+          failedReason: "out of gas",
           messages: [{ typeUrl: "/cosmos.gov.v1.MsgVote", value: toUtf8("body") }],
           totalDeposit: [{ denom: "uakt", amount: "5" }],
           finalTallyResult: TALLY,
@@ -51,6 +53,8 @@ describe("decodeProposals", () => {
         title: "Raise the block size",
         summary: "Why",
         metadata: "ipfs://1",
+        expedited: true,
+        failedReason: "out of gas",
         messages: [{ typeUrl: "/cosmos.gov.v1.MsgVote", value: toBase64(toUtf8("body")) }],
         totalDeposit: [{ denom: "uakt", amount: "5" }],
         submitTime: new Date(1_788_000_000_000),
@@ -71,7 +75,7 @@ describe("decodeProposals", () => {
   });
 
   it("reads empty texts as none", () => {
-    expect(decodeProposals(encodeResponse([proposal({ id: 1n })])).items[0]).toMatchObject({ title: null, summary: null, metadata: null });
+    expect(decodeProposals(encodeResponse([proposal({ id: 1n })])).items[0]).toMatchObject({ title: null, summary: null, metadata: null, failedReason: null });
   });
 
   it("unwraps the content of a proposal migrated from v1beta1", () => {
