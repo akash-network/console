@@ -3,12 +3,12 @@ import type { FC } from "react";
 
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { ReservedDeploymentBilling } from "@src/components/reservations/ReservedDeploymentBilling";
-import { describeGpus } from "@src/components/reservations/reservedDeployments";
 import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
 import { useUser } from "@src/hooks/useUser";
 import { useDeploymentSettingQuery } from "@src/queries/deploymentSettingsQuery";
 import type { DeploymentDto, LeaseDto } from "@src/types/deployment";
+import { pluralize } from "@src/utils/stringUtils";
 import { DeploymentBillingSection } from "./DeploymentBillingSection";
 import { DeploymentDangerZone } from "./DeploymentDangerZone";
 import { DeploymentNotificationsSection } from "./DeploymentNotificationsSection";
@@ -40,7 +40,7 @@ export const DeploymentSettings: FC<DeploymentSettingsProps> = ({ deployment, le
   const showsBillingSection = !!settings?.runtimeLimitHours;
   const reserved = d.useDeploymentReservation(deployment.dseq, leases);
   const reservation = reserved?.reservation;
-  const reservedGpus = reserved && describeGpus(reserved.gpuCount, reserved.reservation.gpuModel);
+  const reservedGpus = reserved && pluralize(reserved.gpuCount, reserved.reservation.gpuModel);
 
   return (
     <div className="space-y-7">

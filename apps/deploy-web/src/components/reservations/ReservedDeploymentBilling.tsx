@@ -4,9 +4,9 @@ import { Badge } from "@akashnetwork/ui/components";
 import Link from "next/link";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import { pluralize } from "@src/utils/stringUtils";
 import { UrlService } from "@src/utils/urlUtils";
 import { formatDay } from "./reservationFormat";
-import { describeGpus } from "./reservedDeployments";
 
 /** `runtimeLimitHours` is null when the deployment has no limit, and undefined until its settings load. */
 type Props = { reservation: TeamReservation; gpuCount: number; runtimeLimitHours: number | null | undefined };
@@ -21,7 +21,7 @@ export const ReservedDeploymentBilling: FC<Props> = ({ reservation, gpuCount, ru
           <Badge variant="outline">Preview data</Badge>
         </div>
         <p className="text-sm text-muted-foreground">
-          Runs on {gpuCount} of the {describeGpus(reservation.gpuCount, reservation.gpuModel)} reserved for your team. Nothing is drawn from a balance.
+          Runs on {gpuCount} of the {pluralize(reservation.gpuCount, reservation.gpuModel)} reserved for your team. Nothing is drawn from a balance.
         </p>
       </div>
       <Link href={UrlService.reservation(reservation.id)} className="whitespace-nowrap text-sm underline-offset-4 hover:underline">

@@ -55,10 +55,6 @@ export function freeGpuCount(reservation: Pick<TeamReservation, "id" | "gpuCount
   return reservation.gpuCount - inUse;
 }
 
-export function describeGpus(count: number, gpuModel: string): string {
-  return `${count} ${gpuModel}${count === 1 ? "" : "s"}`;
-}
-
 export function reservationProviderName(providers: Pick<ApiProviderList, "owner" | "hostUri">[] | undefined, providerAddress: string): string {
   const hostUri = providers?.find(provider => provider.owner === providerAddress)?.hostUri;
   return hostUri ? getProviderNameFromUri(hostUri) : providerAddress;

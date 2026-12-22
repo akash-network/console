@@ -3,7 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
-import { allocateReservations, describeGpus, freeGpuCount, isReservationActive, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
+import { allocateReservations, freeGpuCount, isReservationActive, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
 
 describe("reservedDeployments", () => {
   describe(isReservationActive.name, () => {
@@ -104,14 +104,6 @@ describe("reservedDeployments", () => {
 
       expect(freeGpuCount(RESERVATION, allocation)).toBe(24);
       expect(freeGpuCount(RESERVATION, new Map())).toBe(32);
-    });
-  });
-
-  describe(describeGpus.name, () => {
-    it("names one GPU in the singular and any other count in the plural", () => {
-      expect(describeGpus(1, "H100")).toBe("1 H100");
-      expect(describeGpus(6, "H100")).toBe("6 H100s");
-      expect(describeGpus(0, "H100")).toBe("0 H100s");
     });
   });
 
