@@ -32,6 +32,7 @@ import {
   Providers,
   SinkTotalsSnapshots,
   SinkTransfers,
+  StakeChanges,
   StakingUnbondings
 } from "@src/db/schema";
 import { GENESIS_STREAM } from "@src/genesis/genesis-import.service";
@@ -75,7 +76,7 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
   provider: { tables: [Providers, ProviderAuditSignatures], statePatterns: [] },
   bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords, BmeSupplyTotals], statePatterns: [] },
   sink: { tables: [SinkTransfers, SinkTotalsSnapshots], statePatterns: [] },
-  staking: { tables: [StakingUnbondings], statePatterns: [] },
+  staking: { tables: [StakingUnbondings, StakeChanges], statePatterns: [] },
   events: { tables: [BlockEvents], statePatterns: [] },
   signatures: { tables: [BlockSignatures], statePatterns: [] }
 };

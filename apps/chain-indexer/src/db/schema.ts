@@ -290,7 +290,10 @@ export const Delegations = cosmosSchema.table(
     validatorOperatorAddress: text("validator_operator_address").notNull(),
     shares: numeric("shares", { precision: 38, scale: 18 }).notNull()
   },
-  t => [primaryKey({ columns: [t.delegatorAccountId, t.validatorOperatorAddress] })]
+  t => [
+    primaryKey({ columns: [t.delegatorAccountId, t.validatorOperatorAddress] }),
+    index("delegations_validator_shares_idx").on(t.validatorOperatorAddress, t.shares, t.delegatorAccountId)
+  ]
 );
 
 /**
@@ -340,6 +343,38 @@ export const StakingUnbondings = cosmosSchema.table(
     primaryKey({ columns: [t.height, t.ordinal] }),
     index("staking_unbondings_delegator_account_id_idx").on(t.delegatorAccountId),
     index("staking_unbondings_completion_time_idx").on(t.completionTime)
+  ]
+);
+
+export const stakeChangeType = cosmosSchema.enum("stake_change_type", ["delegate", "undelegate", "cancel_undelegation", "redelegate_in", "redelegate_out"]);
+
+/**
+ * One row per movement of a delegator's stake at one validator, read from the messages; a redelegation is a `redelegate_out` row at the validator it leaves
+ * and a `redelegate_in` row at the one it reaches, each naming the other. A validator is stored as its operator's account, to keep the rows narrow.
+ */
+export const StakeChanges = cosmosSchema.table(
+  "stake_changes",
+  {
+    height: bigint("height", { mode: "number" }).notNull(),
+    ordinal: integer("ordinal").notNull(),
+    txIndex: integer("tx_index").notNull(),
+    type: stakeChangeType("type").notNull(),
+    delegatorAccountId: integer("delegator_account_id")
+      .notNull()
+      .references(() => Accounts.id),
+    validatorAccountId: integer("validator_account_id")
+      .notNull()
+      .references(() => Accounts.id),
+    otherValidatorAccountId: integer("other_validator_account_id").references(() => Accounts.id),
+    amount: numeric("amount", { precision: 38, scale: 0 }).notNull()
+  },
+  t => [
+    primaryKey({ columns: [t.height, t.ordinal] }),
+    index("stake_changes_validator_height_idx").on(t.validatorAccountId, t.height, t.ordinal),
+    index("stake_changes_validator_other_height_idx")
+      .on(t.validatorAccountId, t.height, t.ordinal)
+      .where(sql`${t.type} <> 'delegate'`),
+    index("stake_changes_delegator_height_idx").on(t.delegatorAccountId, t.height, t.ordinal)
   ]
 );
 

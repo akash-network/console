@@ -16,6 +16,7 @@ import {
   Providers,
   SinkTotalsSnapshots,
   SinkTransfers,
+  StakeChanges,
   StakingUnbondings
 } from "@src/db/schema";
 import { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
@@ -124,7 +125,7 @@ describe(ModuleResetService.name, () => {
     expect(await db.select().from(Accounts)).toHaveLength(1);
   });
 
-  it("empties the unbonding log and leaves the staking snapshot's tables alone", async () => {
+  it("empties the unbonding log and the stake changes and leaves the staking snapshot's tables alone", async () => {
     const { service, db, accountId } = await setup();
     await db.insert(StakingUnbondings).values({
       height: 5,
@@ -136,11 +137,15 @@ describe(ModuleResetService.name, () => {
       amount: "10",
       completionTime: new Date("2026-12-04T14:50:09Z")
     });
+    await db
+      .insert(StakeChanges)
+      .values({ height: 5, ordinal: 0, txIndex: 0, type: "undelegate", delegatorAccountId: accountId, validatorAccountId: accountId, amount: "10" });
     await db.insert(Delegations).values({ delegatorAccountId: accountId, validatorOperatorAddress: "akashvaloper1validator", shares: "10" });
 
     await db.transaction(tx => service.reset(tx, "staking"));
 
     expect(await db.select().from(StakingUnbondings)).toEqual([]);
+    expect(await db.select().from(StakeChanges)).toEqual([]);
     expect(await db.select().from(Delegations)).toHaveLength(1);
   });
 

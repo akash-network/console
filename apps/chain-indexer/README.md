@@ -335,7 +335,11 @@ Each transfer row remembers the last event folded into it (`last_change_height`,
 
 `cosmos.staking_unbondings` holds one row per started or cancelled unbonding: the delegator, the validator, the uakt amount, and either the completion time (an `unbond`) or the creation height of the entry it takes stake back from (a `cancel`). It is read from the `unbond` and `cancel_unbonding_delegation` events of successful transactions rather than from the messages, so unbondings sent through authz are counted. Rows are keyed by the block and the event's position among its unbonding events, so committing a block again changes nothing. `cosmos.unbonding_delegations` is a different thing: the staking snapshot's current in-flight entries, which lose an entry once it matures.
 
-The table belongs to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds it from the archive.
+## Stake changes
+
+`cosmos.stake_changes` holds one row per movement of a delegator's stake at one validator: delegated, undelegated, an undelegation taken back, or moved by a redelegation, which is one row at the validator it leaves and one at the validator it reaches. It is read from the messages of successful transactions, those sent through authz included, because the events don't name the delegator before October 2025. Three things are not in it: the stake validators held in the genesis, slashes, and stake a smart contract moves on its own. The validator is stored as its operator's account id, which keeps a row narrow; the operator address is the same bytes under another prefix.
+
+The unbonding log and the stake changes belong to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds both from the archive. On a database that was filled before a table existed, that replay is what fills its history.
 
 ## Reconciliation
 
