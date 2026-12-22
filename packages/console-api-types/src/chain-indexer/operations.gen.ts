@@ -178,7 +178,15 @@ export const operations = {
       method: "get",
       operationId: "listProposalVotes",
       pathParams: ["id"],
-      queryParams: ["limit", "before"],
+      queryParams: ["option", "limit", "before"],
+      hasBody: false
+    },
+    listProposalValidatorVotes: {
+      path: "/v1/proposals/{id}/validator-votes",
+      method: "get",
+      operationId: "listProposalValidatorVotes",
+      pathParams: ["id"],
+      queryParams: [],
       hasBody: false
     },
     listProposalDeposits: {

@@ -5,6 +5,7 @@ import { mock } from "vitest-mock-extended";
 import { createApp } from "@src/app";
 import type { ProposalDetail, ProposalSummary } from "@src/http-schemas/proposals.schema";
 import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
+import { ProposalVotesService } from "@src/services/proposal-votes/proposal-votes.service";
 
 describe("proposalsRouter", () => {
   it("lists proposals with the default page size and passes on a status and cursor", async () => {
@@ -54,40 +55,52 @@ describe("proposalsRouter", () => {
   });
 
   it("rejects an id that is not a positive integer", async () => {
-    const { app, proposalQuery } = setup();
+    const { app, proposalQuery, proposalVotes } = setup();
 
     expect((await app.request("/v1/proposals/0")).status).toBe(400);
     expect((await app.request("/v1/proposals/1.5")).status).toBe(400);
     expect((await app.request("/v1/proposals/abc/votes")).status).toBe(400);
     expect(proposalQuery.getById).not.toHaveBeenCalled();
-    expect(proposalQuery.listVotes).not.toHaveBeenCalled();
+    expect(proposalVotes.list).not.toHaveBeenCalled();
   });
 
   it("lists a proposal's votes with the default page size and passes on a cursor", async () => {
-    const { app, proposalQuery } = setup();
-    const votes = [{ voter: "akash1alice", options: [{ option: "yes" as const, weight: "1" }], height: 120 }];
-    proposalQuery.listVotes.mockResolvedValue({ votes, nextCursor: "120-4" });
+    const { app, proposalVotes } = setup();
+    const votes = [{ voter: "akash1alice", options: [{ option: "yes" as const, weight: "1" }], height: 120, datetime: null, txHash: "AB" }];
+    proposalVotes.list.mockResolvedValue({ votes, nextCursor: "120-4" });
 
     const response = await app.request("/v1/proposals/7/votes");
-    await app.request("/v1/proposals/7/votes?limit=5&before=120-4");
+    await app.request("/v1/proposals/7/votes?limit=5&before=120-4&option=no");
 
     expect(await response.json()).toEqual({ data: { votes, nextCursor: "120-4" } });
-    expect(proposalQuery.listVotes.mock.calls).toEqual([
+    expect(proposalVotes.list.mock.calls).toEqual([
       [7, { limit: 50 }],
-      [7, { limit: 5, before: "120-4" }]
+      [7, { limit: 5, before: "120-4", option: "no" }]
     ]);
   });
 
   it("returns 404 for the votes of a proposal that is not indexed and rejects a malformed cursor", async () => {
-    const { app, proposalQuery } = setup();
-    proposalQuery.listVotes.mockResolvedValue(null);
+    const { app, proposalVotes } = setup();
+    proposalVotes.list.mockResolvedValue(null);
 
     const missing = await app.request("/v1/proposals/9/votes");
 
     expect(missing.status).toBe(404);
+    expect((await app.request("/v1/proposals/9/votes?option=maybe")).status).toBe(400);
     expect((await app.request("/v1/proposals/9/votes?before=120")).status).toBe(400);
     expect((await app.request("/v1/proposals/9/votes?before=120-2147483648")).status).toBe(400);
     expect((await app.request("/v1/proposals/9/votes?before=120-2147483647")).status).toBe(404);
+  });
+
+  it("lists each validator's vote and answers 404 for an unknown proposal", async () => {
+    const { app, proposalVotes } = setup();
+    const votes = [
+      { operatorAddress: "akashvaloper1a", accountAddress: "akash1a", moniker: "A", avatarUrl: null, status: "bonded" as const, tokens: "5", vote: null }
+    ];
+    proposalVotes.listByValidator.mockImplementation(async id => (id === 7 ? votes : null));
+
+    expect(await (await app.request("/v1/proposals/7/validator-votes")).json()).toEqual({ data: votes });
+    expect((await app.request("/v1/proposals/9/validator-votes")).status).toBe(404);
   });
 
   it("lists a proposal's deposits with the default page size, passes on a cursor and answers 404 for an unknown proposal", async () => {
@@ -120,8 +133,10 @@ describe("proposalsRouter", () => {
 
   function setup() {
     const proposalQuery = mock<ProposalQueryService>();
+    const proposalVotes = mock<ProposalVotesService>();
+    container.registerInstance(ProposalVotesService, proposalVotes);
     container.registerInstance(ProposalQueryService, proposalQuery);
-    return { app: createApp("api"), proposalQuery };
+    return { app: createApp("api"), proposalQuery, proposalVotes };
   }
 
   function buildSummary(): ProposalSummary {

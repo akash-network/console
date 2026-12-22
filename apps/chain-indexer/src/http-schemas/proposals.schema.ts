@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 import { MAX_ACCOUNT_ID } from "@src/http-schemas/account-id.schema";
 import { CoinSchema } from "@src/http-schemas/blocks.schema";
+import { VALIDATOR_STATUSES } from "@src/http-schemas/validators.schema";
 
 const DEFAULT_PROPOSALS_LIMIT = 20;
 const DEFAULT_VOTES_LIMIT = 50;
@@ -33,6 +34,7 @@ export const ProposalParamsSchema = z.object({
 });
 
 export const ListProposalVotesQuerySchema = z.object({
+  option: z.enum(VOTE_OPTIONS).optional().openapi({ description: "Only list votes that give weight to this option", example: "no" }),
   limit: limitSchema(DEFAULT_VOTES_LIMIT, "Votes to return"),
   before: z
     .string()
@@ -117,17 +119,36 @@ export const GetProposalResponseSchema = z.object({
   }).openapi({ description: "`votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to" })
 });
 
-export const ProposalVoteSchema = z.object({
-  voter: z.string(),
+const CastVoteSchema = z.object({
   options: z.array(z.object({ option: z.enum(VOTE_OPTIONS), weight: z.string() })),
-  height: z.number().openapi({ description: "The block of the voter's latest vote" })
+  height: z.number().openapi({ description: "The block of the voter's latest vote" }),
+  datetime: z.string().nullable(),
+  txHash: z.string().nullable().openapi({ description: "The transaction of the voter's latest vote" })
 });
+
+export const ProposalVoteSchema = CastVoteSchema.extend({ voter: z.string() });
 
 export const ListProposalVotesResponseSchema = z.object({
   data: z.object({
     votes: z.array(ProposalVoteSchema),
     nextCursor: z.string().nullable().openapi({ description: "Pass as `before` to read older votes; null on the last page" })
   })
+});
+
+export const ListProposalValidatorVotesResponseSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        operatorAddress: z.string(),
+        accountAddress: z.string().nullable(),
+        moniker: z.string().nullable(),
+        avatarUrl: z.string().nullable(),
+        status: z.enum(VALIDATOR_STATUSES).nullable(),
+        tokens: z.string().nullable().openapi({ description: "The validator's voting power now, in uakt, which may differ from when it voted" }),
+        vote: CastVoteSchema.nullable()
+      })
+    )
+    .openapi({ description: "The bonded validators and those that voted, most tokens first; `vote` is null for one that did not vote" })
 });
 
 export const ProposalDepositSchema = z.object({
@@ -144,6 +165,8 @@ export const ListProposalDepositsResponseSchema = z.object({
   })
 });
 
+export type VoteOption = (typeof VOTE_OPTIONS)[number];
+export type ListProposalValidatorVotesResponse = z.infer<typeof ListProposalValidatorVotesResponseSchema>;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 export type ProposalSummary = z.infer<typeof ProposalSummarySchema>;

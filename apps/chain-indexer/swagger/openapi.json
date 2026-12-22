@@ -4753,6 +4753,23 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "abstain",
+                "no",
+                "no_with_veto"
+              ],
+              "description": "Only list votes that give weight to this option",
+              "example": "no"
+            },
+            "required": false,
+            "description": "Only list votes that give weight to this option",
+            "name": "option",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
@@ -4794,9 +4811,6 @@
                           "items": {
                             "type": "object",
                             "properties": {
-                              "voter": {
-                                "type": "string"
-                              },
                               "options": {
                                 "type": "array",
                                 "items": {
@@ -4824,12 +4838,26 @@
                               "height": {
                                 "type": "number",
                                 "description": "The block of the voter's latest vote"
+                              },
+                              "datetime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "txHash": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The transaction of the voter's latest vote"
+                              },
+                              "voter": {
+                                "type": "string"
                               }
                             },
                             "required": [
-                              "voter",
                               "options",
-                              "height"
+                              "height",
+                              "datetime",
+                              "txHash",
+                              "voter"
                             ]
                           }
                         },
@@ -4843,6 +4871,147 @@
                         "votes",
                         "nextCursor"
                       ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed proposal has that id"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}/validator-votes": {
+      "get": {
+        "operationId": "listProposalValidatorVotes",
+        "summary": "List how each validator voted on a governance proposal",
+        "tags": [
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Proposal id",
+              "example": 1
+            },
+            "required": true,
+            "description": "Proposal id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every bonded validator and any other that voted, with its latest vote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "operatorAddress": {
+                            "type": "string"
+                          },
+                          "accountAddress": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "moniker": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "avatarUrl": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "status": {
+                            "type": "string",
+                            "nullable": true,
+                            "enum": [
+                              "bonded",
+                              "unbonding",
+                              "unbonded",
+                              null
+                            ]
+                          },
+                          "tokens": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The validator's voting power now, in uakt, which may differ from when it voted"
+                          },
+                          "vote": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "option": {
+                                      "type": "string",
+                                      "enum": [
+                                        "yes",
+                                        "abstain",
+                                        "no",
+                                        "no_with_veto"
+                                      ]
+                                    },
+                                    "weight": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "option",
+                                    "weight"
+                                  ]
+                                }
+                              },
+                              "height": {
+                                "type": "number",
+                                "description": "The block of the voter's latest vote"
+                              },
+                              "datetime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "txHash": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The transaction of the voter's latest vote"
+                              }
+                            },
+                            "required": [
+                              "options",
+                              "height",
+                              "datetime",
+                              "txHash"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "operatorAddress",
+                          "accountAddress",
+                          "moniker",
+                          "avatarUrl",
+                          "status",
+                          "tokens",
+                          "vote"
+                        ]
+                      },
+                      "description": "The bonded validators and those that voted, most tokens first; `vote` is null for one that did not vote"
                     }
                   },
                   "required": [

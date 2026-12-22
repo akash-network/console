@@ -588,6 +588,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/proposals/{id}/validator-votes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List how each validator voted on a governance proposal */
+    get: operations["listProposalValidatorVotes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/proposals/{id}/deposits": {
     parameters: {
       query?: never;
@@ -2484,6 +2501,8 @@ export interface operations {
   listProposalVotes: {
     parameters: {
       query?: {
+        /** @description Only list votes that give weight to this option */
+        option?: "yes" | "abstain" | "no" | "no_with_veto";
         /** @description Votes to return */
         limit?: number;
         /** @description The `nextCursor` of the previous page */
@@ -2507,7 +2526,6 @@ export interface operations {
           "application/json": {
             data: {
               votes: {
-                voter: string;
                 options: {
                   /** @enum {string} */
                   option: "yes" | "abstain" | "no" | "no_with_veto";
@@ -2515,10 +2533,68 @@ export interface operations {
                 }[];
                 /** @description The block of the voter's latest vote */
                 height: number;
+                datetime: string | null;
+                /** @description The transaction of the voter's latest vote */
+                txHash: string | null;
+                voter: string;
               }[];
               /** @description Pass as `before` to read older votes; null on the last page */
               nextCursor: string | null;
             };
+          };
+        };
+      };
+      /** @description No indexed proposal has that id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProposalValidatorVotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Proposal id */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every bonded validator and any other that voted, with its latest vote */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The bonded validators and those that voted, most tokens first; `vote` is null for one that did not vote */
+            data: {
+              operatorAddress: string;
+              accountAddress: string | null;
+              moniker: string | null;
+              avatarUrl: string | null;
+              /** @enum {string|null} */
+              status: "bonded" | "unbonding" | "unbonded" | null;
+              /** @description The validator's voting power now, in uakt, which may differ from when it voted */
+              tokens: string | null;
+              vote: {
+                options: {
+                  /** @enum {string} */
+                  option: "yes" | "abstain" | "no" | "no_with_veto";
+                  weight: string;
+                }[];
+                /** @description The block of the voter's latest vote */
+                height: number;
+                datetime: string | null;
+                /** @description The transaction of the voter's latest vote */
+                txHash: string | null;
+              } | null;
+            }[];
           };
         };
       };
