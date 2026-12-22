@@ -281,7 +281,7 @@ export function TemplateSaveScene({ time }: SceneProps) {
             caret={caret}
             rows={2}
           />
-          <SceneInfoNote>Saved as Private in storefront. Share it from the template page.</SceneInfoNote>
+          <SceneInfoNote>Saved as Private in storefront. You can share it later.</SceneInfoNote>
         </SceneModal>
       </SceneModalLayer>
       <SceneCursor x={cursorX} y={cursorY} time={time} clicks={[OPEN_SAVE_AT, 3.1, CONFIRM_SAVE_AT]} zoom={camera[2]} />

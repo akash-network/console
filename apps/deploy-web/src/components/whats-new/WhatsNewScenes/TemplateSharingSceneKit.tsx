@@ -44,10 +44,10 @@ import { COLOR, MONO, OrganizationBadge } from "./SceneKit";
 import { clamp, mix } from "./sceneMath";
 import { buttonStyle, DottedBackdrop, ICON, SidekickTopNav, WINDOW } from "./SidekickSceneKit";
 
-const AMBER = "#B45309";
-const BLUE = "#2563EB";
-const GREEN = "#059669";
-const ORANGE = "#C2410C";
+const AMBER = "var(--scene-amber)";
+const BLUE = "var(--scene-blue)";
+const GREEN = "var(--scene-green)";
+const ORANGE = "var(--scene-orange)";
 
 const OVERLINE: CSSProperties = { fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase", color: COLOR.mutedForeground };
 
