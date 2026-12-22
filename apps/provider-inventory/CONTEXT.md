@@ -55,7 +55,7 @@ The share of a window a provider was not inside an **incident**, as `uptime1d`, 
 _Avoid_: availability, uptime snapshot
 
 **uptime timeline**:
-The last 24 hours of one provider as 96 synthesized checks, one per 15 minutes ending now, each `{ checkDate, isOnline }`. A check is offline when an **incident** covers any part of the 15 minutes ending at it; steps that end before the provider's `created_at` are left out. Same shape as the legacy **provider snapshot** checks that deploy-web draws as one bar per check.
+The last 24 hours of one provider as 96 synthesized checks, one per 15 minutes ending now, each `{ checkDate, isOnline }`. A check is offline when an **incident** covers any part of the 15 minutes ending at it, counting only the part after the provider's `created_at` for the step that straddles it; steps that end at or before `created_at` are left out. Same shape as the legacy **provider snapshot** checks that deploy-web draws as one bar per check.
 _Avoid_: uptime history, checks
 
 **provider versions**:

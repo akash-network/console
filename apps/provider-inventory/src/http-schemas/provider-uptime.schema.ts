@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { ProviderParamsSchema } from "@src/http-schemas/provider.schema";
+
 const uptimeRatio = (window: string) =>
   z
     .number()
@@ -11,9 +13,7 @@ const uptimeRatio = (window: string) =>
       example: 0.9965
     });
 
-export const ProviderUptimeParamsSchema = z.object({
-  owner: z.string().min(1).openapi({ description: "Provider address", example: "akash1q7spv2cw06yszgfp4f9ed59lkka6ytn8g4tkjf" })
-});
+export const ProviderUptimeParamsSchema = ProviderParamsSchema;
 export type ProviderUptimeParams = z.infer<typeof ProviderUptimeParamsSchema>;
 
 const ProviderUptimeSchema = z.object({
