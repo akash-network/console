@@ -175,6 +175,11 @@ describe(useFundingImpact.name, () => {
     expect(result.current).toMatchObject({ state: "trial", escrowUsd: 100.5, trialShortfall: null });
   });
 
+  it("covers a paying account whose balance is exactly what confirming draws", () => {
+    const { result } = setup({ overview: { available: 143.5 } });
+    expect(result.current).toMatchObject({ state: "funded", escrowUsd: 144, availableAfterUsd: 0 });
+  });
+
   it("never reports a trial shortfall to a paying account", () => {
     const { result } = setup({ overview: { available: 50 } });
     expect(result.current).toMatchObject({ state: "not-enough-available", escrowUsd: 144, trialShortfall: null });
