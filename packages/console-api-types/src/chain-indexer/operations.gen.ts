@@ -172,6 +172,30 @@ export const operations = {
       queryParams: ["limit", "before"],
       hasBody: false
     },
+    listValidatorDelegators: {
+      path: "/v1/validators/{operatorAddress}/delegators",
+      method: "get",
+      operationId: "listValidatorDelegators",
+      pathParams: ["operatorAddress"],
+      queryParams: ["limit", "before"],
+      hasBody: false
+    },
+    listValidatorStakeChanges: {
+      path: "/v1/validators/{operatorAddress}/stake-changes",
+      method: "get",
+      operationId: "listValidatorStakeChanges",
+      pathParams: ["operatorAddress"],
+      queryParams: ["type", "limit", "before"],
+      hasBody: false
+    },
+    listValidatorStakeFlows: {
+      path: "/v1/validators/{operatorAddress}/stake-flows",
+      method: "get",
+      operationId: "listValidatorStakeFlows",
+      pathParams: ["operatorAddress"],
+      queryParams: ["days"],
+      hasBody: false
+    },
     listValidatorProposalVotes: {
       path: "/v1/validators/{operatorAddress}/proposal-votes",
       method: "get",

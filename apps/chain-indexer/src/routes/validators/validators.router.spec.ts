@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
+import type { ValidatorDelegators, ValidatorStakeChanges, ValidatorStakeFlows } from "@src/http-schemas/validator-stake.schema";
 import type { ValidatorProposalVotes } from "@src/http-schemas/validator-voting-record.schema";
 import type { Validator, ValidatorBlocks, ValidatorDetail } from "@src/http-schemas/validators.schema";
 import { ValidatorBlocksService } from "@src/services/validator-blocks/validator-blocks.service";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
+import { ValidatorStakeService } from "@src/services/validator-stake/validator-stake.service";
 import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
 const OPERATOR = "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
@@ -94,6 +96,74 @@ describe("validatorsRouter", () => {
     expect(votingRecord.listProposals).toHaveBeenCalledWith(OPERATOR);
   });
 
+  it("lists a validator's delegators and answers 404 for one that is not indexed", async () => {
+    const { app, validatorStake } = setup();
+    const delegators: ValidatorDelegators = { delegators: [{ address: "akash1anna", amount: "5", share: 0.5 }], nextCursor: "5.000000000000000000-7" };
+    validatorStake.listDelegators.mockResolvedValueOnce(delegators).mockResolvedValueOnce(null);
+
+    const found = await app.request(`/v1/validators/${OPERATOR}/delegators`);
+    const missing = await app.request(`/v1/validators/${OPERATOR}/delegators?limit=5&before=${delegators.nextCursor}`);
+
+    expect(await found.json()).toEqual({ data: delegators });
+    expect(missing.status).toBe(404);
+    expect(validatorStake.listDelegators.mock.calls).toEqual([
+      [OPERATOR, { limit: 20 }],
+      [OPERATOR, { limit: 5, before: "5.000000000000000000-7" }]
+    ]);
+  });
+
+  it("lists a validator's stake changes and answers 404 for one that is not indexed", async () => {
+    const { app, validatorStake } = setup();
+    const changes: ValidatorStakeChanges = {
+      changes: [
+        { type: "delegate", delegator: "akash1anna", amount: "5", otherValidator: null, height: 9, datetime: "2026-12-01T00:00:00.000Z", txHash: "AB" }
+      ],
+      nextCursor: "9-0"
+    };
+    validatorStake.listChanges.mockResolvedValueOnce(changes).mockResolvedValueOnce(null);
+
+    const found = await app.request(`/v1/validators/${OPERATOR}/stake-changes`);
+    const missing = await app.request(`/v1/validators/${OPERATOR}/stake-changes?type=redelegate&before=9-0`);
+
+    expect(await found.json()).toEqual({ data: changes });
+    expect(missing.status).toBe(404);
+    expect(validatorStake.listChanges.mock.calls).toEqual([
+      [OPERATOR, { limit: 20 }],
+      [OPERATOR, { limit: 20, type: "redelegate", before: "9-0" }]
+    ]);
+  });
+
+  it("adds up a validator's stake flows and answers 404 for one that is not indexed", async () => {
+    const { app, validatorStake } = setup();
+    const flows: ValidatorStakeFlows = { delegated: "5", undelegated: "0", redelegatedIn: "0", redelegatedOut: "0", net: "5", validators: [] };
+    validatorStake.listFlows.mockResolvedValueOnce(flows).mockResolvedValueOnce(null);
+
+    const found = await app.request(`/v1/validators/${OPERATOR}/stake-flows`);
+    const missing = await app.request(`/v1/validators/${OPERATOR}/stake-flows?days=7`);
+
+    expect(await found.json()).toEqual({ data: flows });
+    expect(missing.status).toBe(404);
+    expect(validatorStake.listFlows.mock.calls).toEqual([
+      [OPERATOR, 30],
+      [OPERATOR, 7]
+    ]);
+  });
+
+  it.each([
+    "delegators?before=5-7",
+    "delegators?before=5.000000000000000000-2147483648",
+    "delegators?limit=101",
+    "stake-changes?before=9",
+    "stake-changes?before=9-2147483648",
+    "stake-changes?type=slash",
+    "stake-flows?days=0",
+    "stake-flows?days=91"
+  ])("rejects %s", async query => {
+    const { app } = setup();
+
+    expect((await app.request(`/v1/validators/${OPERATOR}/${query}`)).status).toBe(400);
+  });
+
   it("rejects an address that is not an operator address", async () => {
     const { app, validatorQuery } = setup();
 
@@ -109,7 +179,9 @@ describe("validatorsRouter", () => {
     container.registerInstance(ValidatorVotingRecordService, votingRecord);
     const validatorBlocks = mock<ValidatorBlocksService>();
     container.registerInstance(ValidatorBlocksService, validatorBlocks);
-    return { app: createApp("api"), validatorQuery, votingRecord, validatorBlocks };
+    const validatorStake = mock<ValidatorStakeService>();
+    container.registerInstance(ValidatorStakeService, validatorStake);
+    return { app: createApp("api"), validatorQuery, votingRecord, validatorBlocks, validatorStake };
   }
 
   function buildValidator(): Validator {
