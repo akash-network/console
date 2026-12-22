@@ -38,6 +38,11 @@ env:
 jobs:
   create-check-run:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read # to read the CI run's conclusion for fork commits
+      contents: read
+      pull-requests: read
+      checks: write # to create check run on related PR
     outputs:
       run_scan: ${{ steps.decide.outputs.run_scan }}
       event: ${{ env.PARENT_WORKFLOW_EVENT }}
@@ -59,10 +64,15 @@ jobs:
           ref: ${{ env.PARENT_WORKFLOW_HEAD_SHA }}
           display-pr-details: 'true'
 
+      # A fork's CI only runs once a maintainer approves it, so waiting for it to pass keeps unreviewed fork code
+      # away from the scanners and their token. Security Scan Result then re-runs this skipped scan.
       - name: Decide whether to run scan
         id: decide
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.associated_pr.outputs.number }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name || github.event.pull_request.head.repo.full_name }}
+          PARENT_RUN_ID: ${{ github.event.workflow_run.id }}
         run: | # shell
           if [[ "${PARENT_WORKFLOW_EVENT}" == "pull_request" && "${PR_NUMBER}" == "" ]]; then
             echo "run_scan=false" >> "$GITHUB_OUTPUT"
@@ -74,6 +84,15 @@ jobs:
             echo "run_scan=false" >> "$GITHUB_OUTPUT"
             echo "skip_reason=CI was not triggered by pull_request or push (event=${PARENT_WORKFLOW_EVENT})" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          if [[ "${PARENT_WORKFLOW_EVENT}" == "pull_request" && "${HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" ]]; then
+            ci_conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PARENT_RUN_ID}" --jq .conclusion) || ci_conclusion=""
+            if [[ "${ci_conclusion}" != "success" ]]; then
+              echo "run_scan=false" >> "$GITHUB_OUTPUT"
+              echo "skip_reason=Fork commits are scanned after an approved CI run passes" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
           echo "run_scan=true" >> "$GITHUB_OUTPUT"
@@ -251,6 +270,8 @@ jobs:
           persist-credentials: false
           ref: ${{ env.PARENT_WORKFLOW_HEAD_SHA }}
           path: scanned
+      - name: Remove symlinks from the commit to scan
+        run: find ./scanned -type l -print -delete
       - name: Get associated PR
         if: ${{ env.PARENT_WORKFLOW_EVENT == 'pull_request' }}
         id: associated_pr
