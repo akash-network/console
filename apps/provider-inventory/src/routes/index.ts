@@ -6,3 +6,6 @@ export { providerOutagesRouter } from "./provider-outages/provider-outages.route
 export { providerRouter } from "./provider/provider.router";
 export { providerUptimeRouter } from "./provider-uptime/provider-uptime.router";
 export { dailyStatsRouter } from "./daily-stats/daily-stats.router";
+export { providerStateRouter } from "./provider-state/provider-state.router";
+export { networkCapacityRouter } from "./network-capacity/network-capacity.router";
+export { gpuNodesRouter } from "./gpu-nodes/gpu-nodes.router";

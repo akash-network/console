@@ -8,11 +8,14 @@ import { APP_CONFIG } from "@src/providers/app-config.provider";
 import {
   bidScreeningRouter,
   dailyStatsRouter,
+  gpuNodesRouter,
   gpuSupplyRouter,
   healthzRouter,
+  networkCapacityRouter,
   placementOptionsRouter,
   providerOutagesRouter,
   providerRouter,
+  providerStateRouter,
   providerUptimeRouter
 } from "@src/routes";
 import { HonoErrorHandlerService } from "@src/services/hono-error-handler/hono-error-handler.service";
@@ -31,6 +34,9 @@ export async function bootstrap(): Promise<void> {
   app.route("/", providerRouter);
   app.route("/", providerUptimeRouter);
   app.route("/", dailyStatsRouter);
+  app.route("/", providerStateRouter);
+  app.route("/", networkCapacityRouter);
+  app.route("/", gpuNodesRouter);
   app.onError(container.resolve(HonoErrorHandlerService).handle);
 
   await startServer(app, createOtelLogger({ context: "REST" }), process, {

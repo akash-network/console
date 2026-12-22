@@ -171,6 +171,32 @@ The SQL stage that narrows the provider set on cluster aggregates and per-node m
 The JS algorithm in `cluster-inventory-matcher.service.ts` that places replicas onto nodes greedily and decides whether the cluster can host the **GroupSpec**. The strict check.
 _Avoid_: matcher, scheduler
 
+### Read surfaces
+
+**fresh stream**:
+A provider row with `is_online AND is_online_since IS NOT NULL`: the streamer has an open channel and has received a message since it last connected. The same predicate the **prefilter** uses. No code path nulls `is_online_since` on boot today (the **`is_online_since` startup ritual** is not implemented), so rows the previous streamer left online keep counting as fresh until the **3-strike rule** marks them offline. `updated_at` says nothing about freshness, because the **diff cache** drops identical messages and the column only moves on a change.
+_Avoid_: recently updated, active provider
+
+**provider state**:
+What `GET /v1/providers` and `GET /v1/providers/{owner}/inventory` answer for a provider: liveness (`isOnline`, `isOnlineSince`, **last seen**), **provider versions**, **provider location**, lease and deployment counts, resource stats and nodes, all derived from its **provider inventory** row and its open **incident**. Stats follow the legacy **provider snapshot** units: CPU in millicores, memory and storage in bytes, GPUs in units; `active` and `pending` are the reservations the provider streams, `available` is the sum over nodes (or storage pools) of allocatable minus allocated, never negative. Every quantity is clamped to `[0, 2^53 - 1]` so a provider reporting absurd values cannot break the response.
+_Avoid_: provider snapshot, provider details
+
+**last seen**:
+`lastSeenAt` in **provider state**. The response time while the provider has a **fresh stream**; once offline, the `started_at` of its open **incident** (when the streamer gave up on it); null otherwise, which covers a provider that never streamed (its inventory is still `{}`), one between losing its stream and its incident opening, and an online row whose `is_online_since` is null.
+_Avoid_: last online date, last check date
+
+**network capacity**:
+What `GET /v1/network-capacity` answers: the **provider state** stats summed over providers with a **fresh stream** (plus those within the **grace period** when one is asked for), one provider per `host_uri` (a fresh stream wins, then the most recently stored row), with `total = active + pending + available` and the provider and node counts. Sums saturate at `2^53 - 1`.
+_Avoid_: network stats, dashboard capacity
+
+**GPU node**:
+An entry of `GET /v1/gpu-nodes`: a **node** with allocatable GPUs on a provider with a **fresh stream** (or within the **grace period** when one is asked for), one provider per `host_uri`, with its allocation as reported and its GPU devices. `signedBy` keeps providers whose **audited-by set** contains any listed auditor, the legacy "signed by any of" filter.
+_Avoid_: gpu row, gpu listing
+
+**grace period**:
+The optional `graceMinutes` (0 to 1440, default 0) on **network capacity** and **GPU nodes**. Above 0 it also counts a provider without a **fresh stream** whose stored inventory is not `{}` and whose last known good time is within that many minutes, using the stored inventory as its data. The last known good time is the open **incident**'s `started_at` for an offline provider, `updated_at` (the mark-offline write) for an offline provider whose incident has not opened yet, and `updated_at` (the last stream write) for an online row whose `is_online_since` is null. `updated_at` only moves on a change, so the last one undercounts how recently a quiet provider was seen.
+_Avoid_: uptime grace, stale window
+
 ## Relationships
 
 - A **provider** has exactly one **provider inventory** row; the **streamer** is the only writer.
@@ -212,3 +238,5 @@ _Avoid_: matcher, scheduler
 - **"available CPU"** vs **"max node free CPU"** — `total_available_cpu` is the cluster sum, used to filter on the GroupSpec total; `max_node_free_cpu` is the largest single-node free slice, used to filter on the largest replica. The first does not imply the second.
 - **"uptime"** in the legacy indexer divides offline time by the full window and takes it from 15-minute probes: time before a provider's first snapshot counts as online, and each failed probe counts as offline until the next probe. **uptime** here starts the window at `created_at`, so a provider offline since it appeared reads 0 rather than close to 1, and takes offline time from **incident** start and end, which only open after the **3-strike rule** gives up, so blips shorter than the retries are not counted. Provider rows that existed before `created_at` was added carry that migration's time instead of their first sighting.
 - **"storage"** is overloaded. **Ephemeral storage** is per-node and disappears with the workload. **Persistent storage** is cluster-wide and survives. **RAM storage** is allocated against node memory. The three are tracked separately and flow through different rollup columns.
+- **"online"** for the legacy readers had a grace period: `PROVIDER_UPTIME_GRACE_PERIOD_MINUTES` (3 h) kept a provider in network capacity and the GPU lists for hours after its last successful 15-min check, using that check's data. **Network capacity** and **GPU nodes** match it only when the caller passes `graceMinutes`; with the default 0 a provider leaves them as soon as it loses its **fresh stream**. The reference time differs too: legacy used the last successful check, the **grace period** uses the start of the outage.
+- **"available"** in **provider state** treats the `-1` unlimited sentinel as nothing free, as the legacy snapshot did. The **bin-packer** reads the same sentinel as unlimited (`availableCapacity`). Both are deliberate: the first is a statistic, the second a placement check.

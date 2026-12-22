@@ -1,8 +1,8 @@
 import { z } from "@hono/zod-openapi";
 
-/** Postgres text cannot hold a NUL byte, so an owner carrying one must be rejected before it reaches a query. */
+/** Postgres text cannot hold a NUL byte, so an address carrying one must be rejected before it reaches a query. */
 // eslint-disable-next-line no-control-regex
-const WITHOUT_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
+export const WITHOUT_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
 
 export const ProviderParamsSchema = z.object({
   owner: z
