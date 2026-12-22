@@ -6,6 +6,7 @@ import { BadgeCheck, Clock, Flame, TrendingUp, Users } from "lucide-react";
 
 import type { GallerySort, GallerySource } from "@src/components/templates/communityGallery/galleryView";
 import { GALLERY_SORTS, GALLERY_SOURCES } from "@src/components/templates/communityGallery/galleryView";
+import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 
 export const GALLERY_SOURCE_LABELS: Record<GallerySource, string> = { all: "All", official: "Official", community: "Community" };
 export const GALLERY_SORT_LABELS: Record<GallerySort, string> = { popular: "Popular", trending: "Trending", newest: "Newest" };
@@ -20,7 +21,7 @@ export const GallerySourceFilter: FC<{ selected: GallerySource; counts: Record<G
   counts,
   onSelect
 }) => (
-  <div role="group" aria-label="Show templates from" className={SEGMENTS_CLASSES}>
+  <div role="group" aria-label="Show templates from" className={SEGMENTS_CLASSES} data-tour-target={TOUR_TARGET.templateSources}>
     {GALLERY_SOURCES.map(source => (
       <Segment
         key={source}

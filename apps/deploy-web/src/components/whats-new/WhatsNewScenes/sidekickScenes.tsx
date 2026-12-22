@@ -27,10 +27,10 @@ const TEMPLATE_ANSWER = "Hello World is a good first deploy: Console's own start
 
 type SceneProps = { time: number };
 
-type AnchorAt = ReturnType<typeof useSceneAnchors>["anchorAt"];
+export type AnchorAt = ReturnType<typeof useSceneAnchors>["anchorAt"];
 
 /** Anchors are laid out in window pixels, while the camera and cursor work on the scaled-down canvas. */
-function canvasAnchorAt(anchorAt: AnchorAt, name: string, fallbackX: number, fallbackY: number): [number, number] {
+export function canvasAnchorAt(anchorAt: AnchorAt, name: string, fallbackX: number, fallbackY: number): [number, number] {
   const [x, y] = anchorAt(name, fallbackX, fallbackY);
   return [x * WINDOW_SCALE, y * WINDOW_SCALE];
 }
