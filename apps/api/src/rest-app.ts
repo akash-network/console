@@ -16,6 +16,7 @@ import { RefusalBackoffInterceptor } from "./core/services/refusal-backoff-inter
 import { RequestContextInterceptor } from "./core/services/request-context-interceptor/request-context.interceptor";
 import { startServer } from "./core/services/start-server/start-server";
 import type { AppEnv } from "./core/types/app-context";
+import { explorerReadsRouter } from "./explorer/routes/explorer-reads/explorer-reads.router";
 import { CONSOLE_API } from "./feedback/providers/console-api.provider";
 import { healthzRouter } from "./healthz/routes/healthz.router";
 import { clientInfoMiddleware } from "./middlewares/clientInfoMiddleware";
@@ -68,6 +69,7 @@ for (const handler of openApiHonoHandlers) {
 }
 
 appHono.route("/", notificationsApiProxy);
+appHono.route("/", explorerReadsRouter);
 
 appHono.route("/", healthzRouter);
 
