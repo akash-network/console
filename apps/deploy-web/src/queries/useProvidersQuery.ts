@@ -59,24 +59,48 @@ const PROVIDER_STATUS_PROBE_TIMEOUT_MS = 5000;
 export function useFirstReachableProvider(
   placementKey: string | null,
   providers: ApiProviderList[] | undefined | null,
-  { preferListOrder, ...options }: Omit<UseQueryOptions<ApiProviderList | null>, "queryKey" | "queryFn"> & { preferListOrder?: boolean } = {}
+  { preferListOrder, ...options }: ReachableProviderOptions = {}
 ): UseQueryResult<ApiProviderList | null> {
   const { providerProxy } = useServices();
-  const providerList = providers ?? [];
-  return useQuery({
-    queryKey: QueryKeys.getFirstReachableProviderKey(placementKey ?? ""),
+  return useQuery({ ...reachableProviderQuery(providerProxy, placementKey ?? "", providers ?? [], preferListOrder), ...options });
+}
+
+/** One probe per placement, so a placement whose providers never answer does not hold up the others. */
+export function useFirstReachableProviders(
+  requests: ReadonlyArray<{ placementKey: string; providers: ApiProviderList[] }>,
+  { preferListOrder, ...options }: ReachableProviderOptions = {}
+): Array<ApiProviderList | null | undefined> {
+  const { providerProxy } = useServices();
+  const results = useQueries({
+    queries: requests.map(({ placementKey, providers }) => ({
+      ...reachableProviderQuery(providerProxy, placementKey, providers, preferListOrder),
+      ...options
+    }))
+  });
+  return results.map(result => result.data);
+}
+
+type ReachableProviderOptions = Omit<UseQueryOptions<ApiProviderList | null>, "queryKey" | "queryFn"> & { preferListOrder?: boolean };
+
+function reachableProviderQuery(
+  providerProxy: ReturnType<typeof useServices>["providerProxy"],
+  placementKey: string,
+  providers: ApiProviderList[],
+  preferListOrder: boolean | undefined
+) {
+  return {
+    queryKey: QueryKeys.getFirstReachableProviderKey(placementKey),
     queryFn: () =>
       findFirstReachableProvider(
-        providerList,
+        providers,
         provider =>
           providerProxy.request<ProviderStatus>("/status", {
             providerIdentity: { owner: provider.owner, hostUri: provider.hostUri },
             timeout: PROVIDER_STATUS_PROBE_TIMEOUT_MS
           }),
         { preferListOrder }
-      ),
-    ...options
-  });
+      )
+  };
 }
 
 export interface ProviderActiveLeasesGraph {

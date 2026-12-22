@@ -86,13 +86,13 @@ describe(useRecommendedProviders.name, () => {
   });
 
   it("asks for candidates in price order to be taken in that order, and keeps asking until one answers", () => {
-    const { useFirstReachableProvider, settle } = setup({ bids: [bid("akash1dear", 300), bid("akash1cheap", 100)], down: ["akash1cheap", "akash1dear"] });
+    const { useFirstReachableProviders, settle } = setup({ bids: [bid("akash1dear", 300), bid("akash1cheap", 100)], down: ["akash1cheap", "akash1dear"] });
 
     settle();
 
-    const [key, candidates, options] = useFirstReachableProvider.mock.lastCall!;
-    expect(key).toBe("42/1/recommended");
-    expect(candidates?.map(provider => provider.owner)).toEqual(["akash1cheap", "akash1dear"]);
+    const [requests, options] = useFirstReachableProviders.mock.lastCall!;
+    expect(requests.map(request => request.placementKey)).toEqual(["42/1/recommended"]);
+    expect(requests[0].providers.map(provider => provider.owner)).toEqual(["akash1cheap", "akash1dear"]);
     expect(options).toEqual({ enabled: true, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true });
   });
 
@@ -164,6 +164,18 @@ describe(useRecommendedProviders.name, () => {
     settle();
 
     expect(recommendProvider).toHaveBeenCalledWith("db", "akash1db/42/2/1");
+  });
+
+  it("serves a later placement while none of an earlier one's providers answer", () => {
+    const { recommendProvider, settle } = setup({
+      placements: ["web", "db"],
+      bids: [bid("akash1down", 100), bid("akash1db", 100, { gseq: 2 })],
+      down: ["akash1down"]
+    });
+
+    settle();
+
+    expect(recommendProvider).toHaveBeenCalledExactlyOnceWith("db", "akash1db/42/2/1");
   });
 
   it("recommends only a bidder located in one of a placement's picked regions", () => {
@@ -249,14 +261,12 @@ describe(useRecommendedProviders.name, () => {
       isLoading: !!current.isLoadingProviders,
       isFetching: !!current.isLoadingProviders
     });
-    const useFirstReachableProvider = vi.fn<typeof DEPENDENCIES.useFirstReachableProvider>((_key, providers, options) =>
-      mock<ReturnType<typeof DEPENDENCIES.useFirstReachableProvider>>({
-        data: options?.enabled ? providers?.find(provider => !current.down?.includes(provider.owner)) ?? null : undefined
-      })
+    const useFirstReachableProviders = vi.fn<typeof DEPENDENCIES.useFirstReachableProviders>((requests, options) =>
+      requests.map(({ providers }) => (options?.enabled ? providers.find(provider => !current.down?.includes(provider.owner)) ?? null : undefined))
     );
     const dependencies: typeof DEPENDENCIES = {
       useProvidersByAddresses,
-      useFirstReachableProvider,
+      useFirstReachableProviders,
       getPlacementGseq: (_sdl, name) => placementNames.indexOf(name) + 1
     };
 
@@ -285,7 +295,7 @@ describe(useRecommendedProviders.name, () => {
       result,
       unmount,
       recommendProvider,
-      useFirstReachableProvider,
+      useFirstReachableProviders,
       advance,
       settle: () => advance(RECOMMENDATION_SETTLE_MS),
       update: (next: Partial<SetupInput>) => {

@@ -13,6 +13,7 @@ import type { ProviderSearchPage, ProviderSearchParams } from "./useProvidersQue
 import {
   useDashboardData,
   useFirstReachableProvider,
+  useFirstReachableProviders,
   useProviderLocations,
   useProvidersByAddresses,
   useProviderSearch,
@@ -262,6 +263,35 @@ describe(useFirstReachableProvider.name, () => {
       services: { providerProxy: () => providerProxy }
     });
     return { ...view, providers };
+  }
+});
+
+describe(useFirstReachableProviders.name, () => {
+  it("answers each placement from its own providers, without one that never answers holding up another", async () => {
+    const { result, providers } = setup({ down: "dead" });
+
+    await vi.waitFor(() => expect(result.current).toEqual([null, providers[1]]));
+  });
+
+  it("probes nothing while disabled", () => {
+    const { result, providerProxy } = setup({ enabled: false });
+
+    expect(result.current).toEqual([undefined, undefined]);
+    expect(providerProxy.request).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { down?: string; enabled?: boolean }) {
+    const providers = ["dead", "alive"].map(name => mock<ApiProviderList>({ owner: name, hostUri: `https://${name}.example` }));
+    const providerProxy = mock<ProviderProxyService>();
+    providerProxy.request.mockImplementation(async (_url, options) => {
+      if (options.providerIdentity.owner === input.down) throw new Error("unreachable");
+      return mock<Awaited<ReturnType<ProviderProxyService["request"]>>>();
+    });
+    const requests = providers.map((provider, index) => ({ placementKey: `42/${index + 1}`, providers: [provider] }));
+    const view = setupQuery(() => useFirstReachableProviders(requests, { enabled: input.enabled ?? true }), {
+      services: { providerProxy: () => providerProxy }
+    });
+    return { ...view, providers, providerProxy };
   }
 });
 

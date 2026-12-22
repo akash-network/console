@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BID_POLL_INTERVAL } from "@src/queries/useListBids";
-import { useFirstReachableProvider, useProvidersByAddresses } from "@src/queries/useProvidersQuery";
+import { useFirstReachableProviders, useProvidersByAddresses } from "@src/queries/useProvidersQuery";
 import type { PlacementType } from "@src/types";
 import type { ApiProviderList } from "@src/types/provider";
 import { formatBidId } from "@src/utils/bids/bidId";
@@ -14,7 +14,7 @@ export const RECOMMENDATION_SETTLE_MS = 5000;
 
 export const DEPENDENCIES = {
   useProvidersByAddresses,
-  useFirstReachableProvider,
+  useFirstReachableProviders,
   // eslint-disable-next-line akash/dependencies-component-or-hook
   getPlacementGseq
 };
@@ -57,17 +57,16 @@ export function useRecommendedProviders({ flow, sdl, placements, isPaused }: Inp
     { enabled: isRecommending }
   );
   const unpickedPlacements = placements.filter(placement => !selections[placement.id] && !userPicks.current.has(`${dseq}/${placement.id}`));
-  const target = firstPlacementWithCandidates(unpickedPlacements, openBids, bidders.data, placement => dependencies.getPlacementGseq(sdl, placement.name));
+  const targets = placementsWithCandidates(unpickedPlacements, openBids, bidders.data, placement => dependencies.getPlacementGseq(sdl, placement.name));
 
-  const isReadyToProbe = !!target && settledDseq === dseq && !bidders.isLoading;
-  const { data: reachableProvider } = dependencies.useFirstReachableProvider(target ? `${dseq}/${target.gseq}/recommended` : null, target?.candidates, {
-    enabled: isReadyToProbe,
-    refetchInterval: BID_POLL_INTERVAL,
-    preferListOrder: true
-  });
-  const recommendedBid = isReadyToProbe ? target.bids.find(({ bid }) => bid.id.provider === reachableProvider?.owner) : undefined;
-  const recommendedBidId = recommendedBid && formatBidId(recommendedBid.bid.id);
-  const targetPlacementId = target?.placementId;
+  const isReadyToProbe = settledDseq === dseq && !bidders.isLoading;
+  const reachableProviders = dependencies.useFirstReachableProviders(
+    targets.map(target => ({ placementKey: `${dseq}/${target.gseq}/recommended`, providers: target.candidates })),
+    { enabled: isReadyToProbe, refetchInterval: BID_POLL_INTERVAL, preferListOrder: true }
+  );
+  const recommendation = isReadyToProbe ? firstRecommendation(targets, reachableProviders) : undefined;
+  const recommendedBidId = recommendation?.bidId;
+  const targetPlacementId = recommendation?.placementId;
 
   useEffect(
     function selectTheRecommendedProvider() {
@@ -86,21 +85,29 @@ export function useRecommendedProviders({ flow, sdl, placements, isPaused }: Inp
   return { rememberUserPick };
 }
 
-/** The first placement holding an open bid from a provider it may use, with those providers cheapest first. */
-function firstPlacementWithCandidates(
+/** The placements holding an open bid from a provider they may use, each with those providers cheapest first. */
+function placementsWithCandidates(
   placements: ReadonlyArray<PlacementType>,
   openBids: DeploymentFlow["bids"],
   bidders: ApiProviderList[],
   gseqOf: (placement: PlacementType) => number | undefined
 ) {
-  for (const placement of placements) {
+  return placements.flatMap(placement => {
     const gseq = gseqOf(placement);
     const bids = openBids.filter(({ bid }) => bid.id.gseq === gseq);
     const priceOf = new Map(bids.map(({ bid }) => [bid.id.provider, Number(bid.price.amount)]));
     const candidates = bidders
       .filter(provider => priceOf.has(provider.owner) && isInPickedRegions(placement.regions, provider.locationRegion))
       .sort((a, b) => priceOf.get(a.owner)! - priceOf.get(b.owner)!);
-    if (candidates.length > 0) return { placementId: placement.id, gseq, bids, candidates };
+    return candidates.length > 0 ? [{ placementId: placement.id, gseq, bids, candidates }] : [];
+  });
+}
+
+/** One at a time: selecting a placement drops it from the targets, which brings the next one forward. */
+function firstRecommendation(targets: ReturnType<typeof placementsWithCandidates>, reachableProviders: Array<ApiProviderList | null | undefined>) {
+  for (const [index, { placementId, bids }] of targets.entries()) {
+    const recommendedBid = bids.find(({ bid }) => bid.id.provider === reachableProviders[index]?.owner);
+    if (recommendedBid) return { placementId, bidId: formatBidId(recommendedBid.bid.id) };
   }
   return undefined;
 }
