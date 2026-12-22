@@ -149,6 +149,12 @@ describe(ConfigureWorkspace.name, () => {
       expect(reservationPaneProps().isDeployDisabled).toBe(true);
     });
 
+    it("renders the notice that warns when the reservation in the link can't be used", () => {
+      const { dependencies } = setup({});
+
+      expect(dependencies.ReservationUnavailableNotice).toHaveBeenCalled();
+    });
+
     it("requests bids through the normal flow when deploying on a reservation", () => {
       const { reservationPaneProps, requestQuotes } = setup({ reservedProviderPick: mock<ReservedProviderPick>() });
 

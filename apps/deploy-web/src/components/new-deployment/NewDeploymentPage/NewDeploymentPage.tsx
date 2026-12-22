@@ -10,9 +10,10 @@ import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteReques
 import Layout from "@src/components/layout/Layout";
 import { DeployTargetChip } from "@src/components/projects/DeployTargetChip/DeployTargetChip";
 import { ReservationCapacityCard } from "@src/components/reservations/ReservationCapacityCard";
-import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { useReservationDeploy, useUnavailableReservation } from "@src/components/reservations/ReservationDeployContext";
 import { capacityByModel, templateFit } from "@src/components/reservations/reservationDeployPreview";
 import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
 import { TemplateFitBadge } from "@src/components/reservations/TemplateFitBadge";
 import { CustomNextSeo } from "@src/components/shared/CustomNextSeo";
 import { TemplateCard } from "@src/components/templates/TemplateCard/TemplateCard";
@@ -56,12 +57,14 @@ export const DEPENDENCIES = {
   StartFromScratchCard,
   ReserveCapacityCard,
   ReservationCapacityCard,
+  ReservationUnavailableNotice,
   TemplateCard,
   Skeleton,
   DeployTargetChip,
   GpuQuoteRequestFlow,
   useFlag,
-  useReservationDeploy
+  useReservationDeploy,
+  useUnavailableReservation
 };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
@@ -78,7 +81,8 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const isGitDeploymentsEnabled = d.useFlag("git_deployments");
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
   const reservationDeploy = d.useReservationDeploy();
-  const reservationId = reservationDeploy?.reservation.id;
+  const unavailableReservation = d.useUnavailableReservation();
+  const reservationId = reservationDeploy?.reservation.id ?? unavailableReservation?.reservationId;
   const reservedCapacity = reservationDeploy ? capacityByModel(reservationDeploy.providers) : undefined;
 
   const chooseDeployTarget = (projectId: string) => {
@@ -162,6 +166,8 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             </div>
             <d.ImportSdlButton />
           </header>
+
+          <d.ReservationUnavailableNotice className="mb-6" />
 
           <d.AgentModePanel />
 

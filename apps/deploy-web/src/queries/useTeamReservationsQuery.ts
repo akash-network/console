@@ -11,23 +11,24 @@ export type TeamReservationInvoice = paths["/v1/reservations/invoices"]["get"]["
 export const DEPENDENCIES = { useFlag, useActiveOrganization };
 
 /** The API answers 404 with the flag off and 403 to roles without billing access, so the queries ask only when neither applies. */
-function useCanAskForReservations(dependencies: typeof DEPENDENCIES): boolean {
+function useReservationsAccess(dependencies: typeof DEPENDENCIES): { canAsk: boolean; isDeniedToRole: boolean } {
   const isFlagOn = dependencies.useFlag("reservations");
   const { activeOrganization } = dependencies.useActiveOrganization();
-  return isFlagOn && !!activeOrganization && canViewBillingAndUsage(activeOrganization.role);
+  const hasBillingAccess = !!activeOrganization && canViewBillingAndUsage(activeOrganization.role);
+  return { canAsk: isFlagOn && hasBillingAccess, isDeniedToRole: isFlagOn && !!activeOrganization && !hasBillingAccess };
 }
 
 export function useTeamReservationsQuery(dependencies: typeof DEPENDENCIES = DEPENDENCIES) {
   const { api } = useServices();
-  const canAsk = useCanAskForReservations(dependencies);
+  const { canAsk, isDeniedToRole } = useReservationsAccess(dependencies);
   const query = api.v1.listReservations.useQuery(undefined, { enabled: canAsk, select: response => response.data });
 
-  return { ...query, data: canAsk ? query.data : undefined };
+  return { ...query, data: canAsk ? query.data : undefined, isDeniedToRole };
 }
 
 export function useReservationInvoicesQuery(dependencies: typeof DEPENDENCIES = DEPENDENCIES) {
   const { api } = useServices();
-  const canAsk = useCanAskForReservations(dependencies);
+  const { canAsk } = useReservationsAccess(dependencies);
   const query = api.v1.listReservationInvoices.useQuery(undefined, { enabled: canAsk, select: response => response.data });
 
   return { ...query, data: canAsk ? query.data : undefined };

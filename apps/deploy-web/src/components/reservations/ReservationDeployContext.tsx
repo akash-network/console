@@ -19,6 +19,9 @@ export type ReservationDeploy = {
   chooseProvider: (address: string) => void;
 };
 
+/** Why the reservation the URL names can't be used, so the deploy goes to the open market. */
+export type UnavailableReservation = { reservationId: string; reason: "denied" | "failed" | "not-found" };
+
 export type FittingProvider = ReservedProvider & { fits: boolean };
 
 export type ReservedProviderPick = {
@@ -30,6 +33,7 @@ export type ReservedProviderPick = {
 };
 
 const ReservationDeployContext = createContext<ReservationDeploy | null>(null);
+const UnavailableReservationContext = createContext<UnavailableReservation | null>(null);
 
 export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useRequestedReservationId, useNow };
 
@@ -40,19 +44,30 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
   const isEnabled = d.useFlag("reservations");
   const requestedId = d.useRequestedReservationId();
   const [reservationId] = useState(requestedId);
-  const { data: reservations } = d.useTeamReservationsQuery();
+  const { data: reservations, isError, isDeniedToRole } = d.useTeamReservationsQuery();
   const now = d.useNow();
   const [chosenAddress, setChosenAddress] = useState<string>();
   const activeReservations = isEnabled ? (reservations ?? []).filter(({ endsAt }) => !hasEnded(endsAt, now)) : [];
   const reservation = activeReservations.find(({ id }) => id === reservationId) ?? activeReservations[0];
 
   const value = reservation ? { reservation, providers: mockReservedProviders(activeReservations), chosenAddress, chooseProvider: setChosenAddress } : null;
+  const unavailableReason = isDeniedToRole ? "denied" : isError ? "failed" : reservations ? "not-found" : undefined;
+  const unavailable: UnavailableReservation | null = isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
 
-  return <ReservationDeployContext.Provider value={value}>{children}</ReservationDeployContext.Provider>;
+  return (
+    <ReservationDeployContext.Provider value={value}>
+      <UnavailableReservationContext.Provider value={unavailable}>{children}</UnavailableReservationContext.Provider>
+    </ReservationDeployContext.Provider>
+  );
 };
 
 export function useReservationDeploy(): ReservationDeploy | null {
   return useContext(ReservationDeployContext);
+}
+
+/** The reservation the URL names when it can't be loaded, null while it loads or when there is none. */
+export function useUnavailableReservation(): UnavailableReservation | null {
+  return useContext(UnavailableReservationContext);
 }
 
 /** Picks for the user when exactly one reserved provider can run what the form asks for. */

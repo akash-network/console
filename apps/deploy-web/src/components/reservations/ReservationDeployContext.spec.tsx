@@ -7,7 +7,7 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultService } from "@src/utils/sdl/data";
 import type { DEPENDENCIES } from "./ReservationDeployContext";
-import { gpuRequestOf, ReservationDeployProvider, useReservationDeploy, useReservedProviderPick } from "./ReservationDeployContext";
+import { gpuRequestOf, ReservationDeployProvider, useReservationDeploy, useReservedProviderPick, useUnavailableReservation } from "./ReservationDeployContext";
 
 import { act, renderHook } from "@testing-library/react";
 
@@ -70,16 +70,60 @@ describe(ReservationDeployProvider.name, () => {
     expect(result.current.pick?.picked?.address).toBe("akash1second");
   });
 
+  it("names the requested reservation as unavailable to a role that can't see the team's reservations", () => {
+    const { result } = setup({ requestedId: "r1", reservations: undefined, isDeniedToRole: true });
+
+    expect(result.current.deploy).toBeNull();
+    expect(result.current.unavailable).toEqual({ reservationId: "r1", reason: "denied" });
+  });
+
+  it("names the requested reservation as unavailable when the team's reservations fail to load", () => {
+    expect(setup({ requestedId: "r1", reservations: undefined, isError: true }).result.current.unavailable).toEqual({ reservationId: "r1", reason: "failed" });
+  });
+
+  it("names the requested reservation as not found when the team has no active reservation to deploy on", () => {
+    expect(setup({ requestedId: "r3", reservations: [ENDED] }).result.current.unavailable).toEqual({ reservationId: "r3", reason: "not-found" });
+    expect(setup({ requestedId: "r1", reservations: [] }).result.current.unavailable).toEqual({ reservationId: "r1", reason: "not-found" });
+  });
+
+  it("keeps the unavailable reservation once the URL drops the param", () => {
+    const { result, rerender, input } = setup({ requestedId: "r1", reservations: undefined, isDeniedToRole: true });
+    input.requestedId = undefined;
+    rerender();
+
+    expect(result.current.unavailable).toEqual({ reservationId: "r1", reason: "denied" });
+  });
+
+  it("names nothing as unavailable when the deploy runs on a reservation, while loading, without a requested id, or with the flag off", () => {
+    expect(setup({ requestedId: "r1" }).result.current.unavailable).toBeNull();
+    expect(setup({ requestedId: "missing" }).result.current.unavailable).toBeNull();
+    expect(setup({ requestedId: "r1", reservations: undefined }).result.current.unavailable).toBeNull();
+    expect(setup({ requestedId: undefined, reservations: [], isDeniedToRole: true, isError: true }).result.current.unavailable).toBeNull();
+    expect(setup({ requestedId: "r1", isEnabled: false, reservations: undefined, isDeniedToRole: true, isError: true }).result.current.unavailable).toBeNull();
+    expect(setup({ requestedId: "r1", isEnabled: false, reservations: [] }).result.current.unavailable).toBeNull();
+  });
+
   it("gives no pick outside a reservation", () => {
     expect(setup({ requestedId: undefined, isEnabled: false }).result.current.pick).toBeNull();
   });
 
-  function setup(input: { requestedId: string | undefined; isEnabled?: boolean; reservations?: TeamReservation[]; gpu?: { units: number; model: string } }) {
+  function setup(input: {
+    requestedId: string | undefined;
+    isEnabled?: boolean;
+    reservations?: TeamReservation[];
+    isDeniedToRole?: boolean;
+    isError?: boolean;
+    gpu?: { units: number; model: string };
+  }) {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
       useRequestedReservationId: () => input.requestedId,
       useTeamReservationsQuery: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: "reservations" in input ? input.reservations : [FIRST, SECOND, ENDED] }),
+        mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({
+          data: "reservations" in input ? input.reservations : [FIRST, SECOND, ENDED],
+          isError: !!input.isError,
+          isDeniedToRole: !!input.isDeniedToRole
+        }),
       useNow: () => new Date("2027-06-01T00:00:00.000Z")
     };
     const service = defaultService("p1");
@@ -94,7 +138,9 @@ describe(ReservationDeployProvider.name, () => {
         </FormProvider>
       );
     };
-    const rendered = renderHook(() => ({ deploy: useReservationDeploy(), pick: useReservedProviderPick() }), { wrapper: Wrapper });
+    const rendered = renderHook(() => ({ deploy: useReservationDeploy(), pick: useReservedProviderPick(), unavailable: useUnavailableReservation() }), {
+      wrapper: Wrapper
+    });
     return { ...rendered, input };
   }
 });

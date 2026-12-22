@@ -8,6 +8,7 @@ import type { QuoteRequestSource } from "@src/components/gpu-requests/gpuQuoteDr
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
 import { useReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
 import { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
+import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import { useServices } from "@src/context/ServicesProvider";
 import { useGpuModels } from "@src/queries/useGpuQuery";
@@ -55,6 +56,7 @@ export const DEPENDENCIES = {
   ConfigureEditor,
   AvailabilityPane,
   ReservationProvidersPane,
+  ReservationUnavailableNotice,
   MarketplacePane,
   LockedDeploymentRail,
   PlacementProviderChips,
@@ -302,6 +304,7 @@ export const ConfigureWorkspace: FC<Props> = ({
           blockedReason={blockedReason}
           onBlockedAttempt={onBlockedAttempt}
         />
+        <d.ReservationUnavailableNotice className="mt-4" />
       </div>
       {placements.map(placement => (
         <PlacementScreening key={placement.id} sdl={sdl} placement={placement} isEnabled={isEditable} useScreenedProviders={d.useScreenedProviders} />

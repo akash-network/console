@@ -40,6 +40,19 @@ describe("useTeamReservationsQuery", () => {
     expect(listReservationInvoices).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { isFlagOn: true, role: "member", isDeniedToRole: true },
+    { isFlagOn: true, role: "viewer", isDeniedToRole: true },
+    { isFlagOn: true, role: "owner", isDeniedToRole: false },
+    { isFlagOn: true, role: "billing", isDeniedToRole: false },
+    { isFlagOn: false, role: "member", isDeniedToRole: false },
+    { isFlagOn: true, role: undefined, isDeniedToRole: false }
+  ] as const)("says the reservations are denied to the role only for a known role without billing access: $role, flag $isFlagOn", ({ isFlagOn, role, isDeniedToRole }) => {
+    const { result } = setup({ isFlagOn, role });
+
+    expect(result.current.reservations.isDeniedToRole).toBe(isDeniedToRole);
+  });
+
   it("asks nothing without an active organization", async () => {
     const { listReservations } = setup({ isFlagOn: true, role: undefined });
 

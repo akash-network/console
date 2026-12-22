@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES as RESERVATION_DEPENDENCIES, ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
-import { ReservationDeployProvider, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { ReservationDeployProvider, useReservationDeploy, useUnavailableReservation } from "@src/components/reservations/ReservationDeployContext";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -334,6 +334,29 @@ describe(NewDeploymentPage.name, () => {
     });
   });
 
+  describe("with a reservation link the member can't load", () => {
+    it("warns that the deployment runs on the open market, and why", () => {
+      const { ReservationCapacityCard } = setup({ reservationsProvider: { isFlagOn: true, isDeniedToRole: true } });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("This deployment won't run on the reservation and will be paid as a normal deployment.");
+      expect(screen.getByRole("alert")).toHaveTextContent("Only owners, admins and billing members can see the team's reservations.");
+      expect(ReservationCapacityCard).not.toHaveBeenCalled();
+    });
+
+    it("carries the reservation into configure so the warning stays there", async () => {
+      const { push } = setup({ reservationsProvider: { isFlagOn: true, isDeniedToRole: true } });
+
+      await userEvent.click(screen.getByRole("button", { name: "Bring your own container" }));
+      expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ reservation: ACTIVE_RESERVATION.id }));
+    });
+
+    it("shows no warning with the reservations flag off", () => {
+      setup({ reservationsProvider: { isFlagOn: false, isDeniedToRole: true } });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
   /** React numbers useId values per render, so two renders in one test differ only there. */
   function withoutReactIds(html: string) {
     return html.replace(/:r\w+:/g, ":id:");
@@ -372,7 +395,7 @@ describe(NewDeploymentPage.name, () => {
     lastConfiguration?: LastConfiguration | null;
     isGitDeploymentsEnabled?: boolean;
     reservationDeploy?: ReservationDeploy;
-    reservationsProvider?: { isFlagOn: boolean };
+    reservationsProvider?: { isFlagOn: boolean; isDeniedToRole?: boolean };
   }) {
     const push = vi.fn();
     const replace = vi.fn();
@@ -418,7 +441,9 @@ describe(NewDeploymentPage.name, () => {
       GpuQuoteRequestFlow,
       ReserveCapacityCard,
       ReservationCapacityCard,
+      ReservationUnavailableNotice: DEPENDENCIES.ReservationUnavailableNotice,
       useReservationDeploy: input.reservationsProvider ? useReservationDeploy : () => input.reservationDeploy ?? null,
+      useUnavailableReservation: input.reservationsProvider ? useUnavailableReservation : () => null,
       useFlag: flag => flag === "git_deployments" && !!input.isGitDeploymentsEnabled
     });
 
@@ -426,7 +451,12 @@ describe(NewDeploymentPage.name, () => {
     const reservationDependencies: typeof RESERVATION_DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && !!input.reservationsProvider?.isFlagOn,
       useRequestedReservationId: () => ACTIVE_RESERVATION.id,
-      useTeamReservationsQuery: () => mock<ReturnType<typeof RESERVATION_DEPENDENCIES.useTeamReservationsQuery>>({ data: [ACTIVE_RESERVATION] }),
+      useTeamReservationsQuery: () =>
+        mock<ReturnType<typeof RESERVATION_DEPENDENCIES.useTeamReservationsQuery>>({
+          data: input.reservationsProvider?.isDeniedToRole ? undefined : [ACTIVE_RESERVATION],
+          isError: false,
+          isDeniedToRole: !!input.reservationsProvider?.isDeniedToRole
+        }),
       useNow: () => new Date("2027-06-01T00:00:00.000Z")
     };
     const { container } = render(
