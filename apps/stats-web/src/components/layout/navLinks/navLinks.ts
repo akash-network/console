@@ -11,7 +11,7 @@ export type NavLink = {
 const EXPLORER_NAV_LINK: NavLink = {
   title: "Explorer",
   href: "/explorer",
-  activePaths: ["/explorer", "/blocks", "/transactions", "/validators", "/addresses"],
+  activePaths: ["/explorer", "/proposals", "/blocks", "/transactions", "/validators", "/addresses"],
   featureFlag: "block_explorer"
 };
 
@@ -29,6 +29,7 @@ const NAV_LINKS: NavLink[] = [
 
 export const EXPLORER_SECTION_LINKS: NavLink[] = [
   { title: "Overview", href: "/explorer", activePaths: ["/explorer"] },
+  { title: "Proposals", href: "/proposals", activePaths: ["/proposals"] },
   { title: "Blocks", href: "/blocks", activePaths: ["/blocks"] },
   { title: "Transactions", href: "/transactions", activePaths: ["/transactions"] },
   { title: "Validators", href: "/validators", activePaths: ["/validators"] }

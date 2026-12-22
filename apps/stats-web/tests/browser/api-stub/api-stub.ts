@@ -20,8 +20,9 @@ export async function startApiStub() {
       return;
     }
 
-    const { pathname } = new URL(request.url ?? "/", API_STUB_URL);
-    const body = API_RESPONSES[pathname];
+    const { pathname, searchParams } = new URL(request.url ?? "/", API_STUB_URL);
+    const answer = API_RESPONSES[pathname];
+    const body = typeof answer === "function" ? answer(searchParams) : answer;
 
     response.writeHead(body === undefined ? 404 : 200, { ...CORS_HEADERS, "content-type": "application/json" });
     response.end(JSON.stringify(body ?? { message: "Not found" }));

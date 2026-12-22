@@ -13,7 +13,7 @@ export class QueryKeys {
     JSON.stringify(filters)
   ];
   static getValidatorsKey = () => ["VALIDATORS"];
-  static getProposalsKey = () => ["PROPOSALS"];
+  static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getGraphKey = (snapshot: string) => ["GRAPH", snapshot];
   static getProviderGraphKey = (snapshot: string) => ["PROVIDER_GRAPH", snapshot];
   static getTemplateKey = (id: string) => ["SDL_TEMPLATES", id];

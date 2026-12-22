@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EXPLORER_SECTION_LINKS, isActiveNavLink, isExplorerPath, selectNavLinks } from "./navLinks";
 
-const EXPLORER_PATHS = ["/explorer", "/blocks", "/blocks/31284786", "/transactions/ABC", "/validators/akashvaloper1abc", "/addresses/akash1abc"];
+const EXPLORER_PATHS = ["/explorer", "/proposals", "/blocks", "/blocks/31284786", "/transactions/ABC", "/validators/akashvaloper1abc", "/addresses/akash1abc"];
 
 describe(isActiveNavLink.name, () => {
   it.each([
@@ -26,6 +26,7 @@ describe(isActiveNavLink.name, () => {
 
   it.each([
     ["/explorer", "Overview"],
+    ["/proposals", "Proposals"],
     ["/blocks/31284786", "Blocks"],
     ["/transactions", "Transactions"],
     ["/validators/akashvaloper1abc", "Validators"]

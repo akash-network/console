@@ -1,3 +1,4 @@
+import type { ProposalFilters } from "@/lib/proposals";
 import { networkStore } from "@/store/network.store";
 
 export class UrlService {
@@ -15,7 +16,7 @@ export class UrlService {
     `/addresses/${owner}/deployments/${dseq}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static validators = () => "/validators";
   static validator = (address: string) => `/validators/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
-  static proposals = () => "/proposals";
+  static proposals = (filters: ProposalFilters = {}) => `/proposals${appendSearchParams(filters)}`;
   static proposal = (id: number) => `/proposals/${id}`;
   static bme = () => "/bme";
   static bmeGraph = (snapshot: string) => `/bme-graph/${snapshot}`;
@@ -24,11 +25,12 @@ export class UrlService {
   static frozenWallets = () => "/frozen-wallets";
 }
 
-export function appendSearchParams(params: { [key: string]: string | number | boolean }) {
+export function appendSearchParams(params: { [key: string]: string | number | boolean | undefined }) {
   const urlParams = new URLSearchParams("");
   Object.keys(params).forEach(p => {
-    if (params[p]) {
-      urlParams.set(p, params[p].toString());
+    const value = params[p];
+    if (value) {
+      urlParams.set(p, value.toString());
     }
   });
 

@@ -1,62 +1,66 @@
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { isOpenProposal, proposalStatusLabel, selectOpenThenLatestProposals } from "./proposals";
+import { isOpenProposal, parseProposalFilters, proposalEndTime, proposalTitle } from "./proposals";
 
-import type { ProposalSummary } from "@/types";
+import type { Proposal } from "@/services/explorer-api/explorer-api.service";
 
-describe(proposalStatusLabel.name, () => {
-  it.each([
-    ["PROPOSAL_STATUS_DEPOSIT_PERIOD", "Deposit"],
-    ["PROPOSAL_STATUS_VOTING_PERIOD", "Voting"],
-    ["PROPOSAL_STATUS_PASSED", "Passed"],
-    ["PROPOSAL_STATUS_REJECTED", "Rejected"],
-    ["PROPOSAL_STATUS_FAILED", "Failed"],
-    ["PROPOSAL_STATUS_UNSPECIFIED", "Unknown"]
-  ])("names %s %s", (status, label) => {
-    expect(proposalStatusLabel(status)).toBe(label);
-  });
-});
+const DEPOSIT_END = "2026-12-10T00:00:00.000Z";
+const VOTING_END = "2026-12-17T00:00:00.000Z";
+const SUBMITTED = "2026-12-01T00:00:00.000Z";
 
 describe(isOpenProposal.name, () => {
   it.each([
-    ["PROPOSAL_STATUS_VOTING_PERIOD", true],
-    ["PROPOSAL_STATUS_DEPOSIT_PERIOD", true],
-    ["PROPOSAL_STATUS_PASSED", false],
-    ["PROPOSAL_STATUS_REJECTED", false]
-  ])("tells whether %s can still be decided", (status, isOpen) => {
+    ["voting_period", true],
+    ["deposit_period", true],
+    ["passed", false],
+    ["rejected", false],
+    ["failed", false],
+    ["deposit_not_met", false]
+  ] as const)("tells whether %s can still be decided", (status, isOpen) => {
     expect(isOpenProposal({ status })).toBe(isOpen);
   });
 });
 
-describe(selectOpenThenLatestProposals.name, () => {
-  it("puts open proposals first and fills up with the newest decided ones", () => {
-    const proposals = [
-      proposalOf(1, "PROPOSAL_STATUS_VOTING_PERIOD"),
-      proposalOf(2, "PROPOSAL_STATUS_PASSED"),
-      proposalOf(5, "PROPOSAL_STATUS_REJECTED"),
-      proposalOf(3, "PROPOSAL_STATUS_DEPOSIT_PERIOD"),
-      proposalOf(4, "PROPOSAL_STATUS_PASSED")
-    ];
+describe(proposalTitle.name, () => {
+  it("falls back to the number of a proposal without a title", () => {
+    expect(proposalTitle({ id: 336, title: null })).toBe("Proposal #336");
+    expect(proposalTitle({ id: 354, title: "Upgrade" })).toBe("Upgrade");
+  });
+});
 
-    expect(selectOpenThenLatestProposals(proposals, 4).map(({ id }) => id)).toEqual([3, 1, 5, 4]);
+describe(proposalEndTime.name, () => {
+  it.each([
+    ["the end of the deposit period while deposits are open", { status: "deposit_period", votingEndTime: VOTING_END }, DEPOSIT_END],
+    ["the end of voting once voting started", { status: "voting_period", votingEndTime: VOTING_END }, VOTING_END],
+    ["the end of the deposit period when voting never started", { status: "deposit_not_met", votingEndTime: null }, DEPOSIT_END],
+    ["the submission when nothing else is known", { status: "deposit_not_met", votingEndTime: null, depositEndTime: null }, SUBMITTED]
+  ] as const)("gives %s", (_, proposal, expected) => {
+    expect(setup(proposal)).toBe(Date.parse(expected));
   });
 
-  it("lists every proposal once when they all fit", () => {
-    const proposals = [proposalOf(1, "PROPOSAL_STATUS_VOTING_PERIOD"), proposalOf(2, "PROPOSAL_STATUS_PASSED")];
-
-    expect(selectOpenThenLatestProposals(proposals, 5).map(({ id }) => id)).toEqual([1, 2]);
+  it("gives nothing when no time is known", () => {
+    expect(setup({ status: "passed", votingEndTime: null, depositEndTime: null, submitTime: null })).toBeUndefined();
   });
 
-  it("leaves the given list in its order", () => {
-    const proposals = [proposalOf(1, "PROPOSAL_STATUS_PASSED"), proposalOf(2, "PROPOSAL_STATUS_PASSED")];
-
-    selectOpenThenLatestProposals(proposals, 2);
-
-    expect(proposals.map(({ id }) => id)).toEqual([1, 2]);
-  });
-
-  function proposalOf(id: number, status: string) {
-    return mock<ProposalSummary>({ id, status });
+  function setup(input: Partial<Proposal>) {
+    return proposalEndTime(mock<Proposal>({ submitTime: SUBMITTED, depositEndTime: DEPOSIT_END, ...input }));
   }
+});
+
+describe(parseProposalFilters.name, () => {
+  it("reads the filters and the page from the address", () => {
+    expect(parseProposalFilters(new URLSearchParams("status=passed&kind=community_spend&before=120"))).toEqual({
+      status: "passed",
+      kind: "community_spend",
+      before: 120
+    });
+  });
+
+  it.each(["", "status=open&kind=poetry&before=abc", "status=toString&kind=constructor&before=0", "before=-1", "before=1e5", "before=12345678901"])(
+    "ignores what it does not know in %j",
+    query => {
+      expect(parseProposalFilters(new URLSearchParams(query))).toEqual({ status: undefined, kind: undefined, before: undefined });
+    }
+  );
 });

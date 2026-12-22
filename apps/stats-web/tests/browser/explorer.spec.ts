@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { LATEST_BLOCK, PROPOSALS, PROPOSER } from "./api-stub/api-responses";
+import { LATEST_BLOCK, PROPOSER } from "./api-stub/api-responses";
+import { OPEN_PROPOSAL } from "./api-stub/proposals";
 
 test.describe("Explorer", () => {
   test("sums up the network on the home page", async ({ page }) => {
@@ -16,15 +17,15 @@ test.describe("Explorer", () => {
     await expect(page.getByRole("listitem").filter({ hasText: PROPOSER.moniker })).toContainText("14.5%");
   });
 
-  test("puts the proposal that is open for voting first", async ({ page }) => {
+  test("shows the latest proposals and how many are in voting", async ({ page }) => {
     await page.goto("/explorer");
 
     const proposals = page.getByRole("listitem").filter({ hasText: /#\d+/ });
 
-    await expect(proposals).toHaveCount(PROPOSALS.length);
-    await expect(proposals.first()).toContainText("#353");
+    await expect(proposals).toHaveCount(5);
+    await expect(proposals.first()).toContainText(OPEN_PROPOSAL.title!);
     await expect(proposals.first()).toContainText("Voting");
-    await expect(page.getByText("1 open")).toBeVisible();
+    await expect(page.getByText("1 in voting")).toBeVisible();
   });
 
   test("reaches every section from the menu", async ({ page }) => {
@@ -33,6 +34,7 @@ test.describe("Explorer", () => {
     const sections = page.getByRole("navigation", { name: "Explorer" });
 
     for (const [title, path] of [
+      ["Proposals", "/proposals"],
       ["Blocks", "/blocks"],
       ["Transactions", "/transactions"],
       ["Validators", "/validators"],
@@ -54,7 +56,7 @@ test.describe("Explorer", () => {
 
   test("offers a retry when the proposals cannot be loaded", async ({ page }) => {
     let isApiDown = true;
-    await page.route("**/v1/proposals", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
+    await page.route("**/explorer/v1/proposals?*", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
     await page.goto("/explorer");
 
     const failure = page.getByRole("alert").filter({ hasText: "Couldn't load proposals." });
@@ -62,7 +64,7 @@ test.describe("Explorer", () => {
     isApiDown = false;
     await failure.getByRole("button", { name: "Try again" }).click();
 
-    await expect(page.getByText(PROPOSALS[0].title)).toBeVisible();
+    await expect(page.getByText(OPEN_PROPOSAL.title!)).toBeVisible();
   });
 });
 
