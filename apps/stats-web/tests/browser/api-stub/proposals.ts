@@ -95,6 +95,7 @@ function detailOf(proposal: Proposal, detail: Partial<ProposalDetail> = {}): Pro
     messages: [],
     expedited: false,
     failedReason: null,
+    liveTally: null,
     bondedTokens: null,
     tallyRules: null,
     finalTally: null,
