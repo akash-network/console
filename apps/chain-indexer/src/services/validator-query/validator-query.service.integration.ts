@@ -55,6 +55,40 @@ describe(ValidatorQueryService.name, () => {
     });
   });
 
+  it("tells since when a validator is out of the active set, and nothing for an active one", async () => {
+    const { service } = await setup();
+
+    expect((await service.getByOperatorAddress("akashvaloper1gamma"))?.inactiveSince).toBe("2026-12-01T00:00:00.000Z");
+    expect((await service.getByOperatorAddress("akashvaloper1alpha"))?.inactiveSince).toBeNull();
+    expect((await service.getByOperatorAddress("akashvaloper1delta"))?.inactiveSince).toBeNull();
+  });
+
+  it("does not know since when while the block it left at is not indexed", async () => {
+    const { service, db } = await setup();
+    await db.delete(Blocks);
+
+    expect((await service.getByOperatorAddress("akashvaloper1gamma"))?.inactiveSince).toBeNull();
+  });
+
+  it("returns what the operator's own account delegates, in tokens after a slash", async () => {
+    const { service } = await setup();
+
+    expect((await service.getByOperatorAddress("akashvaloper1alpha"))?.selfDelegation).toBe("333");
+    expect((await service.getByOperatorAddress("akashvaloper1beta"))?.selfDelegation).toBe("0");
+    expect((await service.getByOperatorAddress("akashvaloper1gamma"))?.selfDelegation).toBeNull();
+    expect((await service.getByOperatorAddress("akashvaloper1delta"))?.selfDelegation).toBeNull();
+  });
+
+  it("returns the rewards and commission nobody has withdrawn", async () => {
+    const { service } = await setup();
+
+    expect(await service.getByOperatorAddress("akashvaloper1alpha")).toMatchObject({
+      outstandingRewards: [{ denom: "uakt", amount: "12.5" }],
+      accumulatedCommission: [{ denom: "uakt", amount: "2.5" }]
+    });
+    expect(await service.getByOperatorAddress("akashvaloper1beta")).toMatchObject({ outstandingRewards: null, accumulatedCommission: null });
+  });
+
   it("returns each validator's voting record, empty for one without any", async () => {
     const { service, votingRecord } = await setup();
 
@@ -152,12 +186,24 @@ describe(ValidatorQueryService.name, () => {
         minSelfDelegation: "1",
         unbondingHeight: 12,
         unbondingTime: new Date("2026-12-01T00:00:00Z"),
+        accountAddress: "akash1one",
         status: "bonded",
-        tokens: "1000"
+        tokens: "1000",
+        delegatorShares: "3",
+        outstandingRewards: [{ denom: "uakt", amount: "12.5" }],
+        accumulatedCommission: [{ denom: "uakt", amount: "2.5" }]
       },
-      { operatorAddress: "akashvaloper1beta", hexAddress: BETA_HEX, moniker: "Beta", status: "bonded", tokens: "3000" },
-      { operatorAddress: "akashvaloper1gamma", moniker: "Gamma", status: "unbonding", tokens: "500", jailed: true },
-      { operatorAddress: "akashvaloper1delta", moniker: "Delta" }
+      {
+        operatorAddress: "akashvaloper1beta",
+        accountAddress: "akash1two",
+        hexAddress: BETA_HEX,
+        moniker: "Beta",
+        status: "bonded",
+        tokens: "3000",
+        delegatorShares: "3000"
+      },
+      { operatorAddress: "akashvaloper1gamma", moniker: "Gamma", status: "unbonding", tokens: "500", jailed: true, unbondingHeight: 2 },
+      { operatorAddress: "akashvaloper1delta", accountAddress: "akash1three", moniker: "Delta" }
     ]);
     const [one, two, three] = await db
       .insert(Accounts)

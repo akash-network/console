@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { BlockSummarySchema, CoinSchema } from "@src/http-schemas/blocks.schema";
 import { VALIDATOR_STATUSES } from "@src/http-schemas/validator-status";
 import { RecentBlockSignatureSchema, UptimeSchema } from "@src/http-schemas/validator-uptime.schema";
 import { VotingRecordSchema } from "@src/http-schemas/validator-voting-record.schema";
@@ -54,6 +55,25 @@ export const GetValidatorResponseSchema = z.object({
     minSelfDelegation: z.string().nullable(),
     unbondingHeight: z.number().nullable(),
     unbondingTime: z.string().nullable(),
+    inactiveSince: z
+      .string()
+      .nullable()
+      .openapi({ description: "When a validator that is not bonded left the active set, which for a jailed one is when it was jailed; null when unknown" }),
+    selfDelegation: z
+      .string()
+      .nullable()
+      .openapi({ description: "Uakt the operator's own account delegates to the validator, as of the latest staking snapshot" }),
+    outstandingRewards: z
+      .array(CoinSchema)
+      .nullable()
+      .openapi({
+        description:
+          "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot"
+      }),
+    accumulatedCommission: z
+      .array(CoinSchema)
+      .nullable()
+      .openapi({ description: "Commission the validator has not withdrawn yet, as of the latest staking snapshot" }),
     delegatorCount: z.number().openapi({ description: "Accounts delegating to the validator as of the latest staking snapshot" }),
     recentBlocks: z.object({
       window: z.number().openapi({ description: "How many of the latest indexed blocks were counted" }),
@@ -65,6 +85,34 @@ export const GetValidatorResponseSchema = z.object({
   })
 });
 
+const DEFAULT_BLOCKS_LIMIT = 20;
+const MAX_BLOCKS_LIMIT = 100;
+
+export const ListValidatorBlocksQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(MAX_BLOCKS_LIMIT).optional().default(DEFAULT_BLOCKS_LIMIT).openapi({
+    description: "Blocks to return",
+    example: DEFAULT_BLOCKS_LIMIT,
+    default: DEFAULT_BLOCKS_LIMIT,
+    maximum: MAX_BLOCKS_LIMIT
+  }),
+  before: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(Number.MAX_SAFE_INTEGER)
+    .optional()
+    .openapi({ description: "The `nextCursor` of the previous page", example: 12121212 })
+});
+
+export const ListValidatorBlocksResponseSchema = z.object({
+  data: z.object({
+    blocks: z.array(BlockSummarySchema.omit({ proposer: true })),
+    nextCursor: z.number().nullable().openapi({ description: "Pass as `before` to read older blocks; null on the last page" })
+  })
+});
+
+export type ListValidatorBlocksQuery = z.infer<typeof ListValidatorBlocksQuerySchema>;
+export type ValidatorBlocks = z.infer<typeof ListValidatorBlocksResponseSchema>["data"];
 export type ValidatorStatus = (typeof VALIDATOR_STATUSES)[number];
 export type Validator = z.infer<typeof ValidatorSchema>;
 export type ValidatorDetail = z.infer<typeof GetValidatorResponseSchema>["data"];

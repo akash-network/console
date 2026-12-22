@@ -537,6 +537,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/validators/{operatorAddress}/blocks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the blocks a validator proposed */
+    get: operations["listValidatorBlocks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/validators/{operatorAddress}/proposal-votes": {
     parameters: {
       query?: never;
@@ -2325,6 +2342,24 @@ export interface operations {
               minSelfDelegation: string | null;
               unbondingHeight: number | null;
               unbondingTime: string | null;
+              /** @description When a validator that is not bonded left the active set, which for a jailed one is when it was jailed; null when unknown */
+              inactiveSince: string | null;
+              /** @description Uakt the operator's own account delegates to the validator, as of the latest staking snapshot */
+              selfDelegation: string | null;
+              /** @description Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot */
+              outstandingRewards:
+                | {
+                    denom: string;
+                    amount: string;
+                  }[]
+                | null;
+              /** @description Commission the validator has not withdrawn yet, as of the latest staking snapshot */
+              accumulatedCommission:
+                | {
+                    denom: string;
+                    amount: string;
+                  }[]
+                | null;
               /** @description Accounts delegating to the validator as of the latest staking snapshot */
               delegatorCount: number;
               recentBlocks: {
@@ -2344,6 +2379,52 @@ export interface operations {
                   proposed: boolean;
                 }[];
               };
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorBlocks: {
+    parameters: {
+      query?: {
+        /** @description Blocks to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The blocks the validator proposed, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              blocks: {
+                height: number;
+                datetime: string;
+                hash: string;
+                transactionCount: number;
+              }[];
+              /** @description Pass as `before` to read older blocks; null on the last page */
+              nextCursor: number | null;
             };
           };
         };

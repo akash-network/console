@@ -4183,6 +4183,56 @@
                           "type": "string",
                           "nullable": true
                         },
+                        "inactiveSince": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "When a validator that is not bonded left the active set, which for a jailed one is when it was jailed; null when unknown"
+                        },
+                        "selfDelegation": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Uakt the operator's own account delegates to the validator, as of the latest staking snapshot"
+                        },
+                        "outstandingRewards": {
+                          "type": "array",
+                          "nullable": true,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          },
+                          "description": "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot"
+                        },
+                        "accumulatedCommission": {
+                          "type": "array",
+                          "nullable": true,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          },
+                          "description": "Commission the validator has not withdrawn yet, as of the latest staking snapshot"
+                        },
                         "delegatorCount": {
                           "type": "number",
                           "description": "Accounts delegating to the validator as of the latest staking snapshot"
@@ -4259,8 +4309,122 @@
                         "minSelfDelegation",
                         "unbondingHeight",
                         "unbondingTime",
+                        "inactiveSince",
+                        "selfDelegation",
+                        "outstandingRewards",
+                        "accumulatedCommission",
                         "delegatorCount",
                         "recentBlocks"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/validators/{operatorAddress}/blocks": {
+      "get": {
+        "operationId": "listValidatorBlocks",
+        "summary": "List the blocks a validator proposed",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Blocks to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Blocks to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "The `nextCursor` of the previous page",
+              "example": 12121212
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The blocks the validator proposed, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "blocks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "hash": {
+                                "type": "string"
+                              },
+                              "transactionCount": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "hash",
+                              "transactionCount"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older blocks; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "blocks",
+                        "nextCursor"
                       ]
                     }
                   },

@@ -1,11 +1,12 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Blocks, Delegations, Validators } from "@src/db/schema";
+import { Accounts, Blocks, Delegations, Validators } from "@src/db/schema";
 import type { VotingRecord } from "@src/http-schemas/validator-voting-record.schema";
 import type { Validator, ValidatorDetail, ValidatorStatus } from "@src/http-schemas/validators.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import type { ValidatorRow } from "@src/services/validator-query/validator-mapping";
 import { toValidator } from "@src/services/validator-query/validator-mapping";
 import { uptimeOf } from "@src/services/validator-uptime/uptime-mapping";
 import { ValidatorUptimeService } from "@src/services/validator-uptime/validator-uptime.service";
@@ -60,12 +61,14 @@ export class ValidatorQueryService {
       return null;
     }
 
-    const [bondedTokens, delegatorCount, proposed, { uptime, recentBlocks }, votingRecords] = await Promise.all([
+    const [bondedTokens, delegatorCount, proposed, { uptime, recentBlocks }, votingRecords, inactiveSince, selfDelegation] = await Promise.all([
       this.#sumBondedTokens(),
       this.#countDelegators(operatorAddress),
       row.hexAddress === null ? 0 : this.#countRecentlyProposed(row.hexAddress),
       this.#uptime.getByHexAddress(row.hexAddress),
-      this.#votingRecord.listByOperatorAddress(operatorAddress)
+      this.#votingRecord.listByOperatorAddress(operatorAddress),
+      this.#findInactiveSince(row),
+      this.#findSelfDelegation(row)
     ]);
     return {
       ...toValidator(row, bondedTokens),
@@ -76,6 +79,10 @@ export class ValidatorQueryService {
       minSelfDelegation: row.minSelfDelegation,
       unbondingHeight: row.unbondingHeight,
       unbondingTime: row.unbondingTime?.toISOString() ?? null,
+      inactiveSince,
+      selfDelegation,
+      outstandingRewards: row.outstandingRewards,
+      accumulatedCommission: row.accumulatedCommission,
       delegatorCount,
       recentBlocks: { window: RECENT_BLOCKS_WINDOW, proposed, signatures: recentBlocks }
     };
@@ -95,6 +102,25 @@ export class ValidatorQueryService {
       .from(Delegations)
       .where(eq(Delegations.validatorOperatorAddress, operatorAddress));
     return row.count;
+  }
+
+  /** The chain keeps the height a validator last left the active set at, also after it returns, so an active one's is ignored. */
+  async #findInactiveSince({ status, unbondingHeight }: ValidatorRow): Promise<string | null> {
+    if (status === "bonded" || unbondingHeight === null) return null;
+
+    const [block] = await this.#db.select({ datetime: Blocks.datetime }).from(Blocks).where(eq(Blocks.height, unbondingHeight));
+    return block?.datetime.toISOString() ?? null;
+  }
+
+  async #findSelfDelegation({ operatorAddress, accountAddress, tokens, delegatorShares }: ValidatorRow): Promise<string | null> {
+    if (accountAddress === null || tokens === null) return null;
+
+    const [delegation] = await this.#db
+      .select({ amount: sql<string | null>`trunc(${Delegations.shares} * ${tokens}::numeric / NULLIF(${delegatorShares}::numeric, 0))::text` })
+      .from(Delegations)
+      .innerJoin(Accounts, eq(Accounts.id, Delegations.delegatorAccountId))
+      .where(and(eq(Accounts.address, accountAddress), eq(Delegations.validatorOperatorAddress, operatorAddress)));
+    return delegation?.amount ?? "0";
   }
 
   async #countRecentlyProposed(hexAddress: string): Promise<number> {

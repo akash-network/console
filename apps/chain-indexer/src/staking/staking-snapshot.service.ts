@@ -4,6 +4,7 @@ import { inject, singleton } from "tsyringe";
 
 import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
 import { insertChunked } from "@src/db/insert-chunked";
+import type { FeeCoin } from "@src/db/schema";
 import { Delegations, UnbondingDelegations, Validators } from "@src/db/schema";
 import { retryWithBackoff } from "@src/lib/retry-with-backoff/retry-with-backoff";
 import { AccountInterner } from "@src/pipeline/balance/account-interner.service";
@@ -23,11 +24,30 @@ import {
   VALIDATOR_UNBONDING_PATH,
   VALIDATORS_PATH
 } from "@src/staking/staking-query";
+import {
+  decodeCommission,
+  decodeOutstandingRewards,
+  encodeCommissionRequest,
+  encodeOutstandingRewardsRequest,
+  VALIDATOR_COMMISSION_PATH,
+  VALIDATOR_OUTSTANDING_REWARDS_PATH
+} from "@src/staking/validator-rewards-query";
 
 /** Validators whose delegations and unbonding are fetched at once. Kept small so a single archival node is not flooded with parallel TLS handshakes. */
 const SNAPSHOT_FETCH_CONCURRENCY = 2;
 const SNAPSHOT_QUERY_RETRIES = 5;
 const SNAPSHOT_QUERY_RETRY_BASE_MS = 1_000;
+
+interface ValidatorRewards {
+  outstandingRewards: FeeCoin[];
+  accumulatedCommission: FeeCoin[];
+}
+
+interface ValidatorStake {
+  delegations: SnapshotDelegation[];
+  unbonding: SnapshotUnbondingEntry[];
+  rewards: ValidatorRewards;
+}
 
 /**
  * Reconciles validators, delegations and unbonding to the chain's own answer, because delegation *shares*
@@ -66,12 +86,14 @@ export class StakingSnapshotService {
 
     const delegations: SnapshotDelegation[] = [];
     const unbonding: SnapshotUnbondingEntry[] = [];
+    const rewards = new Map<string, ValidatorRewards>();
     for (const batch of chunk(validators, SNAPSHOT_FETCH_CONCURRENCY)) {
       const stakes = await Promise.all(batch.map(({ operatorAddress }) => this.#fetchValidatorStake(height, operatorAddress, isStopped)));
-      for (const stake of stakes) {
+      stakes.forEach((stake, index) => {
         delegations.push(...stake.delegations);
         unbonding.push(...stake.unbonding);
-      }
+        rewards.set(batch[index].operatorAddress, stake.rewards);
+      });
     }
 
     const accountIds = await this.#interner.resolve([
@@ -80,7 +102,7 @@ export class StakingSnapshotService {
     ]);
 
     await this.#db.transaction(async tx => {
-      await this.#upsertValidators(tx, validators);
+      await this.#upsertValidators(tx, validators, rewards);
       await this.#replaceDelegations(tx, delegations, accountIds);
       await this.#replaceUnbonding(tx, unbonding, accountIds);
     });
@@ -94,13 +116,9 @@ export class StakingSnapshotService {
     });
   }
 
-  /** A validator's delegations and unbonding entries fetched concurrently; both are read-only and pinned to `height`. */
-  async #fetchValidatorStake(
-    height: number,
-    operatorAddress: string,
-    isStopped: () => boolean
-  ): Promise<{ delegations: SnapshotDelegation[]; unbonding: SnapshotUnbondingEntry[] }> {
-    const [delegations, unbonding] = await Promise.all([
+  /** A validator's delegations, unbonding entries and rewards fetched concurrently; all are read-only and pinned to `height`. */
+  async #fetchValidatorStake(height: number, operatorAddress: string, isStopped: () => boolean): Promise<ValidatorStake> {
+    const [delegations, unbonding, outstandingRewards, accumulatedCommission] = await Promise.all([
       this.#fetchAll(
         height,
         VALIDATOR_DELEGATIONS_PATH,
@@ -114,9 +132,11 @@ export class StakingSnapshotService {
         key => encodeValidatorUnbondingRequest(operatorAddress, key),
         value => decodeValidatorUnbonding(operatorAddress, value),
         isStopped
-      )
+      ),
+      this.#query(height, VALIDATOR_OUTSTANDING_REWARDS_PATH, encodeOutstandingRewardsRequest(operatorAddress), isStopped).then(decodeOutstandingRewards),
+      this.#query(height, VALIDATOR_COMMISSION_PATH, encodeCommissionRequest(operatorAddress), isStopped).then(decodeCommission)
     ]);
-    return { delegations, unbonding };
+    return { delegations, unbonding, rewards: { outstandingRewards, accumulatedCommission } };
   }
 
   /** Walks a paginated staking query to exhaustion, following the node's `next_key` cursor across pages. */
@@ -131,16 +151,7 @@ export class StakingSnapshotService {
     let key: Uint8Array = new Uint8Array();
 
     for (;;) {
-      if (isStopped()) {
-        throw new Error("Staking snapshot stopped");
-      }
-      const response = await retryWithBackoff(() => this.#rpc.abciQuery(path, encode(key), height), {
-        maxAttempts: SNAPSHOT_QUERY_RETRIES,
-        baseDelayMs: SNAPSHOT_QUERY_RETRY_BASE_MS,
-        shouldRethrow: () => isStopped(),
-        onRetry: (error, attempt, delayMs) => this.#logger.warn({ event: "STAKING_SNAPSHOT_QUERY_RETRY", path, height, attempt, delayMs, error })
-      });
-      const page = decode(response.value);
+      const page = decode(await this.#query(height, path, encode(key), isStopped));
       items.push(...page.items);
       if (!page.nextKey) {
         return items;
@@ -149,8 +160,21 @@ export class StakingSnapshotService {
     }
   }
 
+  async #query(height: number, path: string, request: string, isStopped: () => boolean): Promise<string | null> {
+    if (isStopped()) {
+      throw new Error("Staking snapshot stopped");
+    }
+    const response = await retryWithBackoff(() => this.#rpc.abciQuery(path, request, height), {
+      maxAttempts: SNAPSHOT_QUERY_RETRIES,
+      baseDelayMs: SNAPSHOT_QUERY_RETRY_BASE_MS,
+      shouldRethrow: () => isStopped(),
+      onRetry: (error, attempt, delayMs) => this.#logger.warn({ event: "STAKING_SNAPSHOT_QUERY_RETRY", path, height, attempt, delayMs, error })
+    });
+    return response.value;
+  }
+
   /** Upserts the full validator row, including the consensus `hexAddress` derived from the query's pubkey, so post-genesis validators are not left with a null one. */
-  async #upsertValidators(tx: ChainTransaction, validators: SnapshotValidator[]): Promise<void> {
+  async #upsertValidators(tx: ChainTransaction, validators: SnapshotValidator[], rewards: Map<string, ValidatorRewards>): Promise<void> {
     const rows = validators.map(validator => ({
       operatorAddress: validator.operatorAddress,
       hexAddress: validator.hexAddress,
@@ -169,7 +193,8 @@ export class StakingSnapshotService {
       tokens: validator.tokens,
       delegatorShares: validator.delegatorShares,
       unbondingHeight: validator.unbondingHeight,
-      unbondingTime: validator.unbondingTime
+      unbondingTime: validator.unbondingTime,
+      ...rewards.get(validator.operatorAddress)
     }));
 
     for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
@@ -195,7 +220,9 @@ export class StakingSnapshotService {
             tokens: sql`excluded.tokens`,
             delegatorShares: sql`excluded.delegator_shares`,
             unbondingHeight: sql`excluded.unbonding_height`,
-            unbondingTime: sql`excluded.unbonding_time`
+            unbondingTime: sql`excluded.unbonding_time`,
+            outstandingRewards: sql`excluded.outstanding_rewards`,
+            accumulatedCommission: sql`excluded.accumulated_commission`
           }
         });
     }
