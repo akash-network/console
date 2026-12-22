@@ -27,15 +27,15 @@ describe("useReservedDeployments", () => {
   });
 
   describe(useDeploymentReservation.name, () => {
-    it("finds the reservation on the provider of the deployment's live lease", () => {
-      const { result } = setup({ reservations: [RESERVATION], leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active" })] });
+    it("finds the reservation on the provider of the deployment's live GPU lease", () => {
+      const { result } = setup({ reservations: [RESERVATION], leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount: 8 })] });
       expect(result.current.ofDeployment).toBe(RESERVATION);
     });
 
     it("finds none without leases or with the flag off", () => {
       expect(setup({ reservations: [RESERVATION], leases: null }).result.current.ofDeployment).toBeUndefined();
       expect(
-        setup({ reservations: [RESERVATION], isEnabled: false, leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active" })] }).result.current
+        setup({ reservations: [RESERVATION], isEnabled: false, leases: [mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount: 8 })] }).result.current
           .ofDeployment
       ).toBeUndefined();
     });

@@ -32,6 +32,11 @@ describe("reservedDeployments", () => {
       expect(reservationOfDeployment([RESERVATION], [], NOW)).toBeUndefined();
       expect(reservationOfDeployment([{ ...RESERVATION, startsAt: "2027-01-01" }], [lease({ provider: "akash1provider" })], NOW)).toBeUndefined();
     });
+
+    it("finds none for a live lease on the reservation's provider that runs no GPU", () => {
+      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", gpuAmount: 0 })], NOW)).toBeUndefined();
+      expect(reservationOfDeployment([RESERVATION], [lease({ provider: "akash1provider", gpuAmount: undefined })], NOW)).toBeUndefined();
+    });
   });
 
   describe(reservedGpuCount.name, () => {
