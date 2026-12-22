@@ -4441,6 +4441,420 @@
         }
       }
     },
+    "/v1/validators/{operatorAddress}/delegators": {
+      "get": {
+        "operationId": "listValidatorDelegators",
+        "summary": "List who delegates to a validator",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Entries to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Entries to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}\\.\\d{18}-\\d{1,10}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1000000.000000000000000000-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validator's delegators as of the latest staking snapshot, largest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "delegators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Uakt the delegation is worth at the validator's exchange rate, rounded down as the chain does"
+                              },
+                              "share": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Part of all stake with the validator, from 0 to 1"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "amount",
+                              "share"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read on; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "delegators",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/validators/{operatorAddress}/stake-changes": {
+      "get": {
+        "operationId": "listValidatorStakeChanges",
+        "summary": "List the stake that came to a validator, left it or moved between it and another",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "delegate",
+                "undelegate",
+                "redelegate"
+              ],
+              "description": "Only list these changes: `undelegate` includes cancelled undelegations, and `redelegate` both directions",
+              "example": "redelegate"
+            },
+            "required": false,
+            "description": "Only list these changes: `undelegate` includes cancelled undelegations, and `redelegate` both directions",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Entries to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Entries to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,10}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "delegate",
+                                  "undelegate",
+                                  "cancel_undelegation",
+                                  "redelegate_in",
+                                  "redelegate_out"
+                                ]
+                              },
+                              "delegator": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "Uakt, as asked for in the message"
+                              },
+                              "otherValidator": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "avatarUrl"
+                                ],
+                                "description": "Where a redelegation came from or went to; null for the other types"
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txHash": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "delegator",
+                              "amount",
+                              "otherValidator",
+                              "height",
+                              "datetime",
+                              "txHash"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read on; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "changes",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/validators/{operatorAddress}/stake-flows": {
+      "get": {
+        "operationId": "listValidatorStakeFlows",
+        "summary": "Add up the stake that came to a validator, left it and moved between it and each other one",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30,
+              "description": "How many days back to add up",
+              "example": 30
+            },
+            "required": false,
+            "description": "How many days back to add up",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals over the last days, in uakt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "delegated": {
+                          "type": "string",
+                          "description": "Uakt newly delegated"
+                        },
+                        "undelegated": {
+                          "type": "string",
+                          "description": "Uakt undelegated"
+                        },
+                        "undelegationCancelled": {
+                          "type": "string",
+                          "description": "Uakt that came back from cancelled undelegations, which may have started before the days counted"
+                        },
+                        "redelegatedIn": {
+                          "type": "string",
+                          "description": "Uakt that came from other validators"
+                        },
+                        "redelegatedOut": {
+                          "type": "string",
+                          "description": "Uakt that went to other validators"
+                        },
+                        "net": {
+                          "type": "string",
+                          "description": "What all of these add up to; negative when more stake left than came"
+                        },
+                        "validators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "validator": {
+                                "type": "object",
+                                "properties": {
+                                  "operatorAddress": {
+                                    "type": "string"
+                                  },
+                                  "moniker": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "operatorAddress",
+                                  "moniker",
+                                  "avatarUrl"
+                                ]
+                              },
+                              "redelegatedIn": {
+                                "type": "string"
+                              },
+                              "redelegatedOut": {
+                                "type": "string"
+                              },
+                              "net": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "validator",
+                              "redelegatedIn",
+                              "redelegatedOut",
+                              "net"
+                            ]
+                          },
+                          "description": "The validators stake came from or went to, most moved first"
+                        }
+                      },
+                      "required": [
+                        "delegated",
+                        "undelegated",
+                        "undelegationCancelled",
+                        "redelegatedIn",
+                        "redelegatedOut",
+                        "net",
+                        "validators"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
     "/v1/validators/{operatorAddress}/proposal-votes": {
       "get": {
         "operationId": "listValidatorProposalVotes",

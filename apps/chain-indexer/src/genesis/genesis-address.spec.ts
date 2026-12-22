@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
+import { accountToOperatorAddress, consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
 
 const ED25519_PUBKEY_TYPE = "/cosmos.crypto.ed25519.PubKey";
 const SANDBOX_VALIDATOR_PUBKEY = "1YM8H2iPYXxzSEQeFJQipwRnWV4sB2EKgujqdeTYLJs=";
@@ -12,6 +12,12 @@ describe("consensusHexAddress", () => {
 
   it("throws for a non-ed25519 pubkey type", () => {
     expect(() => consensusHexAddress("/cosmos.crypto.secp256k1.PubKey", SANDBOX_VALIDATOR_PUBKEY)).toThrow("Unsupported consensus pubkey type");
+  });
+});
+
+describe(accountToOperatorAddress.name, () => {
+  it("re-encodes an account address as its operator address", () => {
+    expect(accountToOperatorAddress("akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg")).toBe("akashvaloper1dq9wvqemmpvanmwsdttajsn4hmtx5zk7cgw7cz");
   });
 });
 

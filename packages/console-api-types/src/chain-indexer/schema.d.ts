@@ -554,6 +554,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/validators/{operatorAddress}/delegators": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List who delegates to a validator */
+    get: operations["listValidatorDelegators"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validators/{operatorAddress}/stake-changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the stake that came to a validator, left it or moved between it and another */
+    get: operations["listValidatorStakeChanges"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validators/{operatorAddress}/stake-flows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Add up the stake that came to a validator, left it and moved between it and each other one */
+    get: operations["listValidatorStakeFlows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/validators/{operatorAddress}/proposal-votes": {
     parameters: {
       query?: never;
@@ -2425,6 +2476,170 @@ export interface operations {
               }[];
               /** @description Pass as `before` to read older blocks; null on the last page */
               nextCursor: number | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorDelegators: {
+    parameters: {
+      query?: {
+        /** @description Entries to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validator's delegators as of the latest staking snapshot, largest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              delegators: {
+                address: string;
+                /** @description Uakt the delegation is worth at the validator's exchange rate, rounded down as the chain does */
+                amount: string | null;
+                /** @description Part of all stake with the validator, from 0 to 1 */
+                share: number | null;
+              }[];
+              /** @description Pass as `before` to read on; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorStakeChanges: {
+    parameters: {
+      query?: {
+        /** @description Only list these changes: `undelegate` includes cancelled undelegations, and `redelegate` both directions */
+        type?: "delegate" | "undelegate" | "redelegate";
+        /** @description Entries to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The changes, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              changes: {
+                /** @enum {string} */
+                type: "delegate" | "undelegate" | "cancel_undelegation" | "redelegate_in" | "redelegate_out";
+                delegator: string;
+                /** @description Uakt, as asked for in the message */
+                amount: string;
+                /** @description Where a redelegation came from or went to; null for the other types */
+                otherValidator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  avatarUrl: string | null;
+                } | null;
+                height: number;
+                datetime: string;
+                txHash: string;
+              }[];
+              /** @description Pass as `before` to read on; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorStakeFlows: {
+    parameters: {
+      query?: {
+        /** @description How many days back to add up */
+        days?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The totals over the last days, in uakt */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Uakt newly delegated */
+              delegated: string;
+              /** @description Uakt undelegated */
+              undelegated: string;
+              /** @description Uakt that came back from cancelled undelegations, which may have started before the days counted */
+              undelegationCancelled: string;
+              /** @description Uakt that came from other validators */
+              redelegatedIn: string;
+              /** @description Uakt that went to other validators */
+              redelegatedOut: string;
+              /** @description What all of these add up to; negative when more stake left than came */
+              net: string;
+              /** @description The validators stake came from or went to, most moved first */
+              validators: {
+                validator: {
+                  operatorAddress: string;
+                  moniker: string | null;
+                  avatarUrl: string | null;
+                };
+                redelegatedIn: string;
+                redelegatedOut: string;
+                net: string;
+              }[];
             };
           };
         };
