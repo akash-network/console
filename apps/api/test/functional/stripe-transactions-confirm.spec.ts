@@ -138,7 +138,7 @@ describe("Stripe transactions confirm", () => {
         created: refusedAt - index,
         customer: stripeCustomerId,
         payment_method: null,
-        metadata: {},
+        metadata: { internal_transaction_id: faker.string.uuid() },
         last_payment_error: { type: "card_error", code: "card_declined", payment_method: { id: paymentMethodId, object: "payment_method" } }
       }));
       nock("https://api.stripe.com")

@@ -92,6 +92,11 @@ function customerFacingFailureReason(error: unknown): string {
   return PAYMENT_FAILED_MESSAGE;
 }
 
+/** The Stripe account is shared, so a payment that names no transaction row came from another product, a subscription or the Dashboard. */
+export function isCreatedByConsole(paymentIntent: Pick<Stripe.PaymentIntent, "metadata">): boolean {
+  return !!paymentIntent.metadata?.internal_transaction_id;
+}
+
 /** The decline code lets the reload job tell a card it can retry from one the issuer will never approve. */
 function declineCodeOf(paymentIntent: Stripe.PaymentIntent): { declineCode?: string } {
   const declineCode = paymentIntent.last_payment_error?.decline_code;
@@ -691,6 +696,14 @@ export class StripeTransactionService {
     const transaction = paymentIntent.metadata.internal_transaction_id
       ? await this.stripeTransactionRepository.findById(paymentIntent.metadata.internal_transaction_id)
       : await this.stripeTransactionRepository.findByPaymentIntentId(paymentIntent.id);
+
+    if (!transaction && !isCreatedByConsole(paymentIntent)) {
+      this.loggerService.info({
+        event: "PAYMENT_INTENT_OF_ANOTHER_PRODUCT_IGNORED",
+        paymentIntentId: paymentIntent.id
+      });
+      return {};
+    }
 
     assert(transaction, 500, "Failed to find existing transaction for payment intent", {
       paymentIntentId: paymentIntent.id,

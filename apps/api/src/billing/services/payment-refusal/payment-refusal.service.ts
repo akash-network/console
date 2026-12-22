@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
-import { AUTO_RECHARGE_METADATA_KEY } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import { AUTO_RECHARGE_METADATA_KEY, isCreatedByConsole } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 
 /** Kept equal to the Add credits form, so a refusal counts the same whichever tab or browser the customer pays from. */
 export const MAX_REFUSALS_PER_WINDOW = 5;
@@ -72,7 +72,7 @@ export class PaymentRefusalService {
       created: { gt: Math.floor((now - REFUSAL_WINDOW_MS) / MS_PER_SECOND) },
       limit: MAX_LISTED_PAYMENT_INTENTS
     });
-    const paymentIntents = data.filter(paymentIntent => paymentIntent.metadata?.[AUTO_RECHARGE_METADATA_KEY] !== "true");
+    const paymentIntents = data.filter(paymentIntent => isCreatedByConsole(paymentIntent) && paymentIntent.metadata[AUTO_RECHARGE_METADATA_KEY] !== "true");
     const lastPaidAt = Math.max(0, ...paymentIntents.filter(paymentIntent => paymentIntent.status === "succeeded").map(paymentIntent => paymentIntent.created));
 
     return paymentIntents
