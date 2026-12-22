@@ -69,6 +69,9 @@ const PAYMENT_IN_PROGRESS_CODE = "payment_in_progress";
 
 const PAYMENT_FORM_LOAD_TIMEOUT_MS = 10_000;
 
+/** The card form downloads about 2 MB of Stripe assets, which a slow phone connection can need well over 10 s for. */
+const PAYMENT_FORM_LOAD_STALLED_MS = 30_000;
+
 /** A card form that fails to load again after a Retry is most likely blocked by the browser, so Retry is no longer offered. */
 const PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED = 2;
 
@@ -125,11 +128,11 @@ type ThreeDSecureResult = "succeeded" | "failed";
 
 type PaymentFailureStage = "payment_method_setup" | "charge_declined" | "charge_error" | "three_d_secure" | "confirmation_timeout" | "trial_activation_timeout";
 
-type PaymentFormLoadFailure = PaymentFormLoadError | "timeout";
+type PaymentFormLoadFailure = PaymentFormLoadError | "timeout" | "stalled";
 
 interface PaymentFormLoad {
   attempt: number;
-  status: "loading" | "slow" | "ready" | "failed";
+  status: "loading" | "slow" | "stalled" | "ready" | "failed";
   failure?: PaymentFormLoadError;
   failedLoads: number;
 }
@@ -210,8 +213,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const lastNewCardRefusalRef = useRef<PaymentMethodSetupFailure | null>(null);
   /** The payment element reloads with every new SetupIntent, so readiness is reported for the first load only. */
   const paymentFormReadyTrackedRef = useRef(false);
-  /** Cleared by the ready callback itself, since the card form can report ready after the timeout is due but before a re-render clears it. */
-  const paymentFormLoadTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  /** Called by the ready callback itself, since the card form can report ready after a timeout is due but before a re-render clears it. */
+  const stopPaymentFormLoadTimersRef = useRef<() => void>();
   const [openedAt] = useState(() => performance.now());
 
   const amount = useMemo(() => Number(amountInput.predefinedAmount || amountInput.customAmount) || 0, [amountInput.predefinedAmount, amountInput.customAmount]);
@@ -220,6 +223,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const isNewCard = selectedMethodId === NEW_CARD || (selectedMethodId === undefined && !isLoadingMethods && !paymentMethods?.length);
   const isPaymentFormLoading = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "loading";
   const isPaymentFormSlow = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "slow";
+  const isPaymentFormStalled = isNewCard && setupIntentStatus !== "error" && paymentFormLoad.status === "stalled";
+  const isPaymentFormPending = isPaymentFormLoading || isPaymentFormSlow;
   const hasPaymentFormFailed = isNewCard && paymentFormLoad.status === "failed";
   const isPaymentFormBlocked =
     hasPaymentFormFailed && (paymentFormLoad.failure === "script_blocked" || paymentFormLoad.failedLoads >= PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED);
@@ -646,7 +651,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   );
 
   const markPaymentFormReady = useCallback(() => {
-    clearTimeout(paymentFormLoadTimeoutRef.current);
+    stopPaymentFormLoadTimersRef.current?.();
     setPaymentFormLoad(load => ({ ...load, status: "ready", failedLoads: 0 }));
     if (paymentFormReadyTrackedRef.current) return;
     paymentFormReadyTrackedRef.current = true;
@@ -660,9 +665,11 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
 
   const failPaymentFormLoad = useCallback(
     (reason: PaymentFormLoadFailure) => {
-      setPaymentFormLoad(load =>
-        reason === "timeout" ? { ...load, status: "slow" } : { ...load, status: "failed", failure: reason, failedLoads: load.failedLoads + 1 }
-      );
+      setPaymentFormLoad(load => {
+        if (reason === "timeout") return { ...load, status: "slow" };
+        if (reason === "stalled") return { ...load, status: "stalled" };
+        return { ...load, status: "failed", failure: reason, failedLoads: load.failedLoads + 1 };
+      });
       analyticsService.track("add_credits_payment_form_load_failed", {
         category: "billing",
         reason,
@@ -674,13 +681,18 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   );
 
   useEffect(
-    function flagASlowPaymentFormAfterTimeout() {
-      if (!isPaymentFormLoading) return;
-      const timeout = setTimeout(() => failPaymentFormLoad("timeout"), PAYMENT_FORM_LOAD_TIMEOUT_MS);
-      paymentFormLoadTimeoutRef.current = timeout;
-      return () => clearTimeout(timeout);
+    function watchAPendingPaymentForm() {
+      if (!isPaymentFormPending) return;
+      const slowTimeout = setTimeout(() => failPaymentFormLoad("timeout"), PAYMENT_FORM_LOAD_TIMEOUT_MS);
+      const stalledTimeout = setTimeout(() => failPaymentFormLoad("stalled"), PAYMENT_FORM_LOAD_STALLED_MS);
+      const stopTimers = () => {
+        clearTimeout(slowTimeout);
+        clearTimeout(stalledTimeout);
+      };
+      stopPaymentFormLoadTimersRef.current = stopTimers;
+      return stopTimers;
     },
-    [isPaymentFormLoading, failPaymentFormLoad]
+    [isPaymentFormPending, paymentFormLoad.attempt, failPaymentFormLoad]
   );
 
   useEffect(
@@ -789,6 +801,19 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           {hasPaymentFormFailed && !isPaymentFormBlocked && (
             <Alert variant="destructive">
               <AlertDescription>The card form didn&apos;t load</AlertDescription>
+              <Button type="button" variant="outline" onClick={leadWithNewPaymentMethod} className="mt-2">
+                Retry
+              </Button>
+            </Alert>
+          )}
+
+          {isPaymentFormStalled && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {isWalletAvailable
+                  ? "The card form didn't load. You can pay with express checkout above, or retry."
+                  : "The card form didn't load. Check your connection and retry, or try another browser."}
+              </AlertDescription>
               <Button type="button" variant="outline" onClick={leadWithNewPaymentMethod} className="mt-2">
                 Retry
               </Button>
