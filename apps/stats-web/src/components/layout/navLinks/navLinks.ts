@@ -1,12 +1,21 @@
+import type { FeatureFlag } from "@/types/feature-flags";
 import { SnapshotsUrlParam } from "@/types/snapshots";
 
 export type NavLink = {
   title: string;
   href: string;
   activePaths: string[];
+  featureFlag?: FeatureFlag;
 };
 
-export const NAV_LINKS: NavLink[] = [
+const EXPLORER_NAV_LINK: NavLink = {
+  title: "Explorer",
+  href: "/explorer",
+  activePaths: ["/explorer", "/blocks", "/transactions", "/validators", "/addresses"],
+  featureFlag: "block_explorer"
+};
+
+const NAV_LINKS: NavLink[] = [
   { title: "Dashboard", href: "/", activePaths: ["/"] },
   {
     title: "Graphs",
@@ -14,9 +23,25 @@ export const NAV_LINKS: NavLink[] = [
     activePaths: ["/graph", "/provider-graph", "/frozen-wallets", "/frozen-wallets-graph"]
   },
   { title: "BME", href: "/bme", activePaths: ["/bme", "/bme-graph"] },
-  { title: "Solana migration", href: "/solana-migration", activePaths: ["/solana-migration", "/solana-migration-graph"] }
+  { title: "Solana migration", href: "/solana-migration", activePaths: ["/solana-migration", "/solana-migration-graph"] },
+  EXPLORER_NAV_LINK
 ];
+
+export const EXPLORER_SECTION_LINKS: NavLink[] = [
+  { title: "Overview", href: "/explorer", activePaths: ["/explorer"] },
+  { title: "Blocks", href: "/blocks", activePaths: ["/blocks"] },
+  { title: "Transactions", href: "/transactions", activePaths: ["/transactions"] },
+  { title: "Validators", href: "/validators", activePaths: ["/validators"] }
+];
+
+export function selectNavLinks(enabledFlags: Partial<Record<FeatureFlag, boolean>>) {
+  return NAV_LINKS.filter(link => !link.featureFlag || enabledFlags[link.featureFlag]);
+}
 
 export function isActiveNavLink(link: NavLink, pathname: string) {
   return link.activePaths.some(path => pathname === path || (path !== "/" && pathname.startsWith(`${path}/`)));
+}
+
+export function isExplorerPath(pathname: string) {
+  return isActiveNavLink(EXPLORER_NAV_LINK, pathname);
 }

@@ -1,4 +1,4 @@
-import type { Block, BlockDetail, DashboardData, MarketData, TransactionDetail, ValidatorSummaryDetail } from "@/types";
+import type { Block, BlockDetail, DashboardData, MarketData, ProposalSummary, TransactionDetail, ValidatorSummaryDetail } from "@/types";
 
 const LATEST_HEIGHT = 30_074_277;
 const LATEST_BLOCK_TIME = Date.UTC(2026, 11, 22, 18, 16, 23);
@@ -64,6 +64,12 @@ const VALIDATORS: ValidatorSummaryDetail[] = [
   }
 ];
 
+export const PROPOSALS: ProposalSummary[] = [
+  proposalOf(354, "Akash Mainnet 22 Upgrade", "PROPOSAL_STATUS_PASSED"),
+  proposalOf(353, "Fund the community call series", "PROPOSAL_STATUS_VOTING_PERIOD"),
+  proposalOf(352, "Lower the minimum deposit", "PROPOSAL_STATUS_REJECTED")
+];
+
 const MARKET_DATA: MarketData = { price: 0.35, volume: 0, marketCap: 0, marketCapRank: 0, priceChange24h: 0, priceChangePercentage24: 0 };
 
 const CAPACITY = { count: 57, cpu: 100_000, gpu: 382, memory: 1e13, storage: 1e14 };
@@ -121,13 +127,26 @@ const DASHBOARD_DATA: DashboardData = {
 };
 
 export const API_RESPONSES: Record<string, unknown> = {
-  "/unleash": { toggles: [] },
+  "/unleash": { toggles: [{ name: "block_explorer", enabled: true, impressionData: false, variant: { name: "disabled", enabled: false } }] },
   "/v1/blockchain-status": { isBlockchainReachable: true, latestBlockHeight: LATEST_HEIGHT },
   "/v1/blocks": BLOCKS,
   [`/v1/blocks/${LATEST_HEIGHT}`]: LATEST_BLOCK,
   "/v1/dashboard-data": DASHBOARD_DATA,
   "/v1/market-data": MARKET_DATA,
+  "/v1/proposals": PROPOSALS,
   "/v1/transactions": [TRANSACTION],
   [`/v1/transactions/${TRANSACTION.hash}`]: TRANSACTION,
   "/v1/validators": VALIDATORS
 };
+
+function proposalOf(id: number, title: string, status: string): ProposalSummary {
+  return {
+    id,
+    title,
+    status,
+    submitTime: "2026-12-16T12:41:22.356Z",
+    votingStartTime: "2026-12-16T12:42:32.693Z",
+    votingEndTime: "2026-12-17T12:42:32.693Z",
+    totalDeposit: 2_000_000_000
+  };
+}
