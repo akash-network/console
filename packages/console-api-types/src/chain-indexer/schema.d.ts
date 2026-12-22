@@ -2345,7 +2345,8 @@ export interface operations {
                  */
                 status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
                 proposer: string | null;
-                submitHeight: number;
+                /** @description Null for a proposal the chain carried over in its genesis */
+                submitHeight: number | null;
                 submitTime: string | null;
                 depositEndTime: string | null;
                 votingStartTime: string | null;
@@ -2406,7 +2407,8 @@ export interface operations {
                */
               status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
               proposer: string | null;
-              submitHeight: number;
+              /** @description Null for a proposal the chain carried over in its genesis */
+              submitHeight: number | null;
               submitTime: string | null;
               depositEndTime: string | null;
               votingStartTime: string | null;

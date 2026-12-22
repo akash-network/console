@@ -7,7 +7,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { Proposals } from "@src/db/schema";
+import { Blocks, Proposals } from "@src/db/schema";
 import { PROPOSALS_PATH } from "@src/gov/gov-proposal-query";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -88,7 +88,7 @@ describe(GovProposalsJob.name, () => {
 
     await job.run(new AbortController().signal);
 
-    expect(logger.info).toHaveBeenCalledWith({ event: "GOV_PROPOSALS_RECONCILED", height: TIP_HEIGHT, pending: 2, updated: 1, notInState: 1 });
+    expect(logger.info).toHaveBeenCalledWith({ event: "GOV_PROPOSALS_RECONCILED", height: TIP_HEIGHT, pending: 2, updated: 1, notInState: 1, added: 0 });
   });
 
   it("holds a final tally back until the index has the proposal ended too", async () => {
@@ -102,12 +102,13 @@ describe(GovProposalsJob.name, () => {
     expect((await readProposals())[0]).toMatchObject({ votingEndTime: new Date(1_792_604_800_000), finalTallyYes: null });
   });
 
-  it("leaves an ended proposal it already filled alone without querying the chain", async () => {
-    const { job, rpc, logger } = await setup({
+  it("leaves an ended proposal it already filled alone", async () => {
+    const { job, logger } = await setup({
       stored: [
         {
           id: 1,
           status: "rejected",
+          messages: [],
           depositEndTime: new Date(1_793_000_000_000),
           votingStartTime: new Date(1_792_000_000_000),
           votingEndTime: new Date(1_792_604_800_000),
@@ -117,14 +118,53 @@ describe(GovProposalsJob.name, () => {
           finalTallyNoWithVeto: "0"
         }
       ],
-      pages: []
+      pages: [[chainProposal({ id: 1n, finalTallyResult: TALLY })]]
     });
 
     await job.run(new AbortController().signal);
 
-    expect(rpc.getTipHeight).not.toHaveBeenCalled();
-    expect(rpc.abciQuery).not.toHaveBeenCalled();
-    expect(logger.info).toHaveBeenCalledWith({ event: "GOV_PROPOSALS_COMPLETE" });
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ pending: 0, updated: 0, added: 0 }));
+  });
+
+  it("fills the content of a proposal stored without its messages", async () => {
+    const { job, readContents } = await setup({
+      stored: [{ id: 1, status: "passed" }],
+      pages: [[chainProposal({ id: 1n, title: "Upload contract", messages: [{ typeUrl: "/cosmwasm.wasm.v1.MsgStoreCode", value: new Uint8Array([1]) }] })]]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect(await readContents()).toEqual([
+      { id: 1, status: "passed", title: "Upload contract", submitHeight: 100, messages: [{ typeUrl: "/cosmwasm.wasm.v1.MsgStoreCode", value: "AQ==" }] }
+    ]);
+  });
+
+  it("adds only the proposals submitted before the chain's first block, once", async () => {
+    const pages = [
+      [
+        chainProposal({ id: 1n, title: "Before the first block", submitTime: { seconds: 1_699_999_999n, nanos: 0 } }),
+        chainProposal({ id: 2n, title: "In the first block", submitTime: { seconds: 1_700_000_000n, nanos: 0 } }),
+        chainProposal({ id: 3n, title: "Without a submit time" })
+      ]
+    ];
+    const { job, logger, readContents } = await setup({ stored: [], pages, firstBlockTime: new Date(1_700_000_000_000) });
+
+    await job.run(new AbortController().signal);
+    await job.run(new AbortController().signal);
+
+    expect(await readContents()).toEqual([{ id: 1, status: "passed", title: "Before the first block", submitHeight: null, messages: [] }]);
+    expect(logger.info.mock.calls.map(([entry]) => entry)).toEqual([expect.objectContaining({ added: 1 }), expect.objectContaining({ added: 0 })]);
+  });
+
+  it("adds no proposal while the first block is not indexed, since a backfill may still reach it", async () => {
+    const { job, readContents } = await setup({
+      stored: [],
+      pages: [[chainProposal({ id: 1n, submitTime: { seconds: 1_600_000_000n, nanos: 0 } })]]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect(await readContents()).toEqual([]);
   });
 
   it("stops paging once the run is aborted", async () => {
@@ -139,10 +179,16 @@ describe(GovProposalsJob.name, () => {
   async function setup(input: {
     stored: (Partial<typeof Proposals.$inferInsert> & Pick<typeof Proposals.$inferInsert, "id" | "status">)[];
     pages: Partial<Proposal>[][];
+    firstBlockTime?: Date;
   }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
-    await db.execute(sql`TRUNCATE cosmos.proposals`);
-    await db.insert(Proposals).values(input.stored.map(proposal => ({ submitHeight: 100, ...proposal })));
+    await db.execute(sql`TRUNCATE cosmos.proposals, cosmos.blocks CASCADE`);
+    if (input.stored.length > 0) {
+      await db.insert(Proposals).values(input.stored.map(proposal => ({ submitHeight: 100, ...proposal })));
+    }
+    if (input.firstBlockTime) {
+      await db.insert(Blocks).values({ height: 1, datetime: input.firstBlockTime, hash: Buffer.from([1]), proposerAddress: "AA", txCount: 0 });
+    }
 
     const rpc = mock<RpcClientPool>();
     rpc.getTipHeight.mockResolvedValue(TIP_HEIGHT);
@@ -150,6 +196,7 @@ describe(GovProposalsJob.name, () => {
       const nextKey = index < input.pages.length - 1 ? new Uint8Array([index + 1]) : new Uint8Array();
       rpc.abciQuery.mockResolvedValueOnce({ value: encodePage(proposals, nextKey) });
     });
+    rpc.abciQuery.mockResolvedValue({ value: encodePage(input.pages.at(-1) ?? [], new Uint8Array()) });
     const logger = mock<LoggerService>();
     const job = new GovProposalsJob(rpc, db, logger);
 
@@ -157,6 +204,11 @@ describe(GovProposalsJob.name, () => {
       job,
       rpc,
       logger,
+      readContents: () =>
+        db
+          .select({ id: Proposals.id, status: Proposals.status, title: Proposals.title, submitHeight: Proposals.submitHeight, messages: Proposals.messages })
+          .from(Proposals)
+          .orderBy(Proposals.id),
       readProposals: () =>
         db
           .select({

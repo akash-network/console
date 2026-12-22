@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChainProposal } from "@src/gov/gov-proposal-query";
 import type { StoredProposal } from "@src/gov/proposal-fill";
-import { proposalFill } from "@src/gov/proposal-fill";
+import { genesisProposalRow, proposalFill } from "@src/gov/proposal-fill";
 
 const DEPOSIT_END = new Date("2026-11-15T10:00:00Z");
 const VOTING_START = new Date("2026-11-02T08:30:00Z");
@@ -92,9 +92,19 @@ describe("proposalFill", () => {
     expect(fill).toEqual({ finalTallyYes: "900", finalTallyAbstain: "50", finalTallyNo: "40", finalTallyNoWithVeto: "10" });
   });
 
+  it("fills the content of a proposal stored without its messages", () => {
+    const fill = proposalFill(
+      stored({ status: "voting_period", depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END, hasMessages: false }),
+      chain({ title: "Upload contract", summary: "Why", metadata: "ipfs://1", messages: [{ typeUrl: "/cosmwasm.wasm.v1.MsgStoreCode" }] })
+    );
+
+    expect(fill).toEqual({ title: "Upload contract", summary: "Why", metadata: "ipfs://1", messages: [{ typeUrl: "/cosmwasm.wasm.v1.MsgStoreCode" }] });
+  });
+
   function stored(input: Partial<StoredProposal> & Pick<StoredProposal, "status">): StoredProposal {
     return {
       id: 7,
+      hasMessages: true,
       depositEndTime: null,
       votingStartTime: null,
       votingEndTime: null,
@@ -105,8 +115,60 @@ describe("proposalFill", () => {
       ...input
     };
   }
-
-  function chain(input: Partial<ChainProposal>): ChainProposal {
-    return { id: 7, depositEndTime: DEPOSIT_END, votingStartTime: VOTING_START, votingEndTime: VOTING_END, finalTally: null, ...input };
-  }
 });
+
+describe("genesisProposalRow", () => {
+  it("keeps everything the chain knows about the proposal and no submit height", () => {
+    const submitTime = new Date("2020-11-19T00:24:56Z");
+    const messages = { typeUrl: "/cosmos.gov.v1beta1.TextProposal", value: "AA==" };
+
+    const row = genesisProposalRow(chain({ status: "passed", messages, submitTime, totalDeposit: [{ denom: "uakt", amount: "5" }], finalTally: TALLY }));
+
+    expect(row).toEqual({
+      id: 7,
+      status: "passed",
+      title: "Proposal 7",
+      summary: null,
+      metadata: null,
+      messages,
+      submitTime,
+      totalDeposit: [{ denom: "uakt", amount: "5" }],
+      depositEndTime: DEPOSIT_END,
+      votingStartTime: VOTING_START,
+      votingEndTime: VOTING_END,
+      finalTallyYes: "900",
+      finalTallyAbstain: "50",
+      finalTallyNo: "40",
+      finalTallyNoWithVeto: "10"
+    });
+  });
+
+  it("leaves the deposit and the tally out while there are none", () => {
+    const row = genesisProposalRow(chain({ status: "voting_period", totalDeposit: [], finalTally: null }));
+
+    expect(row).toMatchObject({ status: "voting_period", totalDeposit: null });
+    expect(row).not.toHaveProperty("finalTallyYes");
+  });
+
+  it("returns null for a status the index does not know", () => {
+    expect(genesisProposalRow(chain({ status: null }))).toBeNull();
+  });
+});
+
+function chain(input: Partial<ChainProposal>): ChainProposal {
+  return {
+    id: 7,
+    status: "passed",
+    title: "Proposal 7",
+    summary: null,
+    metadata: null,
+    messages: [],
+    totalDeposit: [],
+    submitTime: null,
+    depositEndTime: DEPOSIT_END,
+    votingStartTime: VOTING_START,
+    votingEndTime: VOTING_END,
+    finalTally: null,
+    ...input
+  };
+}
