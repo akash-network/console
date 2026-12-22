@@ -4191,7 +4191,7 @@
                         "selfDelegation": {
                           "type": "string",
                           "nullable": true,
-                          "description": "Uakt the operator's own account delegates to the validator"
+                          "description": "Uakt the operator's own account delegates to the validator, as of the latest staking snapshot"
                         },
                         "outstandingRewards": {
                           "type": "array",
@@ -4211,7 +4211,7 @@
                               "amount"
                             ]
                           },
-                          "description": "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included"
+                          "description": "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot"
                         },
                         "accumulatedCommission": {
                           "type": "array",
@@ -4231,7 +4231,7 @@
                               "amount"
                             ]
                           },
-                          "description": "Commission the validator has not withdrawn yet"
+                          "description": "Commission the validator has not withdrawn yet, as of the latest staking snapshot"
                         },
                         "delegatorCount": {
                           "type": "number",

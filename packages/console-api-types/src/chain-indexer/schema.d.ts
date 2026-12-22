@@ -2344,16 +2344,16 @@ export interface operations {
               unbondingTime: string | null;
               /** @description When a validator that is not bonded left the active set, which for a jailed one is when it was jailed; null when unknown */
               inactiveSince: string | null;
-              /** @description Uakt the operator's own account delegates to the validator */
+              /** @description Uakt the operator's own account delegates to the validator, as of the latest staking snapshot */
               selfDelegation: string | null;
-              /** @description Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included */
+              /** @description Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot */
               outstandingRewards:
                 | {
                     denom: string;
                     amount: string;
                   }[]
                 | null;
-              /** @description Commission the validator has not withdrawn yet */
+              /** @description Commission the validator has not withdrawn yet, as of the latest staking snapshot */
               accumulatedCommission:
                 | {
                     denom: string;

@@ -59,12 +59,21 @@ export const GetValidatorResponseSchema = z.object({
       .string()
       .nullable()
       .openapi({ description: "When a validator that is not bonded left the active set, which for a jailed one is when it was jailed; null when unknown" }),
-    selfDelegation: z.string().nullable().openapi({ description: "Uakt the operator's own account delegates to the validator" }),
+    selfDelegation: z
+      .string()
+      .nullable()
+      .openapi({ description: "Uakt the operator's own account delegates to the validator, as of the latest staking snapshot" }),
     outstandingRewards: z
       .array(CoinSchema)
       .nullable()
-      .openapi({ description: "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included" }),
-    accumulatedCommission: z.array(CoinSchema).nullable().openapi({ description: "Commission the validator has not withdrawn yet" }),
+      .openapi({
+        description:
+          "Rewards nobody has withdrawn yet, for the validator and its delegators together, its commission included, as of the latest staking snapshot"
+      }),
+    accumulatedCommission: z
+      .array(CoinSchema)
+      .nullable()
+      .openapi({ description: "Commission the validator has not withdrawn yet, as of the latest staking snapshot" }),
     delegatorCount: z.number().openapi({ description: "Accounts delegating to the validator as of the latest staking snapshot" }),
     recentBlocks: z.object({
       window: z.number().openapi({ description: "How many of the latest indexed blocks were counted" }),
