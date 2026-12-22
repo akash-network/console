@@ -164,6 +164,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    listValidatorProposalVotes: {
+      path: "/v1/validators/{operatorAddress}/proposal-votes",
+      method: "get",
+      operationId: "listValidatorProposalVotes",
+      pathParams: ["operatorAddress"],
+      queryParams: [],
+      hasBody: false
+    },
     listProposals: {
       path: "/v1/proposals",
       method: "get",

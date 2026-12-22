@@ -3923,6 +3923,30 @@
                               "ratio"
                             ],
                             "description": "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
+                          },
+                          "votingRecord": {
+                            "type": "object",
+                            "properties": {
+                              "createdTime": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "When the validator was created; null for one that came with the chain's genesis"
+                              },
+                              "possible": {
+                                "type": "number",
+                                "description": "Proposals whose voting ended after the validator was created"
+                              },
+                              "cast": {
+                                "type": "number",
+                                "description": "How many of those it voted on"
+                              }
+                            },
+                            "required": [
+                              "createdTime",
+                              "possible",
+                              "cast"
+                            ],
+                            "description": "Votes the validator cast out of those it could have"
                           }
                         },
                         "required": [
@@ -3940,7 +3964,8 @@
                           "votingPowerShare",
                           "delegatorShares",
                           "commission",
-                          "uptime"
+                          "uptime",
+                          "votingRecord"
                         ]
                       },
                       "description": "Validators, most tokens first"
@@ -4114,6 +4139,30 @@
                           ],
                           "description": "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
                         },
+                        "votingRecord": {
+                          "type": "object",
+                          "properties": {
+                            "createdTime": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "When the validator was created; null for one that came with the chain's genesis"
+                            },
+                            "possible": {
+                              "type": "number",
+                              "description": "Proposals whose voting ended after the validator was created"
+                            },
+                            "cast": {
+                              "type": "number",
+                              "description": "How many of those it voted on"
+                            }
+                          },
+                          "required": [
+                            "createdTime",
+                            "possible",
+                            "cast"
+                          ],
+                          "description": "Votes the validator cast out of those it could have"
+                        },
                         "details": {
                           "type": "string",
                           "nullable": true
@@ -4204,6 +4253,7 @@
                         "delegatorShares",
                         "commission",
                         "uptime",
+                        "votingRecord",
                         "details",
                         "securityContact",
                         "minSelfDelegation",
@@ -4212,6 +4262,170 @@
                         "delegatorCount",
                         "recentBlocks"
                       ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/validators/{operatorAddress}/proposal-votes": {
+      "get": {
+        "operationId": "listValidatorProposalVotes",
+        "summary": "List what a validator did with each governance proposal it could vote on",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validator's voting record and every proposal it could vote on, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "createdTime": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "When the validator was created; null for one that came with the chain's genesis"
+                        },
+                        "possible": {
+                          "type": "number",
+                          "description": "Proposals whose voting ended after the validator was created"
+                        },
+                        "cast": {
+                          "type": "number",
+                          "description": "How many of those it voted on"
+                        },
+                        "proposals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "community_spend",
+                                  "parameter_change",
+                                  "software_upgrade",
+                                  "ibc_client",
+                                  "contract",
+                                  "other"
+                                ],
+                                "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "deposit_period",
+                                  "voting_period",
+                                  "passed",
+                                  "rejected",
+                                  "failed",
+                                  "deposit_not_met"
+                                ],
+                                "description": "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it"
+                              },
+                              "votingEndTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "vote": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "options": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "option": {
+                                          "type": "string",
+                                          "enum": [
+                                            "yes",
+                                            "abstain",
+                                            "no",
+                                            "no_with_veto"
+                                          ]
+                                        },
+                                        "weight": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "option",
+                                        "weight"
+                                      ]
+                                    }
+                                  },
+                                  "height": {
+                                    "type": "number",
+                                    "description": "The block of the voter's latest vote"
+                                  },
+                                  "datetime": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": [
+                                  "options",
+                                  "height",
+                                  "datetime"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "kind",
+                              "status",
+                              "votingEndTime",
+                              "vote"
+                            ]
+                          },
+                          "description": "Every proposal it could vote on, newest first, the ones still in voting included; `vote` is null for one it did not vote on"
+                        }
+                      },
+                      "required": [
+                        "createdTime",
+                        "possible",
+                        "cast",
+                        "proposals"
+                      ],
+                      "description": "Votes the validator cast out of those it could have"
                     }
                   },
                   "required": [

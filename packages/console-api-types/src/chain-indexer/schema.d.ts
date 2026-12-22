@@ -537,6 +537,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/validators/{operatorAddress}/proposal-votes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List what a validator did with each governance proposal it could vote on */
+    get: operations["listValidatorProposalVotes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/proposals": {
     parameters: {
       query?: never;
@@ -2216,6 +2233,15 @@ export interface operations {
                 /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
                 ratio: number | null;
               };
+              /** @description Votes the validator cast out of those it could have */
+              votingRecord: {
+                /** @description When the validator was created; null for one that came with the chain's genesis */
+                createdTime: string | null;
+                /** @description Proposals whose voting ended after the validator was created */
+                possible: number;
+                /** @description How many of those it voted on */
+                cast: number;
+              };
             }[];
           };
         };
@@ -2285,6 +2311,15 @@ export interface operations {
                 /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
                 ratio: number | null;
               };
+              /** @description Votes the validator cast out of those it could have */
+              votingRecord: {
+                /** @description When the validator was created; null for one that came with the chain's genesis */
+                createdTime: string | null;
+                /** @description Proposals whose voting ended after the validator was created */
+                possible: number;
+                /** @description How many of those it voted on */
+                cast: number;
+              };
               details: string | null;
               securityContact: string | null;
               minSelfDelegation: string | null;
@@ -2309,6 +2344,72 @@ export interface operations {
                   proposed: boolean;
                 }[];
               };
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorProposalVotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validator's voting record and every proposal it could vote on, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Votes the validator cast out of those it could have */
+            data: {
+              /** @description When the validator was created; null for one that came with the chain's genesis */
+              createdTime: string | null;
+              /** @description Proposals whose voting ended after the validator was created */
+              possible: number;
+              /** @description How many of those it voted on */
+              cast: number;
+              /** @description Every proposal it could vote on, newest first, the ones still in voting included; `vote` is null for one it did not vote on */
+              proposals: {
+                id: number;
+                title: string | null;
+                /**
+                 * @description What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`
+                 * @enum {string}
+                 */
+                kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
+                /**
+                 * @description `failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it
+                 * @enum {string}
+                 */
+                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
+                votingEndTime: string | null;
+                vote: {
+                  options: {
+                    /** @enum {string} */
+                    option: "yes" | "abstain" | "no" | "no_with_veto";
+                    weight: string;
+                  }[];
+                  /** @description The block of the voter's latest vote */
+                  height: number;
+                  datetime: string | null;
+                } | null;
+              }[];
             };
           };
         };

@@ -2,15 +2,19 @@ import { asc, eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { Blocks, Delegations, Validators } from "@src/db/schema";
+import type { VotingRecord } from "@src/http-schemas/validator-voting-record.schema";
 import type { Validator, ValidatorDetail, ValidatorStatus } from "@src/http-schemas/validators.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { toValidator } from "@src/services/validator-query/validator-mapping";
 import { uptimeOf } from "@src/services/validator-uptime/uptime-mapping";
 import { ValidatorUptimeService } from "@src/services/validator-uptime/validator-uptime.service";
+import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
 
 /** The proposer count reads this many of the latest blocks by key range. */
 export const RECENT_BLOCKS_WINDOW = 10_000;
+
+const NO_VOTING_RECORD: VotingRecord = { createdTime: null, possible: 0, cast: 0 };
 
 /**
  * Read side of the validators the staking snapshot reconciles: the table holds a few hundred rows, so the list is read whole. A validator's
@@ -20,23 +24,34 @@ export const RECENT_BLOCKS_WINDOW = 10_000;
 export class ValidatorQueryService {
   readonly #db: ChainDatabase;
   readonly #uptime: ValidatorUptimeService;
+  readonly #votingRecord: ValidatorVotingRecordService;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(ValidatorUptimeService) uptime: ValidatorUptimeService) {
+  constructor(
+    @inject(CHAIN_DB) db: ChainDatabase,
+    @inject(ValidatorUptimeService) uptime: ValidatorUptimeService,
+    @inject(ValidatorVotingRecordService) votingRecord: ValidatorVotingRecordService
+  ) {
     this.#db = db;
     this.#uptime = uptime;
+    this.#votingRecord = votingRecord;
   }
 
   async list(status?: ValidatorStatus): Promise<Validator[]> {
-    const [rows, bondedTokens, uptimes] = await Promise.all([
+    const [rows, bondedTokens, uptimes, votingRecords] = await Promise.all([
       this.#db
         .select()
         .from(Validators)
         .where(status === undefined ? undefined : eq(Validators.status, status))
         .orderBy(sql`${Validators.tokens} DESC NULLS LAST`, asc(Validators.operatorAddress)),
       this.#sumBondedTokens(),
-      this.#uptime.listByHexAddress()
+      this.#uptime.listByHexAddress(),
+      this.#votingRecord.listByOperatorAddress()
     ]);
-    return rows.map(row => ({ ...toValidator(row, bondedTokens), uptime: uptimeOf(uptimes.window, uptimes.countsByHexAddress, row.hexAddress) }));
+    return rows.map(row => ({
+      ...toValidator(row, bondedTokens),
+      uptime: uptimeOf(uptimes.window, uptimes.countsByHexAddress, row.hexAddress),
+      votingRecord: votingRecords.get(row.operatorAddress) ?? NO_VOTING_RECORD
+    }));
   }
 
   async getByOperatorAddress(operatorAddress: string): Promise<ValidatorDetail | null> {
@@ -45,15 +60,17 @@ export class ValidatorQueryService {
       return null;
     }
 
-    const [bondedTokens, delegatorCount, proposed, { uptime, recentBlocks }] = await Promise.all([
+    const [bondedTokens, delegatorCount, proposed, { uptime, recentBlocks }, votingRecords] = await Promise.all([
       this.#sumBondedTokens(),
       this.#countDelegators(operatorAddress),
       row.hexAddress === null ? 0 : this.#countRecentlyProposed(row.hexAddress),
-      this.#uptime.getByHexAddress(row.hexAddress)
+      this.#uptime.getByHexAddress(row.hexAddress),
+      this.#votingRecord.listByOperatorAddress(operatorAddress)
     ]);
     return {
       ...toValidator(row, bondedTokens),
       uptime,
+      votingRecord: votingRecords.get(operatorAddress) ?? NO_VOTING_RECORD,
       details: row.details,
       securityContact: row.securityContact,
       minSelfDelegation: row.minSelfDelegation,
