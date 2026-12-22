@@ -22,7 +22,6 @@ export function capacityRequestPrefill(reservation: TeamReservation, now: Date):
   const note = `Starts from your reservation of ${hardware} until ${formatDay(reservation.endsAt)}`;
   if (reservation.gpuCount <= 0) return { initialAnswers: { ...modelAnswers }, initialTerm: term, note: `${note}.` };
 
-  // The form asks for whole nodes (or racks), so the count it opens at is the snapped one, and the note says so.
   const gpuCount = snapGpuCount(reservation.gpuCount, modelAnswers?.gpuModel);
   return {
     initialAnswers: { ...modelAnswers, gpuCount },
