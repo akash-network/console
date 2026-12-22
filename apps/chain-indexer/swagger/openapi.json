@@ -4336,7 +4336,7 @@
                                   "contract",
                                   "other"
                                 ],
-                                "description": "What the first message of the proposal does; a proposal without messages is a text proposal"
+                                "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
                               },
                               "status": {
                                 "type": "string",
@@ -4505,7 +4505,7 @@
                             "contract",
                             "other"
                           ],
-                          "description": "What the first message of the proposal does; a proposal without messages is a text proposal"
+                          "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
                         },
                         "status": {
                           "type": "string",

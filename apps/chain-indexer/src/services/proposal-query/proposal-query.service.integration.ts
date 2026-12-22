@@ -79,6 +79,14 @@ describe(ProposalQueryService.name, () => {
     ]);
   });
 
+  it("lists a proposal without messages as text, and one whose messages were not stored as other", async () => {
+    const { service, insertProposal } = await setup();
+    await insertProposal({ id: 4, messages: [] });
+    await insertProposal({ id: 5, messages: null });
+
+    expect((await service.list({ limit: 2 })).proposals.map(proposal => proposal.kind)).toEqual(["other", "text"]);
+  });
+
   it("tells a proposal that never reached voting from one that passed but could not be executed", async () => {
     const { service, insertProposal, voters } = await setup();
     await insertProposal({ id: 4, status: "failed" });

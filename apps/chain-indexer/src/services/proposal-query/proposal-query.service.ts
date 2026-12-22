@@ -43,6 +43,7 @@ const PROPOSAL_STATUS = sql<ProposalStatus>`CASE
 const FIRST_MESSAGE_TYPE = sql`COALESCE(${Proposals.messages}->0->>'typeUrl', ${Proposals.messages}->>'typeUrl')`;
 
 const PROPOSAL_KIND = sql<ProposalKind>`CASE
+  WHEN ${Proposals.messages} IS NULL THEN 'other'
   WHEN ${FIRST_MESSAGE_TYPE} IS NULL OR ${FIRST_MESSAGE_TYPE} LIKE '%.TextProposal' THEN 'text'
   WHEN ${FIRST_MESSAGE_TYPE} LIKE '%CommunityPoolSpend%' THEN 'community_spend'
   WHEN ${FIRST_MESSAGE_TYPE} LIKE '%.ParameterChangeProposal' OR ${FIRST_MESSAGE_TYPE} LIKE '%.MsgUpdateParams' THEN 'parameter_change'

@@ -2335,7 +2335,7 @@ export interface operations {
                 id: number;
                 title: string | null;
                 /**
-                 * @description What the first message of the proposal does; a proposal without messages is a text proposal
+                 * @description What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`
                  * @enum {string}
                  */
                 kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
@@ -2396,7 +2396,7 @@ export interface operations {
               id: number;
               title: string | null;
               /**
-               * @description What the first message of the proposal does; a proposal without messages is a text proposal
+               * @description What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`
                * @enum {string}
                */
               kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";

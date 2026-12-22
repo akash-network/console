@@ -50,7 +50,12 @@ export const ListProposalDepositsQuerySchema = z.object({
 export const ProposalSummarySchema = z.object({
   id: z.number(),
   title: z.string().nullable(),
-  kind: z.enum(PROPOSAL_KINDS).openapi({ description: "What the first message of the proposal does; a proposal without messages is a text proposal" }),
+  kind: z
+    .enum(PROPOSAL_KINDS)
+    .openapi({
+      description:
+        "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
+    }),
   status: z
     .enum(PROPOSAL_STATUSES)
     .openapi({ description: "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it" }),
