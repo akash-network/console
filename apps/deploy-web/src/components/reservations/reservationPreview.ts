@@ -57,7 +57,7 @@ export function previewAlerts(reservations: TeamReservation[], usage: UsagePrevi
   const noticeAt = nextEnd ? termEnd(nextEnd).getTime() - ENDING_NOTICE_DAYS * DAY_MS : Infinity;
 
   return [
-    { id: "idle", name: "Idle GPUs", when: "A reserved GPU sits idle for 24 hours", status: usage.idleGpuHours > usage.usedGpuHours ? "TRIGGERED" : "OK" },
+    { id: "idle", name: "Idle GPUs", when: "A reserved GPU sits idle for 24 hours", status: hasIdleGpuDay(usage) ? "TRIGGERED" : "OK" },
     { id: "beyond", name: "Usage beyond reservation", when: "Anything runs past your reserved GPUs", status: usage.beyondGpuHours > 0 ? "TRIGGERED" : "OK" },
     {
       id: "ending",
@@ -76,6 +76,11 @@ export function useReservationUsagePreview(reservations: TeamReservation[], now:
 /** No API stores reservation alerts yet, so the page reads previewAlerts through this hook until one does. */
 export function useReservationAlertsPreview(reservations: TeamReservation[], usage: UsagePreview, now: Date): PreviewResult<ReservationAlertPreview[]> {
   return { data: previewAlerts(reservations, usage, now), isPreview: true };
+}
+
+/** One GPU idle for 24 hours is 24 idle GPU-hours in a day, so a day with that many idle triggers the alert. */
+function hasIdleGpuDay(usage: UsagePreview): boolean {
+  return usage.days.some(day => day.reservedGpuHours - day.usedGpuHours >= HOURS_PER_DAY);
 }
 
 function dailyUsageOf(reservation: TeamReservation, dayStarts: number[]): { used: number; reserved: number }[] {

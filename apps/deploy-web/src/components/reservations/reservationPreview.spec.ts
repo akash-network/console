@@ -80,11 +80,19 @@ describe(previewUsage.name, () => {
 });
 
 describe(previewAlerts.name, () => {
-  it("triggers the idle alert when more reserved hours sit idle than run, and the overage alert on any hour beyond", () => {
+  it("triggers the idle alert on a day with a full GPU-day idle, whatever the 30-day average, and the overage alert on any hour beyond", () => {
     const usage = previewUsage([RESERVATION], NOW);
+    const oneGpuDays = (used: number[]) => ({
+      ...usage,
+      days: used.map((usedGpuHours, index) => ({ day: `day-${index}`, usedGpuHours, reservedGpuHours: 24 }))
+    });
+    const mostlyIdleEveryDay = oneGpuDays(Array(PREVIEW_DAYS).fill(11));
+    const busyButOneIdleDay = oneGpuDays([0, ...Array(PREVIEW_DAYS - 1).fill(20)]);
+    const oneHourShortOfADay = oneGpuDays([1, ...Array(PREVIEW_DAYS - 1).fill(20)]);
 
-    expect(statusOf(previewAlerts([RESERVATION], { ...usage, idleGpuHours: 11, usedGpuHours: 10 }, NOW), "idle")).toBe("TRIGGERED");
-    expect(statusOf(previewAlerts([RESERVATION], { ...usage, idleGpuHours: 10, usedGpuHours: 10 }, NOW), "idle")).toBe("OK");
+    expect(statusOf(previewAlerts([RESERVATION], mostlyIdleEveryDay, NOW), "idle")).toBe("OK");
+    expect(statusOf(previewAlerts([RESERVATION], busyButOneIdleDay, NOW), "idle")).toBe("TRIGGERED");
+    expect(statusOf(previewAlerts([RESERVATION], oneHourShortOfADay, NOW), "idle")).toBe("OK");
     expect(statusOf(previewAlerts([RESERVATION], { ...usage, beyondGpuHours: 1 }, NOW), "beyond")).toBe("TRIGGERED");
     expect(statusOf(previewAlerts([RESERVATION], { ...usage, beyondGpuHours: 0 }, NOW), "beyond")).toBe("OK");
   });
