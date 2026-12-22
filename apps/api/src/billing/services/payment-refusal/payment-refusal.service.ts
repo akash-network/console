@@ -21,12 +21,19 @@ const STRIPE_PAGE_SIZE = 100;
 
 const MAX_LISTED_SETUP_INTENTS = 1000;
 
-/** Bounds the Stripe calls one read makes; more refused setup intents than this already exceed the pause limit. */
+/** Bounds the Stripe calls one read makes; refused setup intents are read first, and this many of them already exceed the pause limit. */
 const MAX_INSPECTED_SETUP_INTENTS = 20;
 
 const AUTHENTICATION_FAILURE_CODES = new Set(["payment_intent_authentication_failure", "setup_intent_authentication_failure"]);
 
 const MS_PER_SECOND = 1000;
+
+/** A setup intent in any of these can still be confirmed, including one left waiting on 3D Secure. */
+const CONFIRMABLE_SETUP_INTENT_STATUSES: ReadonlySet<Stripe.SetupIntent.Status> = new Set([
+  "requires_payment_method",
+  "requires_confirmation",
+  "requires_action"
+]);
 
 export interface PaymentRefusals {
   refusedPaymentMethodIds: string[];
@@ -85,7 +92,7 @@ export class PaymentRefusalService {
 
     const setupIntents = await this.#listSetupIntents(customerId);
 
-    for (const { id } of setupIntents.filter(setupIntent => setupIntent.status === "requires_payment_method")) {
+    for (const { id } of setupIntents.filter(setupIntent => CONFIRMABLE_SETUP_INTENT_STATUSES.has(setupIntent.status))) {
       try {
         await this.stripe.setupIntents.cancel(id);
       } catch (error) {
@@ -118,14 +125,14 @@ export class PaymentRefusalService {
   /** A setup intent keeps only its last error, so every refusal of a new payment method is read from its setup attempts. */
   async #listSetupAttempts(customerId: string, windowStart: number): Promise<Stripe.SetupAttempt[]> {
     const setupIntents = await this.#listSetupIntents(customerId);
-    const recentlyAttempted = setupIntents
-      .map(setupIntent => ({ id: setupIntent.id, lastAttemptedAt: lastAttemptedAtOf(setupIntent) }))
-      .filter(setupIntent => setupIntent.lastAttemptedAt > windowStart)
-      .sort((a, b) => b.lastAttemptedAt - a.lastAttemptedAt)
+    const inspected = setupIntents
+      .map(toLatestAttempt)
+      .filter(latest => latest.attemptedAt > windowStart)
+      .sort((a, b) => Number(b.isRefused) - Number(a.isRefused) || b.attemptedAt - a.attemptedAt)
       .slice(0, MAX_INSPECTED_SETUP_INTENTS);
 
     const attemptLists = await Promise.all(
-      recentlyAttempted.map(({ id }) => this.stripe.setupAttempts.list({ setup_intent: id, created: { gt: windowStart }, limit: STRIPE_PAGE_SIZE }))
+      inspected.map(({ id }) => this.stripe.setupAttempts.list({ setup_intent: id, created: { gt: windowStart }, limit: STRIPE_PAGE_SIZE }))
     );
 
     return attemptLists.flatMap(attemptList => attemptList.data);
@@ -143,8 +150,9 @@ function isRefusedByPaymentMethod(error: { type: string; code?: string } | null)
   return error?.type === "card_error" || (!!error?.code && AUTHENTICATION_FAILURE_CODES.has(error.code));
 }
 
-function lastAttemptedAtOf({ latest_attempt }: Stripe.SetupIntent): number {
-  return typeof latest_attempt === "string" ? 0 : latest_attempt?.created ?? 0;
+function toLatestAttempt({ id, latest_attempt }: Stripe.SetupIntent) {
+  const attempt = typeof latest_attempt === "string" ? null : latest_attempt;
+  return { id, attemptedAt: attempt?.created ?? 0, isRefused: isRefusedByPaymentMethod(attempt?.setup_error ?? null) };
 }
 
 function refusedPaymentMethodIdOf(paymentIntent: Stripe.PaymentIntent): string | undefined {

@@ -286,6 +286,19 @@ describe(PaymentRefusalService.name, () => {
       expect(stripe.setupAttempts.list).not.toHaveBeenCalled();
     });
 
+    it("reads a refused setup intent ahead of more recent successful ones", async () => {
+      const refusedIntent = setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(600) })] });
+      const succeededIntents = Array.from({ length: 20 }, (_, index) =>
+        setupIntent({ status: "succeeded", attempts: [setupAttempt({ createdAt: secondsAgo(60 + index), setupError: null })] })
+      );
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [...succeededIntents, refusedIntent] });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(stripe.setupAttempts.list).toHaveBeenCalledTimes(20);
+      expect(stripe.setupAttempts.list).toHaveBeenCalledWith(expect.objectContaining({ setup_intent: refusedIntent.id }));
+    });
+
     it("reads the attempts of only the most recently attempted setup intents", async () => {
       const oldest = setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(600) })] });
       const newer = Array.from({ length: 20 }, (_, index) => setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(60 + index) })] }));
@@ -338,6 +351,16 @@ describe(PaymentRefusalService.name, () => {
       await service.cancelOpenSetupsWhilePaused(customerId);
 
       expect(vi.mocked(stripe.setupIntents.cancel).mock.calls).toEqual([[refusedIntent.id], [untouchedIntent.id]]);
+    });
+
+    it.each(["requires_confirmation", "requires_action"] as const)("also cancels a setup intent left in %s", async status => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const pendingIntent = setupIntent({ attempts, status });
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [pendingIntent] });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(stripe.setupIntents.cancel).toHaveBeenCalledWith(pendingIntent.id);
     });
 
     it("keeps canceling and reports the setup intent Stripe would not cancel", async () => {
