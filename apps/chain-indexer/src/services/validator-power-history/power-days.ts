@@ -15,7 +15,8 @@ type NetworkPoint = NetworkPowerHistory["points"][number];
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 export const MAX_POINTS = 366;
-const HALTING_SHARE = 1 / 3;
+/** Blocks need more than two thirds of the power, so a third of it staying offline is already enough to stop them. */
+const HALTING_DIVISOR = 3;
 
 /** The days from `first` to `last` that a chart shows: counted back from the last one, which is always among them. */
 export function listShownDays(first: string, last: string): string[] {
@@ -61,7 +62,7 @@ export function toNetworkPoint({ day, powerByHexAddress }: PowerDay): NetworkPoi
     top1: shareOfTop(1),
     top5: shareOfTop(5),
     top10: shareOfTop(10),
-    validatorsToHalt: powers.findIndex((_, index) => shareOfTop(index + 1) > HALTING_SHARE) + 1
+    validatorsToHalt: powers.findIndex((_, index) => sumOf(powers.slice(0, index + 1)) * HALTING_DIVISOR >= total) + 1
   };
 }
 

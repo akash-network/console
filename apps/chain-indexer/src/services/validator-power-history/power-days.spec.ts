@@ -64,8 +64,9 @@ describe(toNetworkPoint.name, () => {
     });
   });
 
-  it("needs more than exactly a third to halt the chain", () => {
-    expect(toNetworkPoint(powerDayOf([1, 1, 1])).validatorsToHalt).toBe(2);
+  it("needs exactly a third of the power to halt the chain", () => {
+    expect(toNetworkPoint(powerDayOf([1, 1, 1])).validatorsToHalt).toBe(1);
+    expect(toNetworkPoint(powerDayOf([1, 1, 1, 1])).validatorsToHalt).toBe(2);
   });
 
   it("is all zeros without an active set", () => {

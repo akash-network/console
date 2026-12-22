@@ -41,9 +41,7 @@ export const ListNetworkPowerHistoryResponseSchema = z.object({
         top1: z.number().openapi({ description: "Part of the power the largest validator holds, from 0 to 1" }),
         top5: z.number(),
         top10: z.number(),
-        validatorsToHalt: z
-          .number()
-          .openapi({ description: "The fewest validators that together hold more than a third of the power, enough to halt the chain" })
+        validatorsToHalt: z.number().openapi({ description: "The fewest validators that together hold a third of the power, enough to halt the chain" })
       })
     )
   })

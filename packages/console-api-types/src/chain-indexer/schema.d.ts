@@ -2772,7 +2772,7 @@ export interface operations {
                 top1: number;
                 top5: number;
                 top10: number;
-                /** @description The fewest validators that together hold more than a third of the power, enough to halt the chain */
+                /** @description The fewest validators that together hold a third of the power, enough to halt the chain */
                 validatorsToHalt: number;
               }[];
             };
