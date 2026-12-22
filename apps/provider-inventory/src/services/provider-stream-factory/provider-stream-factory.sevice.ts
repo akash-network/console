@@ -1,5 +1,5 @@
-import { createProviderSDK } from "@akashnetwork/chain-sdk";
-import type { Status as ProviderStatus } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
+import { createProviderSDK } from "@akashnetwork/provider-stream-sdk";
+import type { Status as ProviderStatus } from "@akashnetwork/provider-stream-sdk/private-types/provider.akash.v1";
 import { inject, singleton } from "tsyringe";
 
 import type { LoggerFactory } from "@src/providers/logger-factory.provider";
