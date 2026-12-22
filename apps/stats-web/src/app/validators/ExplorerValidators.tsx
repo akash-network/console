@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel, StatCard } from "@/components/stats/Panel";
-import { EMPTY_VALUE, formatCompact, formatNumber } from "@/lib/statsFormat/statsFormat";
+import { EMPTY_VALUE, formatCompact, formatNumber, formatShare } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 import type { ValidatorRow, ValidatorSort, ValidatorSortKey } from "@/lib/validatorRows/validatorRows";
@@ -187,8 +187,4 @@ function sumOf(rows: ValidatorRow[]) {
 
 function isNumeric(key: ValidatorSortKey) {
   return key !== "rank" && key !== "moniker";
-}
-
-function formatShare(share: number | undefined) {
-  return share === undefined ? EMPTY_VALUE : `${(share * 100).toFixed(2)}%`;
 }

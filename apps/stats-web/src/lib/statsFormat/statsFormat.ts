@@ -46,6 +46,11 @@ export function formatPercent(value: number | undefined, { signed = false } = {}
   return `${signed && value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
+/** A share from 0 to 1, as a percentage. */
+export function formatShare(share: number | undefined) {
+  return share === undefined ? EMPTY_VALUE : `${(share * 100).toFixed(2)}%`;
+}
+
 export function formatDelta(percent: number, period: string) {
   return `${percent >= 0 ? "↗ +" : "↘ "}${percent.toFixed(1)}% · ${period}`;
 }

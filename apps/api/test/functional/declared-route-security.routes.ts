@@ -15,6 +15,8 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /explorer/v1/proposals/:id/validator-votes",
   "GET /explorer/v1/proposals/:id/votes",
   "GET /explorer/v1/validators",
+  "GET /explorer/v1/validators/:operatorAddress",
+  "GET /explorer/v1/validators/:operatorAddress/blocks",
   "GET /internal/doc",
   "GET /internal/swagger",
   "GET /internal/v1/gpu",

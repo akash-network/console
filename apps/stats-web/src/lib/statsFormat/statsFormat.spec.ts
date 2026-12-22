@@ -13,6 +13,7 @@ import {
   formatLongDate,
   formatNumber,
   formatPercent,
+  formatShare,
   formatShortDate,
   formatUsd,
   formatUsdPrice
@@ -189,6 +190,14 @@ describe("statsFormat", () => {
 
     it.each([undefined, null])("shows a dash for %s", seconds => {
       expect(formatDuration(seconds)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatShare.name, () => {
+    it("turns a share into a percentage and an unknown one into a dash", () => {
+      expect(formatShare(0.2539)).toBe("25.39%");
+      expect(formatShare(0)).toBe("0.00%");
+      expect(formatShare(undefined)).toBe("—");
     });
   });
 

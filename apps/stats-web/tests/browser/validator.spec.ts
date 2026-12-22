@@ -1,0 +1,88 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+const ACTIVE_VALIDATOR = "/validators/akashvaloper1borealis";
+const JAILED_VALIDATOR = "/validators/akashvaloper1eclipse";
+
+test.describe("Validator", () => {
+  test("sets its figures beside the averages of the active set", async ({ page }) => {
+    await page.goto("/validators");
+    await page.getByRole("table", { name: "Validators" }).getByRole("link", { name: "Borealis" }).click();
+
+    await expect(page.getByRole("heading", { name: "Borealis", level: 1 })).toBeVisible();
+    await expect(panel(page, "Voting power")).toContainText("25.00M AKT25.00% · #2 of 4");
+    await expect(panel(page, "Commission")).toContainText("1.00%Average 9.00%");
+    await expect(panel(page, "Votes cast")).toContainText("173 of 173Average 40.46%");
+    await expect(panel(page, "Uptime")).toContainText("99.75%Average 96.93%");
+  });
+
+  test("shows which of the latest blocks it signed, missed and proposed", async ({ page }) => {
+    await page.goto(ACTIVE_VALIDATOR);
+
+    const blocks = panel(page, "Signed blocks").getByRole("list", { name: "Latest blocks" }).getByRole("link");
+    await expect(blocks).toHaveCount(4);
+    await expect(blocks.nth(0)).toHaveAccessibleName("Block 30,074,277: signed, proposed");
+    await expect(blocks.nth(1)).toHaveAccessibleName("Block 30,074,276: missed");
+    await expect(blocks.nth(2)).toHaveAccessibleName("Block 30,074,275: signed for no block");
+    await expect(panel(page, "Signed blocks")).toContainText("25 missed of the last 10,000");
+  });
+
+  test("lists the blocks it proposed, more on request", async ({ page }) => {
+    await page.goto(ACTIVE_VALIDATOR);
+
+    const rows = page.getByRole("table", { name: "Proposed blocks" }).getByRole("row");
+    await expect(rows).toHaveCount(11);
+    await expect(rows.nth(1).getByRole("link", { name: "30,074,277" })).toHaveAttribute("href", /\/blocks\/30074277/);
+
+    await page.getByRole("button", { name: "Show more" }).click();
+
+    await expect(rows).toHaveCount(13);
+    await expect(page.getByRole("button", { name: "Show more" })).toBeHidden();
+  });
+
+  test("tells what it is, what it owes and where to find it", async ({ page }) => {
+    await page.goto(ACTIVE_VALIDATOR);
+
+    await expect(panel(page, "About")).toContainText("Runs from the north");
+    await expect(panel(page, "About").getByRole("link", { name: "borealis.example" })).toHaveAttribute("href", "http://borealis.example");
+    await expect(panel(page, "Stake and rewards")).toContainText("Delegators3,085");
+    await expect(panel(page, "Stake and rewards")).toContainText("Own stake6 AKT");
+    await expect(panel(page, "Stake and rewards")).toContainText("Unclaimed rewards1.5 AKT");
+    await expect(panel(page, "Stake and rewards")).toContainText("Of which commissionNone");
+    await expect(panel(page, "Addresses").getByRole("link", { name: "akash1borealis" })).toHaveAttribute("href", /\/addresses\/akash1borealis/);
+  });
+
+  test("says since when a validator is jailed", async ({ page }) => {
+    await page.goto(JAILED_VALIDATOR);
+
+    await expect(page.getByText("Jailed since Dec 3, 2026")).toBeVisible();
+    await expect(panel(page, "Voting power")).toContainText("Not in the active set");
+    await expect(panel(page, "Signed blocks")).toContainText("Not in the active set for the latest 2 blocks.");
+    await expect(page.getByText("This validator has not proposed a block.")).toBeVisible();
+  });
+
+  test("offers a retry when the validator cannot be loaded", async ({ page }) => {
+    let isApiDown = true;
+    await page.route("**/explorer/v1/validators/akashvaloper1borealis", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
+    await page.goto(ACTIVE_VALIDATOR);
+
+    const failure = page.getByRole("alert").filter({ hasText: "Couldn't load this validator." });
+    await expect(failure).toBeVisible({ timeout: 20_000 });
+    isApiDown = false;
+    await failure.getByRole("button", { name: "Try again" }).click();
+
+    await expect(page.getByRole("heading", { name: "Borealis", level: 1 })).toBeVisible();
+  });
+
+  test("keeps the previous page while the explorer flag is off", async ({ page }) => {
+    await page.route("**/unleash?*", route => route.fulfill({ json: { toggles: [] } }));
+    await page.goto(ACTIVE_VALIDATOR);
+
+    await expect(page.getByRole("heading", { name: "Validator Details" })).toBeVisible();
+    await expect(page.getByText("The previous page")).toBeVisible();
+  });
+});
+
+function panel(page: Page, name: string) {
+  return page.getByRole("region", { name, exact: true });
+}

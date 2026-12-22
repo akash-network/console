@@ -1,0 +1,76 @@
+"use client";
+import { Avatar, AvatarFallback, AvatarImage } from "@akashnetwork/ui/components";
+import { User } from "lucide-react";
+
+import { ValidatorBlocksPanel } from "./ValidatorBlocksPanel";
+import { ValidatorComparison } from "./ValidatorComparison";
+import { ValidatorFactsPanel } from "./ValidatorFactsPanel";
+import { ValidatorSigningPanel } from "./ValidatorSigningPanel";
+
+import { Link } from "@/components/Link/Link";
+import { LoadError } from "@/components/stats/Panel";
+import { UrlService } from "@/lib/urlUtils";
+import { cn } from "@/lib/utils";
+import { validatorStatusText } from "@/lib/validatorStatus/validatorStatus";
+import { useValidator } from "@/queries";
+
+export function ValidatorView({ operatorAddress }: { operatorAddress: string }) {
+  const { data: validator, isError, refetch } = useValidator(operatorAddress);
+
+  return (
+    <div className="flex flex-col gap-5 pt-7">
+      <Link href={UrlService.validators()} className="w-fit text-xs font-medium text-muted-foreground hover:text-akash hover:no-underline">
+        ← All validators
+      </Link>
+
+      {!validator && isError && <LoadError subject="this validator" onRetry={() => refetch()} />}
+      {!validator && !isError && <LoadingValidator />}
+
+      {validator && (
+        <>
+          <header className="flex items-center gap-4">
+            <Avatar className="h-14 w-14">
+              <AvatarImage src={validator.avatarUrl ?? undefined} alt="" />
+              <AvatarFallback>
+                <User aria-hidden />
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex min-w-0 flex-col gap-2">
+              <h1 className="truncate text-2xl font-semibold leading-tight tracking-[-0.025em] sm:text-[28px]">{validator.moniker ?? operatorAddress}</h1>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 flex-none rounded-full",
+                    validator.status === "bonded" ? "bg-emerald-500" : validator.jailed ? "bg-akash" : "bg-faint"
+                  )}
+                  aria-hidden
+                />
+                {validatorStatusText(validator)}
+              </span>
+            </div>
+          </header>
+
+          <ValidatorComparison validator={validator} />
+
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="flex min-w-0 flex-col gap-4">
+              <ValidatorSigningPanel validator={validator} />
+              <ValidatorBlocksPanel operatorAddress={operatorAddress} />
+            </div>
+            <ValidatorFactsPanel validator={validator} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function LoadingValidator() {
+  return (
+    <div aria-label="Loading the validator" aria-busy className="flex flex-col gap-4">
+      <div className="h-14 w-1/2 animate-pulse rounded bg-nested" />
+      <div className="h-24 animate-pulse rounded-lg bg-nested" />
+      <div className="h-80 animate-pulse rounded-lg bg-nested" />
+    </div>
+  );
+}
