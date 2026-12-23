@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { FAILED_TRANSACTION_HASH } from "./api-stub/blocks";
 import { LATEST_HEIGHT, TRANSACTION_HASH } from "./api-stub/chain";
-import { DEPOSIT_COUNT, LONG_TRANSACTION_HASH, UNREADABLE_TRANSACTION_HASH } from "./api-stub/transactions";
+import { ARRIVAL_TRANSACTION_HASH, DEPOSIT_COUNT, LONG_TRANSACTION_HASH, UNREADABLE_TRANSACTION_HASH } from "./api-stub/transactions";
 
 test.describe("Transaction", () => {
   test("says in words what the transaction does and who paid for it", async ({ page }) => {
@@ -43,6 +43,13 @@ test.describe("Transaction", () => {
     await expect(messages(page).nth(1)).toContainText("Failed here");
     await expect(page.getByRole("region", { name: "Details" })).not.toContainText("Valid until block");
     await expect(page.getByRole("region", { name: "Events" })).toBeHidden();
+  });
+
+  test("names a token from another chain only when it came a known way", async ({ page }) => {
+    await page.goto(`/transactions/${ARRIVAL_TRANSACTION_HASH}`);
+
+    await expect(messages(page).nth(0)).toContainText("delivers 2.5 ATOM (via Osmosis) from osmo1sender on another chain to akash1qvsus5…gv6gj6");
+    await expect(messages(page).nth(1)).toContainText("delivers 2500000 of another chain's token transfer/channel-9/uakt from osmo1sender");
   });
 
   test("opens the details of a message and its raw data", async ({ page }) => {

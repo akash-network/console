@@ -8,22 +8,21 @@ import { LineChart } from "@/components/stats/LineChart";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
 import { RangePicker } from "@/components/stats/Toggles";
 import { UAKT_DENOM } from "@/config/denom.config";
-import { coinSymbol, formatCoin } from "@/lib/coins/coins";
+import { formatCoin, toWholeUnits } from "@/lib/coins/coins";
 import { historyDaysOf, toHistorySeries } from "@/lib/powerHistory/powerHistory";
 import type { RangeKey } from "@/lib/series/series";
 import { formatAxisAmount } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
-import { useAddressBalanceDays } from "@/queries";
+import { useAddressBalanceDays, useTokenUnits } from "@/queries";
 
 const CHART_HEIGHT = 240;
-const MICRO_UNITS = 1_000_000;
 
 export function BalancePanel({ address, tokens }: { address: string; tokens: TokenOption[] }) {
+  const units = useTokenUnits();
   const [denom, setDenom] = useState(UAKT_DENOM);
   const [range, setRange] = useState<RangeKey>("1Y");
   const { data, isError, isPlaceholderData, refetch } = useAddressBalanceDays(address, denom, historyDaysOf(range));
   const series = useMemo(() => data && toHistorySeries(data.points, ({ balance }) => Number(balance)), [data]);
-  const scale = data && coinSymbol(data.denom) ? MICRO_UNITS : 1;
   const latest = data?.points.at(-1);
 
   return (
@@ -34,7 +33,7 @@ export function BalancePanel({ address, tokens }: { address: string; tokens: Tok
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-2xl font-semibold tabular-nums leading-none tracking-[-0.02em]">
-          {data && formatCoin({ denom: data.denom, amount: latest?.balance ?? "0" })}
+          {data && formatCoin({ denom: data.denom, amount: latest?.balance ?? "0" }, units)}
         </span>
         <FilterSelect label="Token of the graph" options={tokens.map(({ denom, label }) => ({ value: denom, label }))} value={denom} onChange={setDenom} />
       </div>
@@ -51,8 +50,8 @@ export function BalancePanel({ address, tokens }: { address: string; tokens: Tok
           <LineChart
             series={series}
             minHeight={CHART_HEIGHT}
-            formatValue={value => formatCoin({ denom: data.denom, amount: String(value) })}
-            formatAxisValue={value => formatAxisAmount(value / scale)}
+            formatValue={value => formatCoin({ denom: data.denom, amount: String(value) }, units)}
+            formatAxisValue={value => formatAxisAmount(toWholeUnits({ denom: data.denom, amount: String(value) }, units))}
           />
         </div>
       )}

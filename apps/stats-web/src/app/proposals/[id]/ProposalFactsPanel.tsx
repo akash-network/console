@@ -6,10 +6,11 @@ import { Panel, PanelTitle } from "@/components/stats/Panel";
 import { formatCoins } from "@/lib/coins/coins";
 import { formatDateTime } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
-import { useProposalDeposits } from "@/queries";
+import { useProposalDeposits, useTokenUnits } from "@/queries";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
+  const units = useTokenUnits();
   const { data } = useProposalDeposits({ id: proposal.id, isOpen: proposal.status === "deposit_period" });
 
   return (
@@ -34,7 +35,7 @@ export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
               <Link href={UrlService.block(proposal.submitHeight)}>{proposal.submitHeight.toLocaleString("en-US")}</Link>
             )}
           </Fact>
-          <Fact label="Deposit">{proposal.totalDeposit.length > 0 ? formatCoins(proposal.totalDeposit) : "None"}</Fact>
+          <Fact label="Deposit">{proposal.totalDeposit.length > 0 ? formatCoins(proposal.totalDeposit, units) : "None"}</Fact>
         </dl>
       </Panel>
 
@@ -45,7 +46,7 @@ export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
             {data.deposits.map(({ depositor, height, amount }) => (
               <li key={`${depositor}-${height}`} className="flex items-baseline justify-between gap-3">
                 <AccountLink address={depositor} />
-                <span className="text-right font-mono">{formatCoins(amount)}</span>
+                <span className="text-right font-mono">{formatCoins(amount, units)}</span>
               </li>
             ))}
           </ul>

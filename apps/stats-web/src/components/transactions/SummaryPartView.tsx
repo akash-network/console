@@ -1,10 +1,14 @@
+import type { ReactNode } from "react";
+
 import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
+import type { Coin } from "@/lib/coins/coins";
 import { formatCoins } from "@/lib/coins/coins";
 import type { SummaryPart } from "@/lib/messageSummary/messageSummary";
+import { shorten } from "@/lib/messageSummary/messageSummary";
 import { formatAddress } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
-import { useExplorerValidators } from "@/queries";
+import { useExplorerValidators, useTokens, useTokenUnits } from "@/queries";
 
 export function SummaryPartView({ part }: { part: SummaryPart }) {
   if (typeof part === "string") return part;
@@ -23,10 +27,36 @@ export function SummaryPartView({ part }: { part: SummaryPart }) {
     case "proposal":
       return <Link href={UrlService.proposal(part.id)}>proposal {part.id}</Link>;
     case "coins":
-      return <span className="font-medium">{formatCoins(part.coins)}</span>;
+      return <CoinAmounts coins={part.coins} />;
+    case "arrivedToken":
+      return <ArrivedTokenAmount amount={part.amount} path={part.path} />;
     case "code":
-      return <span className="break-all font-mono text-xs">{part.text}</span>;
+      return <CodeText>{part.text}</CodeText>;
   }
+}
+
+function CoinAmounts({ coins }: { coins: Coin[] }) {
+  const units = useTokenUnits();
+
+  return <span className="font-medium">{formatCoins(coins, units)}</span>;
+}
+
+/** By its symbol only when its whole path is a known one, since any chain can call a token of its own `uakt`. */
+function ArrivedTokenAmount({ amount, path }: { amount: string; path: string }) {
+  const { data } = useTokens();
+  const token = data?.tokens.find(token => token.path === path);
+
+  if (token?.symbol) return <CoinAmounts coins={[{ denom: token.denom, amount }]} />;
+
+  return (
+    <>
+      {amount} of another chain&apos;s token <CodeText>{shorten(path)}</CodeText>
+    </>
+  );
+}
+
+function CodeText({ children }: { children: ReactNode }) {
+  return <span className="break-all font-mono text-xs">{children}</span>;
 }
 
 function ValidatorLink({ operatorAddress }: { operatorAddress: string }) {

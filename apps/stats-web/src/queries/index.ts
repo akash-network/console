@@ -3,6 +3,7 @@ export * from "./useMarketData";
 export * from "./useDashboardData";
 export * from "./useGraphQuery";
 export * from "./useAccountsQuery";
+export * from "./useTokensQuery";
 export * from "./useAddressQuery";
 export * from "./useBlocksQuery";
 export * from "./useTransactionsQuery";

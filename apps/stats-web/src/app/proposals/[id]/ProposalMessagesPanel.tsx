@@ -2,14 +2,17 @@ import { AddressLink } from "@/components/AddressLink";
 import { Panel, PanelTitle } from "@/components/stats/Panel";
 import { messageTypeLabel } from "@/lib/messageTypes/messageTypes";
 import { toRequestedChanges } from "@/lib/proposalMessages/proposalMessages";
+import { useTokenUnits } from "@/queries";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function ProposalMessagesPanel({ messages }: { messages: ProposalDetail["messages"] }) {
+  const units = useTokenUnits();
+
   return (
     <Panel label="Requested changes" className="flex flex-col gap-4 px-5 py-5 sm:px-6">
       <PanelTitle>Requested changes</PanelTitle>
       {messages.map((message, index) => {
-        const changes = toRequestedChanges(message);
+        const changes = toRequestedChanges(message, units);
 
         return (
           <div key={index} className="flex flex-col gap-3 border-t border-muted pt-4 first-of-type:border-0 first-of-type:pt-0">

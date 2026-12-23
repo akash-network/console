@@ -7,10 +7,12 @@ import { useNow } from "@/hooks/useNow";
 import { formatCoins, sumCoins } from "@/lib/coins/coins";
 import { formatAgo, formatDateTime, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
+import { useTokenUnits } from "@/queries";
 import type { ExplorerBlock } from "@/services/explorer-api/explorer-api.service";
 
 export function BlockFactsPanel({ block: { height, datetime, hash, parentHash, proposer, transactions } }: { block: ExplorerBlock }) {
   const now = useNow(1000);
+  const units = useTokenUnits();
   const time = new Date(datetime).getTime();
   const failedCount = transactions.filter(({ code }) => code !== 0).length;
   const gasUsed = transactions.reduce((total, transaction) => total + transaction.gasUsed, 0);
@@ -41,7 +43,7 @@ export function BlockFactsPanel({ block: { height, datetime, hash, parentHash, p
             <Fact label="Gas used">
               {formatNumber(gasUsed)} <span className="text-faint">of {formatNumber(gasWanted)} asked for</span>
             </Fact>
-            <Fact label="Fees">{formatCoins(sumCoins(transactions.flatMap(({ fee }) => fee))) || "None"}</Fact>
+            <Fact label="Fees">{formatCoins(sumCoins(transactions.flatMap(({ fee }) => fee)), units) || "None"}</Fact>
           </>
         )}
       </dl>

@@ -9,6 +9,8 @@ import { toSearchTarget } from "@/lib/searchTarget/searchTarget";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 
+const EXPLORER_ONLY_TARGETS: SearchTarget["type"][] = ["proposal", "token"];
+
 export function SearchBar({ className, onNavigate }: { className?: string; onNavigate?: () => void }) {
   const [searchTerms, setSearchTerms] = useState("");
   const [isInvalid, setIsInvalid] = useState(false);
@@ -22,7 +24,7 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
 
     const target = toSearchTarget(searchTerms);
 
-    if (!target || (target.type === "proposal" && !isExplorerEnabled)) {
+    if (!target || (EXPLORER_ONLY_TARGETS.includes(target.type) && !isExplorerEnabled)) {
       setIsInvalid(true);
       return;
     }
@@ -67,6 +69,8 @@ function urlOf(target: SearchTarget) {
       return UrlService.block(target.height);
     case "transaction":
       return UrlService.transaction(target.hash);
+    case "token":
+      return UrlService.token(target.denom);
     case "address":
       return UrlService.address(target.address);
     case "validator":

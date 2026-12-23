@@ -21,6 +21,10 @@ describe(toSearchTarget.name, () => {
     expect(toSearchTarget(hash)).toEqual({ type: "transaction", hash: hash.toUpperCase() });
   });
 
+  it("finds a token by the denom it has on Akash", () => {
+    expect(toSearchTarget(`IBC/${"ab".repeat(32)}`)).toEqual({ type: "token", denom: `ibc/${"AB".repeat(32)}` });
+  });
+
   it("finds an account by its address", () => {
     expect(toSearchTarget(accountAddress)).toEqual({ type: "address", address: accountAddress });
   });
@@ -48,6 +52,9 @@ describe(toSearchTarget.name, () => {
     "#1234567890",
     "ab".repeat(31),
     "ab".repeat(33),
+    `ibc/${"ab".repeat(31)}`,
+    `ibc/${"ab".repeat(33)}`,
+    `xibc/${"ab".repeat(32)}`,
     "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu",
     "akash1notavalidaddress"
   ])("finds nothing for %j", search => {

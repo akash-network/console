@@ -20,6 +20,7 @@ import {
   formatPercent,
   formatShare,
   formatShortDate,
+  formatTokenPrice,
   formatUsd,
   formatUsdAmount,
   formatUsdPrice
@@ -260,6 +261,18 @@ describe("statsFormat", () => {
       expect(formatUsdAmount(0.004)).toBe("< $0.01");
       expect(formatUsdAmount(0)).toBe("$0.00");
       expect(formatUsdAmount(undefined)).toBe("—");
+    });
+  });
+
+  describe(formatTokenPrice.name, () => {
+    it.each([
+      [4.567, "$4.57"],
+      [1, "$1.00"],
+      [0.35656626, "$0.3566"],
+      [0.0017764495, "$0.001776"],
+      [undefined, "—"]
+    ])("shows a price of %s as %s", (price, expected) => {
+      expect(formatTokenPrice(price)).toBe(expected);
     });
   });
 

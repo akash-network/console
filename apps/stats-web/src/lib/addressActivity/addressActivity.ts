@@ -1,3 +1,4 @@
+import type { TokenUnits } from "@/lib/coins/coins";
 import { coinSymbol } from "@/lib/coins/coins";
 import type { DayWindow } from "@/lib/dayWindow/dayWindow";
 import { toTimeWindow } from "@/lib/dayWindow/dayWindow";
@@ -32,7 +33,6 @@ export const MAX_EXPORTED_CHANGES = 10_000;
 /** Filters that match little make short pages, so the number of requests needs its own end. */
 const MAX_EXPORT_REQUESTS = 40;
 
-const SYMBOL_DECIMALS = 6;
 const CSV_HEADER = ["Time (UTC)", "Block", "Transaction", "Type", "Amount", "Token", "Balance after", "Other account"];
 
 export function toActivityQuery({ firstDay, lastDay, ...filters }: ActivityFilters) {
@@ -54,15 +54,15 @@ export async function collectActivity(readPage: (before: string | undefined) => 
   return { changes: changes.slice(0, MAX_EXPORTED_CHANGES), isCut: true };
 }
 
-export function toActivityCsv(changes: BalanceChange[]): string {
+export function toActivityCsv(changes: BalanceChange[], units: TokenUnits): string {
   const rows = changes.map(({ datetime, height, txHash, reason, amount, denom, balanceAfter, counterparty }) => [
     datetime ?? "",
     String(height),
     txHash ?? "",
     REASON_LABELS[reason],
-    toExactAmount(amount, denom),
-    coinSymbol(denom) ?? denom,
-    toExactAmount(balanceAfter, denom),
+    toExactAmount(amount, units.get(denom)?.decimals),
+    coinSymbol(denom, units) ?? denom,
+    toExactAmount(balanceAfter, units.get(denom)?.decimals),
     counterparty ?? ""
   ]);
 
@@ -70,12 +70,12 @@ export function toActivityCsv(changes: BalanceChange[]): string {
 }
 
 /** Shifts the decimal point as text, because a number would round a large balance. */
-function toExactAmount(amount: string, denom: string): string {
-  if (!coinSymbol(denom)) return amount;
+function toExactAmount(amount: string, decimals = 0): string {
+  if (decimals === 0) return amount;
 
   const isNegative = amount.startsWith("-");
-  const digits = (isNegative ? amount.slice(1) : amount).padStart(SYMBOL_DECIMALS + 1, "0");
-  const fraction = digits.slice(-SYMBOL_DECIMALS).replace(/0+$/, "");
+  const digits = (isNegative ? amount.slice(1) : amount).padStart(decimals + 1, "0");
+  const fraction = digits.slice(-decimals).replace(/0+$/, "");
 
-  return `${isNegative ? "-" : ""}${digits.slice(0, -SYMBOL_DECIMALS)}${fraction && `.${fraction}`}`;
+  return `${isNegative ? "-" : ""}${digits.slice(0, -decimals)}${fraction && `.${fraction}`}`;
 }

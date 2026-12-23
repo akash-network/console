@@ -2,19 +2,26 @@ import { describe, expect, it } from "vitest";
 
 import { sumUsd, toHoldingShares, toReleasedShare, toTokenRows, toUsd, toVestingReleases } from "./addressHoldings";
 
+import { BUILT_IN_UNITS } from "@/lib/coins/coins";
 import type { AddressToken, AddressVesting } from "@/services/explorer-api/explorer-api.service";
 
 const AKT_PRICE = 0.5;
+const ATOM = { symbol: "ATOM", decimals: 6, via: "Osmosis", priceUsd: 4 };
+const FLIX = { symbol: "FLIX", decimals: 6, via: undefined, priceUsd: undefined };
+const UNITS = new Map([...BUILT_IN_UNITS, ["ibc/atom", ATOM] as const, ["ibc/flix", FLIX] as const]);
 
 describe(toUsd.name, () => {
-  it("values AKT at its price and the dollar tokens at a dollar", () => {
+  it("values AKT at the price of the site and any other token at its own", () => {
     expect(toUsd({ denom: "uakt", amount: "3000000" }, AKT_PRICE)).toBe(1.5);
-    expect(toUsd({ denom: "uact", amount: "3000000" }, undefined)).toBe(3);
+    expect(toUsd({ denom: "uact", amount: "3000000" }, undefined, UNITS)).toBe(3);
+    expect(toUsd({ denom: "ibc/atom", amount: "500000" }, AKT_PRICE, UNITS)).toBe(2);
   });
 
   it("has no value for a token without a known price", () => {
     expect(toUsd({ denom: "uakt", amount: "3000000" }, undefined)).toBeUndefined();
-    expect(toUsd({ denom: "ibc/unknown", amount: "3000000" }, AKT_PRICE)).toBeUndefined();
+    expect(toUsd({ denom: "ibc/unknown", amount: "3000000" }, AKT_PRICE, UNITS)).toBeUndefined();
+    expect(toUsd({ denom: "ibc/flix", amount: "3000000" }, AKT_PRICE, UNITS)).toBeUndefined();
+    expect(toUsd({ denom: "uact", amount: "3000000" }, AKT_PRICE)).toBeUndefined();
   });
 });
 
@@ -41,19 +48,20 @@ describe(toTokenRows.name, () => {
   it("lists the most valuable token first and the ones without a price last", () => {
     const rows = toTokenRows(
       [tokenOf({ denom: "ibc/unknown", total: "9" }), tokenOf({ denom: "uact", total: "2000000" }), tokenOf({ denom: "uakt", total: "10000000" })],
-      AKT_PRICE
+      AKT_PRICE,
+      UNITS
     );
 
     expect(rows).toEqual([
-      { denom: "uakt", symbol: "AKT", total: "10000000", usd: 5 },
-      { denom: "uact", symbol: "ACT", total: "2000000", usd: 2 },
-      { denom: "ibc/unknown", symbol: undefined, total: "9", usd: undefined }
+      { denom: "uakt", unit: UNITS.get("uakt"), total: "10000000", usd: 5 },
+      { denom: "uact", unit: UNITS.get("uact"), total: "2000000", usd: 2 },
+      { denom: "ibc/unknown", unit: undefined, total: "9", usd: undefined }
     ]);
     expect(sumUsd(rows)).toBe(7);
   });
 
   it("has no total while no token has a price", () => {
-    expect(sumUsd(toTokenRows([tokenOf({ total: "10" })], undefined))).toBeUndefined();
+    expect(sumUsd(toTokenRows([tokenOf({ total: "10" })], undefined, UNITS))).toBeUndefined();
   });
 });
 

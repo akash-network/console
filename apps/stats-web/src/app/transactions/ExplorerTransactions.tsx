@@ -16,7 +16,7 @@ import { formatAgo, formatDateTime, formatHash, formatNumber } from "@/lib/stats
 import { parseTransactionFilters } from "@/lib/transactionFilters/transactionFilters";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
-import { useExplorerTransactions } from "@/queries";
+import { useExplorerTransactions, useTokenUnits } from "@/queries";
 import type { ExplorerTransaction } from "@/services/explorer-api/explorer-api.service";
 
 const COLUMNS =
@@ -82,6 +82,7 @@ export function ExplorerTransactions() {
 }
 
 function TransactionRow({ transaction: { hash, code, error, messages, fee, height, datetime }, now }: { transaction: ExplorerTransaction; now: number }) {
+  const units = useTokenUnits();
   const time = Date.parse(datetime);
   const amount = messages[0]?.amount;
 
@@ -97,10 +98,10 @@ function TransactionRow({ transaction: { hash, code, error, messages, fee, heigh
         <TransactionResultLabel code={code} error={error} />
       </span>
       <span role="cell" className="truncate text-right tabular-nums max-md:hidden">
-        {amount && formatCoin(amount)}
+        {amount && formatCoin(amount, units)}
       </span>
       <span role="cell" className="truncate text-right tabular-nums text-muted-foreground max-md:hidden">
-        {formatCoins(fee) || "None"}
+        {formatCoins(fee, units) || "None"}
       </span>
       <span role="cell" className="text-right max-md:hidden">
         <Link href={UrlService.block(height)}>{formatNumber(height)}</Link>

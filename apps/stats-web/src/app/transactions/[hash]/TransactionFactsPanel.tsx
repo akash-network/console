@@ -7,11 +7,13 @@ import { useNow } from "@/hooks/useNow";
 import { formatCoins } from "@/lib/coins/coins";
 import { formatAgo, formatDateTime, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
+import { useTokenUnits } from "@/queries";
 import type { ExplorerTransactionDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function TransactionFactsPanel({ transaction }: { transaction: ExplorerTransactionDetail }) {
   const { hash, height, datetime, code, fee, feePayer, feeGranter, gasUsed, gasWanted, memo, timeoutHeight, signers } = transaction;
   const now = useNow(1000);
+  const units = useTokenUnits();
   const time = new Date(datetime).getTime();
   const lastValidHeight = Number(timeoutHeight);
 
@@ -27,7 +29,7 @@ export function TransactionFactsPanel({ transaction }: { transaction: ExplorerTr
         <Fact label="Time">
           {formatDateTime(time)} <span className="text-faint">({formatAgo(time, now)})</span>
         </Fact>
-        <Fact label="Fee">{formatCoins(fee) || "None"}</Fact>
+        <Fact label="Fee">{formatCoins(fee, units) || "None"}</Fact>
         {feePayer && (
           <Fact label="Fee paid by">
             <AccountLink address={feeGranter ?? feePayer} />

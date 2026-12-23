@@ -10,6 +10,13 @@ describe(toRequestedChanges.name, () => {
     ]);
   });
 
+  it("names a token by what the list of tokens calls it", () => {
+    const content = { recipient: "akash1dcf", amount: [{ denom: "ibc/atom", amount: "1500000" }] };
+    const units = new Map([["ibc/atom", { symbol: "ATOM", decimals: 6, via: undefined, priceUsd: undefined }]]);
+
+    expect(toRequestedChanges({ type: "/x", content }, units)[0].value).toBe("1.5 ATOM");
+  });
+
   it("reads the version and block of a software upgrade", () => {
     expect(changesOf({ plan: { name: "v2.4.1", height: "29997935", info: "" } })).toEqual([
       { label: "Version", value: "v2.4.1" },

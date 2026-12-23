@@ -46,6 +46,7 @@ const PROVIDER = "akash1provider0000000000000000000000provid";
 export const DEPOSIT_COUNT = 25;
 export const LONG_TRANSACTION_HASH = hashFrom("10");
 export const UNREADABLE_TRANSACTION_HASH = hashFrom("20");
+export const ARRIVAL_TRANSACTION_HASH = hashFrom("30");
 
 const SEND_TRANSACTION: ExplorerTransactionDetail = {
   ...LISTED_TRANSACTIONS[0],
@@ -117,9 +118,19 @@ const UNREADABLE_TRANSACTION: ExplorerTransactionDetail = {
   ]
 };
 
+const ARRIVAL_TRANSACTION: ExplorerTransactionDetail = {
+  ...SEND_TRANSACTION,
+  hash: ARRIVAL_TRANSACTION_HASH,
+  messages: [arrivalOf(0, "transfer/channel-0/uatom"), arrivalOf(1, "uakt")],
+  events: [0, 1].flatMap(msgIndex => [
+    { index: msgIndex * 2, type: "recv_packet", msgIndex, attributes: [] },
+    { index: msgIndex * 2 + 1, type: "fungible_token_packet", msgIndex, attributes: [["success", "true"]] }
+  ])
+};
+
 export const TRANSACTION_RESPONSES = {
   ...Object.fromEntries(
-    [SEND_TRANSACTION, FAILED_TRANSACTION, LONG_TRANSACTION, UNREADABLE_TRANSACTION].map(transaction => [
+    [SEND_TRANSACTION, FAILED_TRANSACTION, LONG_TRANSACTION, UNREADABLE_TRANSACTION, ARRIVAL_TRANSACTION].map(transaction => [
       `/explorer/v1/transactions/${transaction.hash}`,
       { data: transaction }
     ])
@@ -131,6 +142,19 @@ export const TRANSACTION_RESPONSES = {
 
 function messageOf(index: number, type: string, data: object | null): ExplorerTransactionDetail["messages"][number] {
   return { index, type, amount: null, data, relatedDeployment: null };
+}
+
+function arrivalOf(index: number, denom: string) {
+  const transfer = { denom, amount: "2500000", sender: "osmo1sender", receiver: RECIPIENT };
+  const packet = {
+    source_port: "transfer",
+    source_channel: "channel-1",
+    destination_port: "transfer",
+    destination_channel: "channel-9",
+    data: Buffer.from(JSON.stringify(transfer)).toString("base64")
+  };
+
+  return messageOf(index, "/ibc.core.channel.v1.MsgRecvPacket", { signer: OWNER, packet });
 }
 
 function hashFrom(start: string) {

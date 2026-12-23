@@ -11,18 +11,19 @@ import { LatestTransactions } from "./LatestTransactions";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
 import { usePricing } from "@/context/PricingProvider";
 import { toTokenRows } from "@/lib/addressHoldings/addressHoldings";
-import { useAddressHoldings } from "@/queries";
+import { useAddressHoldings, useTokenUnits } from "@/queries";
 import type { TransactionDetail } from "@/types";
 
 export function AddressHoldingsView({ address, latestTransactions }: { address: string; latestTransactions: TransactionDetail[] }) {
   const { data: holdings, isError, refetch } = useAddressHoldings(address);
   const { isLoaded: isPriceLoaded, price } = usePricing();
+  const units = useTokenUnits();
 
   if (!holdings) {
     return isError ? <LoadError subject="what this address holds" onRetry={() => refetch()} /> : <LoadingHoldings />;
   }
 
-  const tokens = toTokenRows(holdings.tokens, isPriceLoaded ? price : undefined);
+  const tokens = toTokenRows(holdings.tokens, isPriceLoaded ? price : undefined, units);
   const vesting = holdings.account?.vesting;
   const stakes = holdings.delegations.filter(({ amount }) => amount !== "0");
 

@@ -2,13 +2,16 @@ import type { ReactNode } from "react";
 
 import { Link } from "@/components/Link/Link";
 import { Panel, PanelTitle } from "@/components/stats/Panel";
+import type { TokenUnits } from "@/lib/coins/coins";
 import { formatCoins } from "@/lib/coins/coins";
 import { EMPTY_VALUE, formatNumber, formatShare } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { toValidatorWebsiteUrl } from "@/lib/validatorWebsiteUrl/validatorWebsiteUrl";
+import { useTokenUnits } from "@/queries";
 import type { ValidatorDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function ValidatorFactsPanel({ validator }: { validator: ValidatorDetail }) {
+  const units = useTokenUnits();
   const websiteUrl = toValidatorWebsiteUrl(validator.website ?? undefined);
 
   return (
@@ -35,8 +38,8 @@ export function ValidatorFactsPanel({ validator }: { validator: ValidatorDetail 
         <Fact label="Delegators">{formatNumber(validator.delegatorCount)}</Fact>
         <Fact label="Own stake">{formatUakt(validator.selfDelegation)}</Fact>
         <Fact label="Minimum own stake">{formatUakt(validator.minSelfDelegation)}</Fact>
-        <Fact label="Unclaimed rewards">{formatWholeCoins(validator.outstandingRewards)}</Fact>
-        <Fact label="Of which commission">{formatWholeCoins(validator.accumulatedCommission)}</Fact>
+        <Fact label="Unclaimed rewards">{formatWholeCoins(validator.outstandingRewards, units)}</Fact>
+        <Fact label="Of which commission">{formatWholeCoins(validator.accumulatedCommission, units)}</Fact>
         <Fact label="Maximum commission">{formatRate(validator.commission.maxRate)}</Fact>
         <Fact label="Maximum daily rise">{formatRate(validator.commission.maxChangeRate)}</Fact>
       </FactsPanel>
@@ -87,10 +90,15 @@ function formatUakt(amount: string | null) {
 }
 
 /** Rewards carry 18 decimals of the smallest unit, which nobody can withdraw. */
-function formatWholeCoins(coins: ValidatorDetail["outstandingRewards"]) {
+function formatWholeCoins(coins: ValidatorDetail["outstandingRewards"], units: TokenUnits) {
   if (!coins) return EMPTY_VALUE;
 
-  return formatCoins(coins.map(({ denom, amount }) => ({ denom, amount: amount.split(".")[0] }))) || "None";
+  return (
+    formatCoins(
+      coins.map(({ denom, amount }) => ({ denom, amount: amount.split(".")[0] })),
+      units
+    ) || "None"
+  );
 }
 
 function formatRate(rate: string | null) {

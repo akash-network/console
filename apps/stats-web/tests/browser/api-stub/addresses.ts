@@ -1,3 +1,5 @@
+import { ATOM_DENOM, UNNAMED_DENOM } from "./tokens";
+
 import type { AddressHoldings, AddressMarketplaceTotals, AddressProposalVote, AddressToken, BalanceChange } from "@/services/explorer-api/explorer-api.service";
 import type { AddressDetail } from "@/types";
 
@@ -27,7 +29,8 @@ const HOLDER_HOLDINGS = holdingsOf({
     }
   },
   tokens: [
-    { ...NOTHING, denom: "ibc/unknownunknownunknownunknown", total: "1234", available: "1234" },
+    { ...NOTHING, denom: UNNAMED_DENOM, total: "1234", available: "1234" },
+    { ...NOTHING, denom: ATOM_DENOM, total: "2500000", available: "2500000" },
     { ...NOTHING, denom: "uact", total: "5000000", available: "5000000" },
     { ...NOTHING, total: "1000000000", available: "50000000", vesting: "50000000", delegated: "800000000", unbonding: "90000000", rewards: "10000000" }
   ],

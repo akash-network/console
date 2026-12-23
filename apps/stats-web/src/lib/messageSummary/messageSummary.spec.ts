@@ -208,10 +208,15 @@ describe(describeMessage.name, () => {
     it("does not pass another chain's token off as one of Akash's", () => {
       const receivedAs = (denom: string) => receive({ ...ARRIVED, denom }, delivered);
 
-      expect(receivedAs("uakt")).toBe("@akash1b delivers 25 of another chain's token `uakt` from `osmo1b` on another chain to @akash1a");
-      expect(receivedAs("transfer/channel-7/uakt")).toContain("25 of another chain's token `transfer/channel-7/uakt`");
-      expect(receivedAs("transfer/channel-1/transfer/channel-3/uakt")).toContain("25 of another chain's token `transfer/channel-1/transfer/channel-3/uakt`");
-      expect(confirm({ ...SENT, denom: "transfer/channel-9/uakt" }, {}, confirmed)).toContain("25 of another chain's token `transfer/channel-9/uakt`");
+      expect(receivedAs("uakt")).toBe("@akash1b delivers 25 of token `transfer/channel-9/uakt` from `osmo1b` on another chain to @akash1a");
+      expect(receivedAs("transfer/channel-7/uakt")).toContain("25 of token `transfer/channel-9/transfer/channel-7/uakt`");
+      expect(confirm({ ...SENT, denom: "transfer/channel-9/uakt" }, {}, confirmed)).toContain("25 of token `transfer/channel-9/uakt`");
+    });
+
+    it("knows a token of another chain that comes back by the path it had on Akash", () => {
+      const denom = "transfer/channel-1/transfer/channel-3/uosmo";
+
+      expect(receive({ ...ARRIVED, denom }, delivered)).toContain("25 of token `transfer/channel-3/uosmo`");
     });
 
     it("does not pass an address on another chain off as an account on Akash", () => {
@@ -222,7 +227,7 @@ describe(describeMessage.name, () => {
     });
 
     function receive(transfer: object, events: ReturnType<typeof event>[], destinationPort = "transfer") {
-      const packet = { destinationPort, sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
+      const packet = { destinationPort, destinationChannel: "channel-9", sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
       return write(describeMessage({ type: "/x.MsgRecvPacket", data: { signer: B, packet } }, events));
     }
 
@@ -336,6 +341,8 @@ function writePart(part: SummaryPart) {
       return `proposal#${part.id}`;
     case "coins":
       return part.coins.map(({ denom, amount }) => `${amount}${denom}`).join("+");
+    case "arrivedToken":
+      return `${part.amount} of token \`${part.path}\``;
     case "code":
       return `\`${part.text}\``;
   }

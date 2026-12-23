@@ -10,6 +10,7 @@ const EXPLORER_PATHS = [
   "/transactions/ABC",
   "/validators/akashvaloper1abc",
   "/accounts/active",
+  "/tokens/ibc/AB",
   "/addresses/akash1abc"
 ];
 
@@ -40,7 +41,9 @@ describe(isActiveNavLink.name, () => {
     ["/transactions", "Transactions"],
     ["/validators/akashvaloper1abc", "Validators"],
     ["/accounts/active", "Accounts"],
-    ["/addresses/akash1abc", "Accounts"]
+    ["/addresses/akash1abc", "Accounts"],
+    ["/tokens", "Tokens"],
+    ["/tokens/ibc/AB", "Tokens"]
   ])("marks only the explorer section of %s as active", (pathname, title) => {
     expect(EXPLORER_SECTION_LINKS.filter(link => isActiveNavLink(link, pathname)).map(link => link.title)).toEqual([title]);
   });

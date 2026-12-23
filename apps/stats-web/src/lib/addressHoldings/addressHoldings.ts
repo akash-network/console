@@ -1,9 +1,7 @@
 import { UAKT_DENOM } from "@/config/denom.config";
-import type { Coin } from "@/lib/coins/coins";
-import { coinSymbol } from "@/lib/coins/coins";
+import type { Coin, TokenUnit, TokenUnits } from "@/lib/coins/coins";
+import { toWholeUnits } from "@/lib/coins/coins";
 import type { AddressToken, AddressVesting } from "@/services/explorer-api/explorer-api.service";
-
-const MICRO_UNITS = 1_000_000;
 
 export const HOLDING_PARTS = [
   { part: "available", label: "Available" },
@@ -25,7 +23,7 @@ export interface HoldingShare {
 
 export interface TokenRow {
   denom: string;
-  symbol: string | undefined;
+  unit: TokenUnit | undefined;
   total: string;
   usd: number | undefined;
 }
@@ -36,11 +34,11 @@ export interface VestingRelease {
   isReleased: boolean;
 }
 
-/** ACT and USDC are each worth a dollar by design; a token without a known price has no value rather than a zero one. */
-export function toUsd({ denom, amount }: Coin, aktPrice: number | undefined): number | undefined {
-  const price = denom === UAKT_DENOM ? aktPrice : coinSymbol(denom) && 1;
+/** AKT at the price the whole site shows; a token without a known price has no value rather than a zero one. */
+export function toUsd(coin: Coin, aktPrice: number | undefined, units?: TokenUnits): number | undefined {
+  const price = coin.denom === UAKT_DENOM ? aktPrice : units?.get(coin.denom)?.priceUsd;
 
-  return price === undefined ? undefined : (Number(amount) / MICRO_UNITS) * price;
+  return price === undefined ? undefined : toWholeUnits(coin, units) * price;
 }
 
 export function toHoldingShares(token: AddressToken): HoldingShare[] {
@@ -50,9 +48,9 @@ export function toHoldingShares(token: AddressToken): HoldingShare[] {
 }
 
 /** The most valuable first, then the tokens nobody quotes a price for. */
-export function toTokenRows(tokens: AddressToken[], aktPrice: number | undefined): TokenRow[] {
+export function toTokenRows(tokens: AddressToken[], aktPrice: number | undefined, units: TokenUnits): TokenRow[] {
   return tokens
-    .map(({ denom, total }) => ({ denom, symbol: coinSymbol(denom), total, usd: toUsd({ denom, amount: total }, aktPrice) }))
+    .map(({ denom, total }) => ({ denom, unit: units.get(denom), total, usd: toUsd({ denom, amount: total }, aktPrice, units) }))
     .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
 }
 

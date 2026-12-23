@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { TokenUnits } from "@/lib/coins/coins";
 import { formatCoins } from "@/lib/coins/coins";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
@@ -15,11 +16,11 @@ const UpgradeSchema = z.object({ plan: z.object({ name: z.string(), height: z.st
 const ParameterChangesSchema = z.object({ changes: z.array(z.object({ subspace: z.string(), key: z.string(), value: z.string() })) });
 
 /** What a message asks for, for the kinds of messages most proposals carry; the others are only shown raw. */
-export function toRequestedChanges({ content }: ProposalMessage): RequestedChange[] {
+export function toRequestedChanges({ content }: ProposalMessage, units?: TokenUnits): RequestedChange[] {
   const { data: spend } = SpendSchema.safeParse(content);
   if (spend) {
     return [
-      { label: "Amount", value: formatCoins(spend.amount) },
+      { label: "Amount", value: formatCoins(spend.amount, units) },
       { label: "Recipient", value: spend.recipient }
     ];
   }

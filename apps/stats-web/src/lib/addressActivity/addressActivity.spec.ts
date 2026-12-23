@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { collectActivity, MAX_EXPORTED_CHANGES, toActivityCsv, toActivityQuery } from "./addressActivity";
 
+import { BUILT_IN_UNITS } from "@/lib/coins/coins";
 import type { BalanceChange } from "@/services/explorer-api/explorer-api.service";
 
 describe(toActivityQuery.name, () => {
@@ -61,18 +62,24 @@ describe(collectActivity.name, () => {
 
 describe(toActivityCsv.name, () => {
   it("writes one row per change with exact amounts", () => {
-    const csv = toActivityCsv([
-      changeOf({ amount: "-1500000", balanceAfter: "123456789012345678", counterparty: "akash1bob" }),
-      changeOf({ amount: "5", balanceAfter: "2000000", denom: "uact", reason: "bme" }),
-      changeOf({ amount: "7", balanceAfter: "7", denom: "ibc/unknown", reason: "ibc" }),
-      changeOf({ amount: "-20", balanceAfter: "0", reason: "genesis", datetime: null, txHash: null })
-    ]);
+    const units = new Map([...BUILT_IN_UNITS, ["ibc/inj", { symbol: "INJ", decimals: 18, via: "Osmosis", priceUsd: undefined }] as const]);
+    const csv = toActivityCsv(
+      [
+        changeOf({ amount: "-1500000", balanceAfter: "123456789012345678", counterparty: "akash1bob" }),
+        changeOf({ amount: "5", balanceAfter: "2000000", denom: "uact", reason: "bme" }),
+        changeOf({ amount: "7", balanceAfter: "7", denom: "ibc/unknown", reason: "ibc" }),
+        changeOf({ amount: "1", balanceAfter: "2500000000000000000", denom: "ibc/inj", reason: "ibc" }),
+        changeOf({ amount: "-20", balanceAfter: "0", reason: "genesis", datetime: null, txHash: null })
+      ],
+      units
+    );
 
     expect(csv.split("\n")).toEqual([
       "Time (UTC),Block,Transaction,Type,Amount,Token,Balance after,Other account",
       "2026-12-22T00:00:00.000Z,10,AA,Transfer,-1.5,AKT,123456789012.345678,akash1bob",
       "2026-12-22T00:00:00.000Z,10,AA,AKT and ACT exchange,0.000005,ACT,2,",
       "2026-12-22T00:00:00.000Z,10,AA,Transfer with another chain,7,ibc/unknown,7,",
+      "2026-12-22T00:00:00.000Z,10,AA,Transfer with another chain,0.000000000000000001,INJ (via Osmosis),2.5,",
       ",10,,Balance at genesis,-0.00002,AKT,0,",
       ""
     ]);

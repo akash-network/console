@@ -8,12 +8,14 @@ import { UAKT_DENOM } from "@/config/denom.config";
 import { formatCoin, formatCoins } from "@/lib/coins/coins";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
+import { useTokenUnits } from "@/queries";
 import type { AddressHoldings } from "@/services/explorer-api/explorer-api.service";
 
 const ROWS_PER_PAGE = 10;
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_170px_170px] sm:gap-x-5";
 
 export function AddressStakePanel({ stakes }: { stakes: AddressHoldings["delegations"] }) {
+  const units = useTokenUnits();
   const [shownCount, setShownCount] = useState(ROWS_PER_PAGE);
 
   return (
@@ -53,7 +55,7 @@ export function AddressStakePanel({ stakes }: { stakes: AddressHoldings["delegat
               </span>
               <span role="cell" className="text-right font-mono tabular-nums text-muted-foreground max-sm:col-span-2">
                 <span className="font-sans sm:hidden">Rewards </span>
-                {formatCoins(rewards) || "None"}
+                {formatCoins(rewards, units) || "None"}
               </span>
             </div>
           ))}
