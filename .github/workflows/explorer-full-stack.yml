@@ -1,0 +1,60 @@
+name: Explorer full stack
+
+on:
+  pull_request:
+    paths:
+      - "apps/chain-indexer/**"
+      - "apps/stats-web/**"
+      - "packages/**"
+      - "package-lock.json"
+      - ".github/workflows/explorer-full-stack.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: explorer-full-stack-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  full-stack-tests:
+    # Pinned until @playwright/test is on 1.61 or later, the first version that installs chromium on ubuntu-26.04 (ubuntu-latest since 2026-11-16).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app-deps
+
+      - name: Install Chromium
+        working-directory: apps/stats-web
+        run: npx playwright install --no-shell chromium
+
+      - name: Run the explorer over the real indexer
+        id: full_stack_tests
+        run: npm run test:full-stack --workspace=apps/stats-web
+
+      - name: Upload the report and the indexer's logs
+        if: ${{ !cancelled() && steps.full_stack_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: explorer-full-stack-attempt-${{ github.run_attempt }}
+          path: |
+            apps/stats-web/playwright-report/
+            apps/stats-web/test-results/
+          if-no-files-found: warn
+          retention-days: 5
