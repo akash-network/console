@@ -84,6 +84,15 @@ describe(TransactionKeysService.name, () => {
     expect(await listPages(query, 3)).toEqual([["2-0"], []]);
   });
 
+  it("looks less far when the filter names several types, and still finds every match over the pages", async () => {
+    const { service, listPages } = await setup();
+    const query = { limit: 5, type: "MsgCreateBid", result: "failed" } as const;
+
+    expect(await service.find(query, 100, 4)).toEqual(await service.find(query, 2));
+    expect((await listPages(query, 100, 4)).flat()).toEqual(["2-0"]);
+    expect(await service.find(query, 100, 200)).toEqual({ keys: [{ height: 2, index: 0 }], nextCursor: null });
+  });
+
   it("starts at the window's first block and ends before its last", async () => {
     const { listPages } = await setup();
     const window = { from: "2026-08-11T00:00:02.000Z", to: "2026-08-11T00:00:04.000Z" };
@@ -139,11 +148,11 @@ describe(TransactionKeysService.name, () => {
 
     const service = container.resolve(TransactionKeysService);
 
-    async function listPages(query: ListTransactionsQuery, scanBudget?: number) {
+    async function listPages(query: ListTransactionsQuery, scanBudget?: number, maxScannedMessages?: number) {
       const pages: string[][] = [];
       let before: string | null | undefined;
       do {
-        const page = await service.find({ ...query, before: before ?? undefined }, scanBudget);
+        const page = await service.find({ ...query, before: before ?? undefined }, scanBudget, maxScannedMessages);
         pages.push(page.keys.map(({ height, index }) => `${height}-${index}`));
         before = page.nextCursor;
       } while (before);

@@ -11,6 +11,8 @@ import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-o
 
 /** A page filtered by type and result looks through at most this many transactions of the type, so one that hardly ever fails is not read to its beginning. */
 export const TRANSACTION_SCAN_BUDGET = 5_000;
+/** Each type is walked as far as the page looks, so a filter naming many types looks less far to keep one request's reading bounded. */
+const MAX_SCANNED_MESSAGES = 10 * TRANSACTION_SCAN_BUDGET;
 
 export interface TransactionKey {
   height: number;
@@ -53,7 +55,7 @@ export class TransactionKeysService {
     this.#db = db;
   }
 
-  async find(query: ListTransactionsQuery, scanBudget = TRANSACTION_SCAN_BUDGET): Promise<TransactionKeyPage> {
+  async find(query: ListTransactionsQuery, scanBudget = TRANSACTION_SCAN_BUDGET, maxScannedMessages = MAX_SCANNED_MESSAGES): Promise<TransactionKeyPage> {
     const span = await this.#resolveSpan(query);
 
     if (query.type === undefined) return await this.#findAmongAll(span, query);
@@ -63,7 +65,7 @@ export class TransactionKeysService {
 
     return query.result === undefined
       ? await this.#findOfTypes(typeIds, span, query.limit)
-      : await this.#findOfTypesWithResult(typeIds, span, query.result, query.limit, scanBudget);
+      : await this.#findOfTypesWithResult(typeIds, span, query.result, query.limit, Math.min(scanBudget, Math.ceil(maxScannedMessages / typeIds.length)));
   }
 
   /** Read before the listing itself, which can then give its heights as values the planner sizes the range by. */
