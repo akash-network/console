@@ -17,6 +17,7 @@ import type { LiveTallyJob } from "@src/jobs/live-tally/live-tally.job";
 import type { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import type { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import type { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
+import type { TokensJob } from "@src/jobs/tokens/tokens.job";
 import type { TransactionDaysJob } from "@src/jobs/transaction-days/transaction-days.job";
 import type { LoggerService } from "@src/providers/logging.provider";
 
@@ -49,13 +50,14 @@ describe(JobsRunnerService.name, () => {
       accountRanks,
       activeAccounts,
       transactionDays,
+      tokens,
       recorder
     } = setup({
       coinId: "akash-network"
     });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(12));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(13));
     await runner.dispose();
     await started;
 
@@ -71,6 +73,7 @@ describe(JobsRunnerService.name, () => {
     expect(accountRanks.run).toHaveBeenCalledTimes(1);
     expect(activeAccounts.run).toHaveBeenCalledTimes(1);
     expect(transactionDays.run).toHaveBeenCalledTimes(1);
+    expect(tokens.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -83,6 +86,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("account-ranks");
     expect(recorder.onStart).toHaveBeenCalledWith("active-accounts");
     expect(recorder.onStart).toHaveBeenCalledWith("transaction-days");
+    expect(recorder.onStart).toHaveBeenCalledWith("tokens");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -176,6 +180,19 @@ describe(JobsRunnerService.name, () => {
     expect(transactionDays.run).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the tokens again after their own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, tokens } = setup({ coinId: "", tokensIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(tokens.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -225,7 +242,8 @@ describe(JobsRunnerService.name, () => {
           "gpu-prices",
           "account-ranks",
           "active-accounts",
-          "transaction-days"
+          "transaction-days",
+          "tokens"
         ]
       })
     );
@@ -257,6 +275,7 @@ describe(JobsRunnerService.name, () => {
           "account-ranks",
           "active-accounts",
           "transaction-days",
+          "tokens",
           "archive-compaction"
         ]
       })
@@ -288,6 +307,7 @@ describe(JobsRunnerService.name, () => {
     accountRanksIntervalMs?: number;
     activeAccountsIntervalMs?: number;
     transactionDaysIntervalMs?: number;
+    tokensIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -303,7 +323,8 @@ describe(JobsRunnerService.name, () => {
       GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs,
       ACCOUNT_RANKS_INTERVAL_MS: input.accountRanksIntervalMs,
       ACTIVE_ACCOUNTS_INTERVAL_MS: input.activeAccountsIntervalMs,
-      TRANSACTION_DAYS_INTERVAL_MS: input.transactionDaysIntervalMs
+      TRANSACTION_DAYS_INTERVAL_MS: input.transactionDaysIntervalMs,
+      TOKENS_INTERVAL_MS: input.tokensIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -335,6 +356,8 @@ describe(JobsRunnerService.name, () => {
     activeAccounts.run.mockResolvedValue(undefined);
     const transactionDays = mock<TransactionDaysJob>();
     transactionDays.run.mockResolvedValue(undefined);
+    const tokens = mock<TokensJob>();
+    tokens.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -354,6 +377,7 @@ describe(JobsRunnerService.name, () => {
       accountRanks,
       activeAccounts,
       transactionDays,
+      tokens,
       archive,
       config,
       logger
@@ -374,6 +398,7 @@ describe(JobsRunnerService.name, () => {
       accountRanks,
       activeAccounts,
       transactionDays,
+      tokens,
       logger
     };
   }

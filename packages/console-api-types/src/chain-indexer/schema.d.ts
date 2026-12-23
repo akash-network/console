@@ -503,6 +503,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/tokens": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the tokens on Akash with their origin, supply, holders and price */
+    get: operations["listTokens"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/token-holders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the accounts that hold the most of a token other than AKT */
+    get: operations["listTokenHolders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/address-names": {
     parameters: {
       query?: never;
@@ -2455,6 +2489,102 @@ export interface operations {
                 firstSeen: number;
               }[];
             };
+          };
+        };
+      };
+    };
+  };
+  listTokens: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every token the chain knows, also those nobody holds any more */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The block the supply was read at */
+              height: number;
+              time: string;
+              /** @description By denom */
+              tokens: {
+                /** @example ibc/2E5D0AC026AC1AFA65A23023BA4F24BB8DDF94F118EDC0BAD6F625BFC557CDED */
+                denom: string;
+                /**
+                 * @description For a token from another chain, the channels it came through followed by its name on its own chain; its hash is the denom
+                 * @example transfer/channel-17/uatom
+                 */
+                path: string | null;
+                /**
+                 * @description Null for a token no public registry names by its exact path
+                 * @example ATOM
+                 */
+                symbol: string | null;
+                name: string | null;
+                /** @description How many decimals the symbol's unit has over the denom's; null without a symbol */
+                decimals: number | null;
+                /**
+                 * @description The chains it came through, the one it is from last; empty for a token of Akash and for one without a symbol
+                 * @example [
+                 *       "Cosmos Hub"
+                 *     ]
+                 */
+                route: string[];
+                /** @description What there is of it on Akash, in the denom's unit */
+                supply: string;
+                /** @description The part of the supply in the community pool, whose account is not counted as a holder */
+                communityPool: string;
+                /** @description Accounts with a balance; null until the jobs role has counted them */
+                holders: number | null;
+                /** @description Price of one unit of the symbol; null when no market quotes it */
+                priceUsd: number | null;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The jobs role has not read the supply yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listTokenHolders: {
+    parameters: {
+      query: {
+        denom: string;
+        /** @description Number of holders to return */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The balances as of the latest indexed block */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Largest first; empty for a token nobody holds */
+            data: {
+              address: string;
+              amount: string;
+            }[];
           };
         };
       };

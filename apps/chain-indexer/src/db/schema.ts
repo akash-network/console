@@ -211,8 +211,22 @@ export const AccountBalances = cosmosSchema.table(
     denom: text("denom").notNull(),
     amount: numeric("amount", { precision: 38, scale: 0 }).notNull()
   },
-  t => [primaryKey({ columns: [t.accountId, t.denom] })]
+  t => [
+    primaryKey({ columns: [t.accountId, t.denom] }),
+    index("account_balances_other_denom_idx")
+      .on(t.denom)
+      .where(sql`${t.denom} <> 'uakt'`)
+  ]
 );
+
+/** Where each token came from, who holds it and its price, as the `tokens` job last found; its supply is in the network info. */
+export const Tokens = cosmosSchema.table("tokens", {
+  denom: text("denom").primaryKey(),
+  path: text("path"),
+  holderCount: integer("holder_count").notNull(),
+  priceUsd: numeric("price_usd"),
+  pricedAt: timestamp("priced_at", { withTimezone: true })
+});
 
 /** Append-only ledger of balance changes. `numeric(38,0)` never loses precision on u-denom amounts the way DOUBLE does. */
 export const BalanceChanges = cosmosSchema.table(

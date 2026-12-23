@@ -16,6 +16,7 @@ import { LiveTallyJob } from "@src/jobs/live-tally/live-tally.job";
 import { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
+import { TokensJob } from "@src/jobs/tokens/tokens.job";
 import { TransactionDaysJob } from "@src/jobs/transaction-days/transaction-days.job";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -37,6 +38,7 @@ export class JobsRunnerService {
   readonly #accountRanks: AccountRanksJob;
   readonly #activeAccounts: ActiveAccountsJob;
   readonly #transactionDays: TransactionDaysJob;
+  readonly #tokens: TokensJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -61,6 +63,7 @@ export class JobsRunnerService {
     @inject(AccountRanksJob) accountRanks: AccountRanksJob,
     @inject(ActiveAccountsJob) activeAccounts: ActiveAccountsJob,
     @inject(TransactionDaysJob) transactionDays: TransactionDaysJob,
+    @inject(TokensJob) tokens: TokensJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -79,6 +82,7 @@ export class JobsRunnerService {
     this.#accountRanks = accountRanks;
     this.#activeAccounts = activeAccounts;
     this.#transactionDays = transactionDays;
+    this.#tokens = tokens;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -187,6 +191,14 @@ export class JobsRunnerService {
       run: signal => this.#transactionDays.run(signal)
     });
     jobs.push("transaction-days");
+    scheduler.register({
+      name: "tokens",
+      intervalMs: this.#config.TOKENS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#tokens.run(signal)
+    });
+    jobs.push("tokens");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

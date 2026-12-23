@@ -365,6 +365,13 @@
       "when": 1797992450308,
       "tag": "0051_transaction_days",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797995853479,
+      "tag": "0052_tokens",
+      "breakpoints": true
     }
   ]
 }

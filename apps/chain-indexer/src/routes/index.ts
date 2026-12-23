@@ -23,6 +23,7 @@ import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues
 import { providerLeasesRouter } from "@src/routes/provider-leases/provider-leases.router";
 import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
+import { tokensRouter } from "@src/routes/tokens/tokens.router";
 import { transactionFailureStatsRouter } from "@src/routes/transaction-failure-stats/transaction-failure-stats.router";
 import { transactionStatsRouter } from "@src/routes/transaction-stats/transaction-stats.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
@@ -56,6 +57,7 @@ export {
   providerLeasesRouter,
   searchRouter,
   statusRouter,
+  tokensRouter,
   transactionFailureStatsRouter,
   transactionsRouter,
   transactionStatsRouter,
@@ -83,6 +85,7 @@ export const apiHandlers = [
   networkStatsRouter,
   networkInfoRouter,
   accountsRouter,
+  tokensRouter,
   addressNamesRouter,
   addressMessagesRouter,
   addressHoldingsRouter,
