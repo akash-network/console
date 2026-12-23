@@ -16,10 +16,9 @@ type MatchCounts = { numberOfBids?: number; numberOfCandidates?: number };
 type LeaseOutcome = Pick<NewActivity, "userId" | "status" | "meta">;
 
 /** Shares the reason names the browser's autopilot reports, so the onboarding funnel reads a failed match alike whichever side ran it. */
-const MATCH_FAILURE_REASONS: Record<UnmatchedLeaseReason, string> = {
+const MATCH_FAILURE_REASONS: Record<Exclude<UnmatchedLeaseReason, "deploymentClosed">, string> = {
   noBids: "no_bids",
   noReachableProvider: "deadline",
-  deploymentClosed: "deployment_closed",
   failed: "error"
 };
 
@@ -33,6 +32,11 @@ export class AutoDeployAnalyticsService {
 
   /** Only a match run again has providers to name, the ones whose lease already failed this deploy. */
   trackUnmatched({ userId, dseq, excludedProviders }: UnmatchedDeploy, reason: UnmatchedLeaseReason, counts: MatchCounts = {}): void {
+    if (reason === "deploymentClosed") {
+      this.analyticsService.track(userId, "onboarding_match_cancelled", { category: "onboarding", dseq });
+      return;
+    }
+
     this.analyticsService.track(userId, "onboarding_match_failed", {
       category: "onboarding",
       reason: MATCH_FAILURE_REASONS[reason],
