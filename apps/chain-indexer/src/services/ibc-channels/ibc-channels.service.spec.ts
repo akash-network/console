@@ -8,7 +8,7 @@ import type { TokensService } from "@src/services/tokens/tokens.service";
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const CHECKED_AT = new Date("2026-12-22T11:45:00.000Z");
-const QUIET = { transfers: 0, failed: 0, valueUsd: 0, withoutPrice: 0 };
+const QUIET = { transfers: 0, arrived: 0, failed: 0, valueUsd: 0, withoutPrice: 0 };
 
 describe(IbcChannelsService.name, () => {
   it("lists each channel with its chain, and names the chain only when it is proven", async () => {
@@ -61,8 +61,8 @@ describe(IbcChannelsService.name, () => {
 
     const [{ arrivals, departures }] = (await service.list(NOW))?.channels ?? [];
 
-    expect(arrivals).toMatchObject({ day: QUIET, week: { transfers: 5, failed: 2, valueUsd: 3.5, withoutPrice: 0 }, month: QUIET });
-    expect(departures).toMatchObject({ day: QUIET, week: QUIET, month: { transfers: 1, failed: 0, valueUsd: 1, withoutPrice: 0 } });
+    expect(arrivals).toMatchObject({ day: QUIET, week: { transfers: 5, arrived: 3, failed: 2, valueUsd: 3.5, withoutPrice: 0 }, month: QUIET });
+    expect(departures).toMatchObject({ day: QUIET, week: QUIET, month: { transfers: 1, arrived: 1, failed: 0, valueUsd: 1, withoutPrice: 0 } });
   });
 
   it("counts what arrived without a price apart from the value", async () => {
@@ -78,7 +78,7 @@ describe(IbcChannelsService.name, () => {
 
     const list = await service.list(NOW);
 
-    expect(list?.channels[0].arrivals.day).toEqual({ transfers: 5, failed: 1, valueUsd: 0, withoutPrice: 4 });
+    expect(list?.channels[0].arrivals.day).toEqual({ transfers: 5, arrived: 4, failed: 1, valueUsd: 0, withoutPrice: 4 });
   });
 
   it("tells when each direction was last used and how many departures wait", async () => {
@@ -106,7 +106,7 @@ describe(IbcChannelsService.name, () => {
 
     const list = await service.list(NOW);
 
-    expect(list?.channels[0].arrivals.day).toEqual({ transfers: 1, failed: 0, valueUsd: 0, withoutPrice: 1 });
+    expect(list?.channels[0].arrivals.day).toEqual({ transfers: 1, arrived: 1, failed: 0, valueUsd: 0, withoutPrice: 1 });
   });
 
   it("has nothing to list before the channels were read", async () => {

@@ -4013,6 +4013,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4028,6 +4032,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"
@@ -4040,6 +4045,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4055,6 +4064,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"
@@ -4067,6 +4077,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4082,6 +4096,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"
@@ -4109,6 +4124,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4124,6 +4143,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"
@@ -4136,6 +4156,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4151,6 +4175,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"
@@ -4163,6 +4188,10 @@
                                         "type": "number",
                                         "description": "Transfers that started in the window, whatever became of them"
                                       },
+                                      "arrived": {
+                                        "type": "number",
+                                        "description": "Those of them that arrived so far"
+                                      },
                                       "failed": {
                                         "type": "number",
                                         "description": "Those of them that were refused or timed out, whose tokens went back"
@@ -4178,6 +4207,7 @@
                                     },
                                     "required": [
                                       "transfers",
+                                      "arrived",
                                       "failed",
                                       "valueUsd",
                                       "withoutPrice"

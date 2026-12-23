@@ -2732,6 +2732,8 @@ export interface operations {
                   day: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */
@@ -2742,6 +2744,8 @@ export interface operations {
                   week: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */
@@ -2752,6 +2756,8 @@ export interface operations {
                   month: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */
@@ -2765,6 +2771,8 @@ export interface operations {
                   day: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */
@@ -2775,6 +2783,8 @@ export interface operations {
                   week: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */
@@ -2785,6 +2795,8 @@ export interface operations {
                   month: {
                     /** @description Transfers that started in the window, whatever became of them */
                     transfers: number;
+                    /** @description Those of them that arrived so far */
+                    arrived: number;
                     /** @description Those of them that were refused or timed out, whose tokens went back */
                     failed: number;
                     /** @description What those that arrived are worth at the current price of each token */

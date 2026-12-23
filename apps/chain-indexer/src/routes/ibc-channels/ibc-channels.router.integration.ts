@@ -10,7 +10,7 @@ import { IbcChannelsRepository } from "@src/services/ibc-channels/ibc-channels.r
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-const QUIET = { transfers: 0, failed: 0, valueUsd: 0, withoutPrice: 0 };
+const QUIET = { transfers: 0, arrived: 0, failed: 0, valueUsd: 0, withoutPrice: 0 };
 
 describe("ibc channels router", () => {
   it("lists the channels with their traffic by window and direction", async () => {
@@ -39,15 +39,15 @@ describe("ibc channels router", () => {
       waiting: 2,
       arrivals: {
         lastTransferAt: timeOf(4),
-        day: { transfers: 2, failed: 0, valueUsd: 1, withoutPrice: 1 },
-        week: { transfers: 3, failed: 1, valueUsd: 1, withoutPrice: 1 },
-        month: { transfers: 4, failed: 1, valueUsd: 3, withoutPrice: 1 }
+        day: { transfers: 2, arrived: 2, failed: 0, valueUsd: 1, withoutPrice: 1 },
+        week: { transfers: 3, arrived: 2, failed: 1, valueUsd: 1, withoutPrice: 1 },
+        month: { transfers: 4, arrived: 3, failed: 1, valueUsd: 3, withoutPrice: 1 }
       },
       departures: {
         lastTransferAt: timeOf(3),
         day: QUIET,
-        week: { transfers: 2, failed: 1, valueUsd: 0, withoutPrice: 0 },
-        month: { transfers: 2, failed: 1, valueUsd: 0, withoutPrice: 0 }
+        week: { transfers: 2, arrived: 0, failed: 1, valueUsd: 0, withoutPrice: 0 },
+        month: { transfers: 2, arrived: 0, failed: 1, valueUsd: 0, withoutPrice: 0 }
       }
     });
     expect(idle).toMatchObject({
