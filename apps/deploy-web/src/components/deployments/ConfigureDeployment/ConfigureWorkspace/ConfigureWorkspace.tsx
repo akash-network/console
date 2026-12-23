@@ -160,7 +160,8 @@ export const ConfigureWorkspace: FC<Props> = ({
   const { data: gpuCatalog } = d.useGpuModels();
   const reservedProviderPick = d.useReservedProviderPick();
   const hasPlacementWithoutProviders = d.useHasPlacementWithoutProviders(sdl, placements);
-  const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders;
+  const isReservedProviderMissing = !!reservedProviderPick && !reservedProviderPick.picked;
+  const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders || isReservedProviderMissing;
   const noBidsGpu = placements.map(placement => notifiableGpuOf(services, placement.id)).find(gpu => gpu !== null) ?? null;
   const [quoteSource, setQuoteSource] = useState<QuoteRequestSource | null>(null);
   const [isProvidersSheetOpen, setIsProvidersSheetOpen] = useState(false);

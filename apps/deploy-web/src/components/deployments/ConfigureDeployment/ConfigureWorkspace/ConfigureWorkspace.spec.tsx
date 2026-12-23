@@ -4,7 +4,7 @@ import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { ReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import type { FittingProvider, ReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
 import type { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
@@ -147,6 +147,18 @@ describe(ConfigureWorkspace.name, () => {
       const { reservationPaneProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>(), hasPlacementWithoutProviders: true });
 
       expect(reservationPaneProps().isDeployDisabled).toBe(true);
+    });
+
+    it("disables the mobile deploy like the pane's while no reserved provider is picked", () => {
+      const { sheetBarProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>({ picked: undefined }) });
+
+      expect(sheetBarProps().isChooseProviderDisabled).toBe(true);
+    });
+
+    it("keeps the mobile deploy enabled once a reserved provider is picked", () => {
+      const { sheetBarProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>({ picked: mock<FittingProvider>() }) });
+
+      expect(sheetBarProps().isChooseProviderDisabled).toBe(false);
     });
 
     it("renders the notice that warns when the reservation in the link can't be used", () => {
