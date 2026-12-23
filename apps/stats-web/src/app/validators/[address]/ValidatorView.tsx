@@ -7,6 +7,7 @@ import { ValidatorComparison } from "./ValidatorComparison";
 import { ValidatorDelegatorsPanel } from "./ValidatorDelegatorsPanel";
 import { ValidatorFactsPanel } from "./ValidatorFactsPanel";
 import { ValidatorFlowsPanel } from "./ValidatorFlowsPanel";
+import { ValidatorPowerPanel } from "./ValidatorPowerPanel";
 import { ValidatorSigningPanel } from "./ValidatorSigningPanel";
 import { ValidatorStakeChangesPanel } from "./ValidatorStakeChangesPanel";
 import { ValidatorVotesPanel } from "./ValidatorVotesPanel";
@@ -74,6 +75,7 @@ export function ValidatorView({ operatorAddress, section }: { operatorAddress: s
               {section === "votes" && <ValidatorVotesPanel operatorAddress={operatorAddress} />}
               {section === "stake" && (
                 <>
+                  <ValidatorPowerPanel operatorAddress={operatorAddress} />
                   <ValidatorFlowsPanel operatorAddress={operatorAddress} />
                   <ValidatorStakeChangesPanel operatorAddress={operatorAddress} />
                   <ValidatorDelegatorsPanel validator={validator} />

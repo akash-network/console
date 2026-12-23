@@ -55,6 +55,21 @@ test.describe("Validators", () => {
     await expect(row(page, "Cirrus").getByRole("link")).toHaveAttribute("href", /\/validators\/akashvaloper1cirrus\?/);
   });
 
+  test("follows how concentrated the voting power is", async ({ page }) => {
+    await page.goto("/validators");
+    await page.getByRole("navigation", { name: "Validators" }).getByRole("link", { name: "Concentration" }).click();
+    const share = page.getByRole("region", { name: "Share of the largest validators" });
+    const activeSet = page.getByRole("region", { name: "Active set" });
+
+    await expect(page).toHaveURL(/\/validators\/concentration$/);
+    await expect(share.getByRole("img", { name: "Latest value 100.00%" })).toBeVisible();
+    await share.getByRole("button", { name: "Largest", exact: true }).click();
+    await expect(share.getByRole("img", { name: "Latest value 30.00%" })).toBeVisible();
+    await expect(activeSet.getByRole("img", { name: "Latest value 2" })).toBeVisible();
+    await activeSet.getByRole("button", { name: "Bonded AKT" }).click();
+    await expect(activeSet.getByRole("img", { name: "Latest value 100.00M AKT" })).toBeVisible();
+  });
+
   test("offers a retry when the validators cannot be loaded", async ({ page }) => {
     let isApiDown = true;
     await page.route("**/explorer/v1/validators", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));

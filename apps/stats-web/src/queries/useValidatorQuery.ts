@@ -35,6 +35,22 @@ export function useValidatorStakeFlows(operatorAddress: string, days: number) {
   });
 }
 
+export function useValidatorPowerHistory(operatorAddress: string, days: number) {
+  return useQuery({
+    queryKey: QueryKeys.getValidatorPowerHistoryKey(operatorAddress, days),
+    queryFn: async ({ signal }) => (await createExplorerApi().listValidatorPowerHistory({ operatorAddress, days }, { signal })).data,
+    placeholderData: keepPreviousData
+  });
+}
+
+export function usePowerHistory(days: number) {
+  return useQuery({
+    queryKey: QueryKeys.getPowerHistoryKey(days),
+    queryFn: async ({ signal }) => (await createExplorerApi().listPowerHistory({ days }, { signal })).data,
+    placeholderData: keepPreviousData
+  });
+}
+
 export function useValidatorDelegators(operatorAddress: string) {
   return useInfiniteQuery({
     queryKey: QueryKeys.getValidatorDelegatorsKey(operatorAddress),

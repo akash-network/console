@@ -61,6 +61,13 @@ export function sliceRange(series: SeriesPoint[], days: number) {
   return !days || days >= series.length ? series : series.slice(series.length - days);
 }
 
+const LONGEST_YEAR_MS = 366 * 86_400_000;
+
+/** Past a year, a day and month alone no longer say which year a point is in. */
+export function spansYears(series: SeriesPoint[]) {
+  return series.length > 1 && series[series.length - 1].time - series[0].time > LONGEST_YEAR_MS;
+}
+
 export function deltaPercent(series: SeriesPoint[], days: number) {
   if (series.length < 2) {
     return undefined;

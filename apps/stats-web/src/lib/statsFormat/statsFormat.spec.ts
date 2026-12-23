@@ -8,11 +8,13 @@ import {
   formatAktChange,
   formatBytes,
   formatCompact,
+  formatCountTick,
   formatDateTime,
   formatDelta,
   formatDuration,
   formatHash,
   formatLongDate,
+  formatMonth,
   formatNumber,
   formatPercent,
   formatShare,
@@ -29,6 +31,12 @@ describe("statsFormat", () => {
 
     it("shows a dash without a value", () => {
       expect(formatNumber(undefined)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatCountTick.name, () => {
+    it("keeps a decimal only for a tick between two counts", () => {
+      expect([formatCountTick(4), formatCountTick(13 / 3), formatCountTick(1200)]).toEqual(["4", "4.3", "1,200"]);
     });
   });
 
@@ -212,6 +220,12 @@ describe("statsFormat", () => {
   describe(formatAktChange.name, () => {
     it("puts a sign on what came and what went, but not on nothing", () => {
       expect([formatAktChange("5000000"), formatAktChange(-5_000_000), formatAktChange(0)]).toEqual(["+5 AKT", "-5 AKT", "0 AKT"]);
+    });
+  });
+
+  describe(formatMonth.name, () => {
+    it("gives the month and year in UTC", () => {
+      expect(formatMonth(Date.UTC(2026, 9, 1))).toBe("Oct 2026");
     });
   });
 
