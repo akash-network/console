@@ -290,6 +290,13 @@ describe(gpuRequestOf.name, () => {
     });
   });
 
+  it("keeps a vendor as any-model only when the service names none of its models, as the SDL does", () => {
+    const base = defaultService("p1");
+    const service = { ...base, profile: { ...base.profile, hasGpu: true, gpu: 1, gpuModels: [{ vendor: "nvidia", name: "h100" }, { vendor: "nvidia", name: "" }] } };
+
+    expect(gpuRequestOf([service]).serviceVendors).toEqual([[]]);
+  });
+
   it("counts a service without replicas once", () => {
     const base = defaultService("p1");
     expect(gpuRequestOf([{ ...base, count: 0, profile: { ...base.profile, hasGpu: true, gpu: 2, gpuModels: [] } }])).toEqual({
