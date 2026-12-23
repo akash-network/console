@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCoin, formatCoinChange, formatCoins, sumCoins } from "./coins";
+import { formatCoin, formatCoinChange, formatCoins, parseCoins, sumCoins } from "./coins";
 
 describe(formatCoin.name, () => {
   it.each([
@@ -54,5 +54,21 @@ describe(formatCoins.name, () => {
         { denom: "uact", amount: "2000000" }
       ])
     ).toBe("1 AKT, 2 ACT");
+  });
+});
+
+describe(parseCoins.name, () => {
+  it("reads the amounts of an event", () => {
+    expect(parseCoins("25uakt,3ibc/170C67,1factory/a:b.c-d")).toEqual([
+      { denom: "uakt", amount: "25" },
+      { denom: "ibc/170C67", amount: "3" },
+      { denom: "factory/a:b.c-d", amount: "1" }
+    ]);
+  });
+
+  it("is empty for any other text", () => {
+    for (const text of ["", "uakt", "25", "25uakt,", "25 uakt", "x25uakt", "25uakt!"]) {
+      expect(parseCoins(text)).toEqual([]);
+    }
   });
 });

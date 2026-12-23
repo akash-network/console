@@ -1,13 +1,10 @@
 import type { Network } from "@akashnetwork/network-store";
-import { Alert, Card, CardContent } from "@akashnetwork/ui/components";
 import type { Metadata } from "next";
 import { z } from "zod";
 
-import { TransactionInfo } from "./TransactionInfo";
+import { TransactionPageView } from "./TransactionPageView";
 
 import { PageContainer } from "@/components/PageContainer";
-import { Title } from "@/components/Title";
-import { TxMessageRow } from "@/components/transactions/TxMessageRow";
 import { serverEnvConfig } from "@/config/server-env.config";
 import { getSplitText } from "@/hooks/useShortText";
 import { createLogger } from "@/lib/createLogger/createLogger";
@@ -64,29 +61,7 @@ export default async function TransactionDetailPage(props: TransactionDetailPage
   const transaction = await fetchTransactionData(hash, network);
   return (
     <PageContainer>
-      <Title className="mb-4">Transaction Details</Title>
-
-      {transaction ? (
-        <>
-          <TransactionInfo transaction={transaction} />
-
-          <div className="mt-6">
-            <Title subTitle className="mb-4">
-              Messages
-            </Title>
-
-            {transaction.messages.map(msg => (
-              <Card key={msg.id} className="mb-2 p-0">
-                <CardContent className="p-0">
-                  <TxMessageRow message={msg} />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </>
-      ) : (
-        <Alert className="my-4">Transaction not found or indexed yet. Please wait a few seconds before refreshing.</Alert>
-      )}
+      <TransactionPageView hash={hash} transaction={transaction} />
     </PageContainer>
   );
 }

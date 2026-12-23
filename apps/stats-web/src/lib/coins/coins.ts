@@ -36,6 +36,13 @@ export function sumCoins(coins: Coin[]): Coin[] {
   return Array.from(totals, ([denom, total]) => ({ denom, amount: total.toString() }));
 }
 
+/** Reads the form amounts have in the chain's events, such as `25uakt,3uact`; empty for any other text. */
+export function parseCoins(text: string): Coin[] {
+  const coins = text.split(",").map(coin => coin.match(/^(\d+)([a-zA-Z][\w/:.-]*)$/));
+
+  return coins.every(match => match !== null) ? coins.map(([, amount, denom]) => ({ amount, denom })) : [];
+}
+
 export function formatCoins(coins: Coin[]) {
   return coins.map(formatCoin).join(", ");
 }
