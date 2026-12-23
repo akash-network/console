@@ -113,10 +113,10 @@ async function readChanges(tx: ChainTransaction, afterHeight: number, toHeight: 
   };
 }
 
-/** Who brought a packet over is whoever paid for its transaction. */
+/** Who brought a packet over is whoever paid for its transaction: the first signer, unless it names another payer. */
 async function readFeePayers(tx: ChainTransaction, positions: Position[]): Promise<Map<string, string | null>> {
   const rows = await tx.execute<{ height: string; index: number; fee_payer: string | null }>(sql`
-    SELECT ${Transactions.height} AS height, ${Transactions.index} AS index, ${Transactions.feePayer} AS fee_payer
+    SELECT ${Transactions.height} AS height, ${Transactions.index} AS index, COALESCE(${Transactions.feePayer}, ${Transactions.signers} -> 0 ->> 'address') AS fee_payer
     FROM (
       SELECT DISTINCT * FROM unnest(${sql.param(positions.map(({ height }) => height))}::bigint[], ${sql.param(positions.map(({ txIndex }) => txIndex))}::integer[]) AS found(height, index)
     ) found

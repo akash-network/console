@@ -32,13 +32,21 @@ describe(IbcTransfersJob.name, () => {
     await run();
 
     expect(await readTransfers()).toEqual([
-      { direction: "in", sequence: 8, height: 3, denom: "uakt", amount: "7", outcome: "received", settledHeight: 3, relayer: "akash1payer3" },
-      { direction: "out", sequence: 5, height: 2, denom: "uakt", amount: "25", outcome: "received", settledHeight: 6, relayer: "akash1payer6" },
-      { direction: "out", sequence: 6, height: 4, denom: "uakt", amount: "25", outcome: "timed_out", settledHeight: 7, relayer: "akash1payer7" },
+      { direction: "in", sequence: 8, height: 3, denom: "uakt", amount: "7", outcome: "received", settledHeight: 3, relayer: "akash1signer3" },
+      { direction: "out", sequence: 5, height: 2, denom: "uakt", amount: "25", outcome: "received", settledHeight: 6, relayer: "akash1signer6" },
+      { direction: "out", sequence: 6, height: 4, denom: "uakt", amount: "25", outcome: "timed_out", settledHeight: 7, relayer: "akash1signer7" },
       { direction: "out", sequence: 7, height: 9, denom: "uakt", amount: "25", outcome: null, settledHeight: null, relayer: null }
     ]);
     expect(await readFoldedHeight()).toBe(9);
     expect(logger.info).toHaveBeenCalledWith({ event: "IBC_TRANSFERS_FOLDED", fromHeight: 0, toHeight: 9, transfers: 4 });
+  });
+
+  it("takes the account a transaction names as its payer for the relayer", async () => {
+    const { run, readTransfers } = await setup({ aggregatedHeight: 9, blocks: { 3: [arrival(8)] }, feePayer: "akash1payer" });
+
+    await run();
+
+    expect(await readTransfers()).toEqual([expect.objectContaining({ sequence: 8, relayer: "akash1payer" })]);
   });
 
   it("settles a transfer that started in an earlier batch, and only once", async () => {
@@ -111,7 +119,7 @@ describe(IbcTransfersJob.name, () => {
     expect(await readTransfers()).toEqual([]);
   });
 
-  async function setup(input: { aggregatedHeight?: number; blocks: Record<number, ExplorerEvent[][]> }) {
+  async function setup(input: { aggregatedHeight?: number; blocks: Record<number, ExplorerEvent[][]>; feePayer?: string }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     for (const table of [IbcTransfers, IndexerState, NetworkState, BlockEvents, EventTypes, Transactions, Blocks]) await db.delete(table);
 
@@ -143,7 +151,8 @@ describe(IbcTransfersJob.name, () => {
           gasUsed: 1,
           gasWanted: 1,
           fee: [],
-          feePayer: `akash1payer${height}`
+          feePayer: input.feePayer,
+          signers: [`akash1signer${height}`, "akash1second"].map(address => ({ address, sequence: "1" }))
         }))
       );
     }
