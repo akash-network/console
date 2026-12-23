@@ -109,7 +109,7 @@ export const UrlService = {
   organizationSettings: () => "/organization",
   members: () => "/members",
   invitations: () => "/invitations",
-  projects: () => "/projects",
+  projects: ({ intent }: { intent?: "tools" } = {}) => `/projects${appendSearchParams({ intent })}`,
   project: (projectId: string) => `/projects/${projectId}`,
 
   newDeployment: ({ projectId }: { projectId?: string } = {}) => `/new-deployment${appendSearchParams({ projectId })}`,

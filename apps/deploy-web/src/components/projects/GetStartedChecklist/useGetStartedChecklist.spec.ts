@@ -49,6 +49,49 @@ describe(useGetStartedChecklist.name, () => {
     expect(result.current.doneCount).toBe(1);
   });
 
+  it("waits on the trial in the personal organization while it is activating, and says when that is slow", () => {
+    const { result } = setup({ isActivating: true, isSlow: true });
+
+    expect(result.current.isAwaitingTrial).toBe(true);
+    expect(result.current.isTrialActivationSlow).toBe(true);
+  });
+
+  it("does not wait on a trial that is not activating", () => {
+    const { result } = setup();
+
+    expect(result.current.isAwaitingTrial).toBe(false);
+    expect(result.current.isTrialActivationSlow).toBe(false);
+  });
+
+  it.each([
+    { case: "in a team organization", input: { organizationType: "team" as const } },
+    { case: "after the user dismissed the checklist", input: { getStartedDismissedAt: "2026-11-01T00:00:00Z" } }
+  ])("does not wait on the trial $case", ({ input }) => {
+    const { result } = setup({ isActivating: true, ...input });
+
+    expect(result.current.isAwaitingTrial).toBe(false);
+  });
+
+  it("offers the first deployment free to a trial account that can still pay for one", () => {
+    const { result } = setup();
+
+    expect(result.current.isFirstDeployFree).toBe(true);
+  });
+
+  it.each([
+    { case: "has already deployed", input: { hasLease: true } },
+    { case: "could not have its deployments looked up", input: { isLeaseLookupFailed: true } },
+    { case: "is out of credit", input: { isOutOfDeployCredit: true } },
+    { case: "still shows a balance after its trial expired", input: { isTrialExpired: true } },
+    { case: "may not spend", input: { canSpend: false } },
+    { case: "has left the trial", input: { isTrialing: false } },
+    { case: "is in a team organization", input: { organizationType: "team" as const } }
+  ])("does not call the first deployment free for an account that $case", ({ input }) => {
+    const { result } = setup(input);
+
+    expect(result.current.isFirstDeployFree).toBe(false);
+  });
+
   it("is hidden once the account has left the trial", () => {
     const { result } = setup({ isTrialing: false });
 
@@ -180,11 +223,17 @@ describe(useGetStartedChecklist.name, () => {
       userId?: string | null;
       hasLease?: boolean;
       isLeaseLoading?: boolean;
+      isLeaseLookupFailed?: boolean;
+      isOutOfDeployCredit?: boolean;
+      canSpend?: boolean;
+      isTrialExpired?: boolean;
       apiKeyCount?: number;
       isApiKeysLoading?: boolean;
       getStartedDismissedAt?: string;
       agentSetupCopiedAt?: string;
       postRejects?: boolean;
+      isActivating?: boolean;
+      isSlow?: boolean;
     } = {}
   ) {
     const consoleApiHttpClient = mock<AxiosInstance>();
@@ -197,7 +246,7 @@ describe(useGetStartedChecklist.name, () => {
 
     const useLeaseExistenceQuery = vi.fn<typeof DEPENDENCIES.useLeaseExistenceQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useLeaseExistenceQuery>>(), {
-        data: input.isLeaseLoading ? undefined : input.hasLease ?? false,
+        data: input.isLeaseLoading || input.isLeaseLookupFailed ? undefined : input.hasLease ?? false,
         isLoading: input.isLeaseLoading ?? false
       })
     );
@@ -239,7 +288,11 @@ describe(useGetStartedChecklist.name, () => {
           checkSession
         }),
       useLeaseExistenceQuery,
-      useUserApiKeys
+      useUserApiKeys,
+      useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false }),
+      useTrialStatus: () => mock<ReturnType<typeof DEPENDENCIES.useTrialStatus>>({ isExpired: input.isTrialExpired ?? false }),
+      useIsOutOfDeployCredit: () => input.isOutOfDeployCredit ?? false,
+      useAccountStatus: () => mock<ReturnType<typeof DEPENDENCIES.useAccountStatus>>({ canSpend: input.canSpend ?? true })
     };
 
     const { result } = setupQuery(() => useGetStartedChecklist(dependencies), {
