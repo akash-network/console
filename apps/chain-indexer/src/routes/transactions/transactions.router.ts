@@ -17,14 +17,14 @@ const listTransactionsRoute = createRoute({
   method: "get",
   path: "/v1/transactions",
   operationId: "listTransactions",
-  summary: "List the most recent transactions",
+  summary: "List transactions, newest first",
   tags: ["Transactions"],
   request: {
     query: ListTransactionsQuerySchema
   },
   responses: {
     200: {
-      description: "The most recent transactions, newest block first and in block order within a block",
+      description: "A page of the transactions that match the filters, newest block first and in block order within a block",
       content: {
         "application/json": {
           schema: ListTransactionsResponseSchema
@@ -35,8 +35,7 @@ const listTransactionsRoute = createRoute({
 });
 
 transactionsRouter.openapi(listTransactionsRoute, async function routeListTransactions(c) {
-  const { limit } = c.req.valid("query");
-  return c.json({ data: await container.resolve(TransactionQueryService).listLatest(limit) }, 200);
+  return c.json(await container.resolve(TransactionQueryService).list(c.req.valid("query")), 200);
 });
 
 const getTransactionRoute = createRoute({
