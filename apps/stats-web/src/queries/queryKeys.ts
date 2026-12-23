@@ -33,6 +33,10 @@ export class QueryKeys {
   static getNetworkInfoKey = () => ["EXPLORER_NETWORK_INFO"];
   static getTokensKey = () => ["EXPLORER_TOKENS"];
   static getTokenHoldersKey = (denom: string) => ["EXPLORER_TOKENS", denom, "HOLDERS"];
+  static getChainRoutesKey = () => ["EXPLORER_CHAIN_ROUTES"];
+  static getChainTransfersKey = (query: object) => ["EXPLORER_CHAIN_TRANSFERS", query];
+  static getChainTransferDaysKey = (query: object) => ["EXPLORER_CHAIN_TRANSFER_DAYS", query];
+  static getRelayersKey = (query: object) => ["EXPLORER_RELAYERS", query];
   static getAddressNamesKey = () => ["EXPLORER_ADDRESS_NAMES"];
   static getExplorerBlocksKey = (before: number | undefined) => ["EXPLORER_BLOCKS", "PAGE", before];
   static getBlockStatsKey = () => ["EXPLORER_BLOCKS", "STATS"];

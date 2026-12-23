@@ -18,6 +18,8 @@ export class UrlService {
   static tokens = () => "/tokens";
   static token = (denom: string) =>
     `/tokens/${denom.split("/").map(encodeURIComponent).join("/")}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
+  static chains = () => "/chains";
+  static chain = (channel: number) => `/chains/${channel}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static address = (address: string) => `/addresses/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static addressActivity = (address: string) => `/addresses/${address}/activity${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static addressTransactions = (address: string) => `/addresses/${address}/transactions${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
