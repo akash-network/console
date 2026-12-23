@@ -7,6 +7,7 @@ describe(formatCoin.name, () => {
     [{ denom: "uakt", amount: "495177000000" }, "495,177 AKT"],
     [{ denom: "uakt", amount: "1" }, "0.000001 AKT"],
     [{ denom: "uact", amount: "2500000" }, "2.5 ACT"],
+    [{ denom: "uusdc", amount: "2500000" }, "2.5 USDC"],
     [{ denom: "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1", amount: "263775119968" }, "263,775.119968 USDC"],
     [{ denom: "ibc/UNKNOWN", amount: "1500" }, "1,500 ibc/UNKNOWN"]
   ])("formats %j as %s", (coin, expected) => {

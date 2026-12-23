@@ -1,4 +1,4 @@
-import type { AddressHoldings, AddressToken, BalanceChange } from "@/services/explorer-api/explorer-api.service";
+import type { AddressHoldings, AddressMarketplaceTotals, AddressProposalVote, AddressToken, BalanceChange } from "@/services/explorer-api/explorer-api.service";
 import type { AddressDetail } from "@/types";
 
 const DAY_MS = 86_400_000;
@@ -51,6 +51,29 @@ const ACTIVITY: BalanceChange[] = [
   changeOf({ height: 0, amount: "7000000", balanceAfter: "7000000", reason: "genesis", datetime: null, txHash: null })
 ];
 
+const MARKETPLACE_TOTALS: AddressMarketplaceTotals = {
+  deployments: { total: 12, active: 2 },
+  spending: [
+    { hardware: "gpu", denom: "uact", amount: "120500000", leases: 3, activeLeases: 1, amountPerBlock: "100.000000000000000000" },
+    { hardware: "cpu", denom: "uakt", amount: "7000000", leases: 1200, activeLeases: 0, amountPerBlock: "0" }
+  ],
+  provider: {
+    hostUri: "https://provider.holder.example:8443",
+    isRegistered: false,
+    earnings: [{ hardware: "cpu", denom: "uusdc", amount: "9000000", leases: 4, activeLeases: 0, amountPerBlock: "0" }]
+  }
+};
+
+const NO_MARKETPLACE_TOTALS: AddressMarketplaceTotals = { deployments: { total: 0, active: 0 }, spending: [], provider: null };
+
+const PROPOSAL_VOTES: AddressProposalVote[] = Array.from({ length: 7 }, (_, index) => ({
+  id: 60 - index,
+  title: `Proposal number ${60 - index}`,
+  kind: "text",
+  status: "passed",
+  vote: { options: [{ option: "yes", weight: "1.000000000000000000" }], height: 29_984_834, datetime: "2026-12-16T17:05:59.249Z" }
+}));
+
 const ADDRESS_DETAIL: AddressDetail = {
   total: 1_000_000_000,
   available: 50_000_000,
@@ -67,6 +90,12 @@ export const ADDRESS_RESPONSES = {
   [`/explorer/v1/addresses/${HOLDER}/holdings`]: { data: HOLDER_HOLDINGS },
   [`/explorer/v1/addresses/${HOLDER}/balance-days`]: listBalanceDays,
   [`/explorer/v1/addresses/${HOLDER}/balance-history`]: listActivity,
+  [`/explorer/v1/addresses/${HOLDER}/marketplace-totals`]: { data: MARKETPLACE_TOTALS },
+  [`/explorer/v1/addresses/${HOLDER}/proposal-votes`]: { data: PROPOSAL_VOTES },
+  [`/explorer/v1/addresses/${UNUSED_ADDRESS}/marketplace-totals`]: { data: NO_MARKETPLACE_TOTALS },
+  [`/explorer/v1/addresses/${UNUSED_ADDRESS}/proposal-votes`]: { data: [] },
+  [`/explorer/v1/addresses/${VALIDATOR_ACCOUNT}/marketplace-totals`]: { data: NO_MARKETPLACE_TOTALS },
+  [`/explorer/v1/addresses/${VALIDATOR_ACCOUNT}/proposal-votes`]: { data: [] },
   [`/explorer/v1/addresses/${UNUSED_ADDRESS}/balance-days`]: { data: { denom: "uakt", points: [] } },
   [`/explorer/v1/addresses/${UNUSED_ADDRESS}/balance-history`]: { data: { changes: [], nextCursor: null } },
   [`/explorer/v1/addresses/${UNUSED_ADDRESS}/holdings`]: { data: holdingsOf({ account: null }) },

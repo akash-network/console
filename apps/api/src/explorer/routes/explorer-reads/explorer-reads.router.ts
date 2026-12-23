@@ -20,6 +20,8 @@ const EXPLORER_READS = [
   "listAddressBalanceDays",
   "listAddressBalanceHistory",
   "listAddressHoldings",
+  "listAddressMarketplaceTotals",
+  "listAddressProposalVotes",
   "listProposals",
   "getProposal",
   "listProposalVotes",

@@ -31,6 +31,20 @@ export function useAddressActivity(address: string, filters: ActivityFilters) {
   });
 }
 
+export function useAddressMarketplaceTotals(address: string) {
+  return useQuery({
+    queryKey: QueryKeys.getAddressMarketplaceTotalsKey(address),
+    queryFn: async ({ signal }) => (await createExplorerApi().listAddressMarketplaceTotals({ address }, { signal })).data
+  });
+}
+
+export function useAddressProposalVotes(address: string) {
+  return useQuery({
+    queryKey: QueryKeys.getAddressProposalVotesKey(address),
+    queryFn: async ({ signal }) => (await createExplorerApi().listAddressProposalVotes({ address }, { signal })).data
+  });
+}
+
 export function useAddressHoldings(address: string) {
   return useQuery({
     queryKey: QueryKeys.getAddressHoldingsKey(address),

@@ -48,7 +48,7 @@ export function ExplorerAddressFrame({ address, page, children }: { address: str
         label="Account"
         current={page}
         sections={[
-          { section: "address", label: "Holdings", href: UrlService.address(address) },
+          { section: "address", label: "Overview", href: UrlService.address(address) },
           { section: "activity", label: "Activity", href: UrlService.addressActivity(address) },
           { section: "transactions", label: "Transactions", href: UrlService.addressTransactions(address) },
           { section: "deployments", label: "Deployments", href: UrlService.addressDeployments(address) }

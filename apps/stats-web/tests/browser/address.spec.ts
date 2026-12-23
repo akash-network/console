@@ -70,6 +70,35 @@ test.describe("Address", () => {
     await expect(releases.nth(1)).toContainText("100 AKTin 99d 23h");
   });
 
+  test("shows what the address spends on Akash and what its provider earned", async ({ page }) => {
+    await page.goto(`/addresses/${HOLDER}`);
+
+    await expect(panel(page, "Deployments")).toContainText("12 so far, 2 open.");
+    await expect(panel(page, "Deployments").getByRole("link", { name: "See them all" })).toHaveAttribute(
+      "href",
+      new RegExp(`/addresses/${HOLDER}/deployments`)
+    );
+    const spending = page.getByRole("table", { name: "Spending" }).getByRole("row");
+    await expect(spending.nth(1)).toContainText("GPU120.5 ACT3");
+    await expect(spending.nth(1)).toContainText("43.124907 ACT");
+    await expect(spending.nth(2)).toContainText("CPU only7 AKT1,200");
+
+    await expect(panel(page, "Provider")).toContainText("https://provider.holder.example:8443 · no longer registered");
+    await expect(page.getByRole("table", { name: "Earnings" }).getByRole("row").nth(1)).toContainText("CPU only9 USDC4");
+  });
+
+  test("lists the votes the address cast, more on request", async ({ page }) => {
+    await page.goto(`/addresses/${HOLDER}`);
+
+    const votes = page.getByRole("table", { name: "Votes" }).getByRole("row");
+    await expect(votes).toHaveCount(6);
+    await expect(votes.nth(1)).toContainText("Yes");
+    await expect(votes.nth(1).getByRole("link", { name: "Proposal number 60" })).toHaveAttribute("href", /\/proposals\/60/);
+
+    await page.getByRole("button", { name: "Show more votes" }).click();
+    await expect(votes).toHaveCount(8);
+  });
+
   test("keeps the account in view while switching between its parts", async ({ page }) => {
     await page.goto(`/addresses/${HOLDER}`);
     await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Transactions" }).click();
@@ -84,6 +113,9 @@ test.describe("Address", () => {
 
     await expect(panel(page, "Holdings")).toHaveText("Nobody has used this address yet, so it holds nothing.");
     await expect(page.getByText("This address has no transactions")).toBeVisible();
+    await expect(panel(page, "Deployments")).toBeHidden();
+    await expect(panel(page, "Provider")).toBeHidden();
+    await expect(panel(page, "Votes")).toBeHidden();
   });
 
   test("names the validator an account runs", async ({ page }) => {
