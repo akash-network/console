@@ -4227,6 +4227,401 @@
         }
       }
     },
+    "/v1/ibc-transfers": {
+      "get": {
+        "operationId": "listIbcTransfers",
+        "summary": "List the token transfers with other chains",
+        "tags": [
+          "IBC"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647,
+              "description": "Only what moved over this channel, by its number on Akash",
+              "example": 9
+            },
+            "required": false,
+            "description": "Only what moved over this channel, by its number on Akash",
+            "name": "channel",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ],
+              "description": "Only transfers to Akash (`in`) or from it (`out`)"
+            },
+            "required": false,
+            "description": "Only transfers to Akash (`in`) or from it (`out`)",
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "received",
+                "refused",
+                "timed_out",
+                "waiting"
+              ],
+              "description": "Only transfers that ended this way, or those that left Akash and wait for their outcome"
+            },
+            "required": false,
+            "description": "Only transfers that ended this way, or those that left Akash and wait for their outcome",
+            "name": "outcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}-(in|out)-\\d{1,9}-\\d{1,15}$",
+              "description": "The `nextCursor` of the previous page: lists the transfers that follow it",
+              "example": "30078335-4-out-9-504029"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page: lists the transfers that follow it",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of transfers with how each ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "in",
+                              "out"
+                            ]
+                          },
+                          "channel": {
+                            "type": "number"
+                          },
+                          "sequence": {
+                            "type": "number",
+                            "description": "Number of the transfer in its direction of the channel"
+                          },
+                          "height": {
+                            "type": "number",
+                            "description": "The block it left Akash in, or arrived in"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "txHash": {
+                            "type": "string"
+                          },
+                          "denom": {
+                            "type": "string",
+                            "description": "The token as Akash knows it"
+                          },
+                          "amount": {
+                            "type": "string"
+                          },
+                          "sender": {
+                            "type": "string",
+                            "description": "For an arrival, what the other chain says, which can be any text"
+                          },
+                          "receiver": {
+                            "type": "string",
+                            "description": "For a departure, what the sender asked for, which can be any text"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "nullable": true,
+                            "enum": [
+                              "received",
+                              "refused",
+                              "timed_out",
+                              null
+                            ],
+                            "description": "Null while a departure waits for it"
+                          },
+                          "settledAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "relayer": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The account on Akash that paid to bring the transfer in, or its outcome back"
+                          }
+                        },
+                        "required": [
+                          "direction",
+                          "channel",
+                          "sequence",
+                          "height",
+                          "datetime",
+                          "txHash",
+                          "denom",
+                          "amount",
+                          "sender",
+                          "receiver",
+                          "outcome",
+                          "settledAt",
+                          "relayer"
+                        ]
+                      },
+                      "description": "Latest first"
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass as `before` to read the next page; null once no older transfer follows"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ibc-transfer-days": {
+      "get": {
+        "operationId": "listIbcTransferDays",
+        "summary": "List how many token transfers with other chains started each day",
+        "tags": [
+          "IBC"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647,
+              "description": "Only what moved over this channel, by its number on Akash",
+              "example": 9
+            },
+            "required": false,
+            "description": "Only what moved over this channel, by its number on Akash",
+            "name": "channel",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 90,
+              "description": "How many days back to go; a long period is folded into at most 366 points of several days each",
+              "example": 90
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is folded into at most 366 points of several days each",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transfers of every channel together, or of one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "startsOn": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The first day of the chain; null before any day is closed",
+                          "example": "2021-03-08"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "description": "The last day the point covers",
+                                "example": "2026-12-22"
+                              },
+                              "dayCount": {
+                                "type": "number",
+                                "description": "How many days the point adds up; divide by it for a daily average"
+                              },
+                              "arrivals": {
+                                "type": "number"
+                              },
+                              "departures": {
+                                "type": "number"
+                              },
+                              "failed": {
+                                "type": "number",
+                                "description": "Those of both that were refused or timed out"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "dayCount",
+                              "arrivals",
+                              "departures",
+                              "failed"
+                            ]
+                          },
+                          "description": "The closed UTC days, oldest first, quiet days included"
+                        }
+                      },
+                      "required": [
+                        "startsOn",
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ibc-relayers": {
+      "get": {
+        "operationId": "listIbcRelayers",
+        "summary": "List the accounts that carry the token transfers between Akash and other chains",
+        "tags": [
+          "IBC"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647,
+              "description": "Only what moved over this channel, by its number on Akash",
+              "example": 9
+            },
+            "required": false,
+            "description": "Only what moved over this channel, by its number on Akash",
+            "name": "channel",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30,
+              "description": "Counts the transfers of this many days until now",
+              "example": 30
+            },
+            "required": false,
+            "description": "Counts the transfers of this many days until now",
+            "name": "days",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts on Akash alone, since a relayer uses another one on each chain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "arrivals": {
+                            "type": "number",
+                            "description": "Transfers it brought to Akash"
+                          },
+                          "departures": {
+                            "type": "number",
+                            "description": "Transfers from Akash whose outcome it brought back"
+                          },
+                          "channels": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "lastActiveAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "arrivals",
+                          "departures",
+                          "channels",
+                          "lastActiveAt"
+                        ]
+                      },
+                      "description": "The busiest first"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/address-names": {
       "get": {
         "operationId": "listAddressNames",

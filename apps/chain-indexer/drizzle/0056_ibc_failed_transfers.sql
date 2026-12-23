@@ -1,0 +1,1 @@
+CREATE INDEX "ibc_transfers_failed_idx" ON "cosmos"."ibc_transfers" USING btree ("height","tx_index") WHERE "cosmos"."ibc_transfers"."outcome" IN ('refused', 'timed_out');

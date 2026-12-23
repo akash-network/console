@@ -566,7 +566,10 @@ export const IbcTransfers = cosmosSchema.table(
     index("ibc_transfers_channel_height_idx").on(t.channel, t.direction, t.height, t.txIndex),
     index("ibc_transfers_waiting_idx")
       .on(t.channel, t.height)
-      .where(sql`${t.outcome} IS NULL`)
+      .where(sql`${t.outcome} IS NULL`),
+    index("ibc_transfers_failed_idx")
+      .on(t.height, t.txIndex)
+      .where(sql`${t.outcome} IN ('refused', 'timed_out')`)
   ]
 );
 
