@@ -20,7 +20,7 @@ describe(ReservationPage.name, () => {
     expect(screen.getByRole("heading", { name: "16× H100" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "akash1provider" })).toHaveAttribute("href", expect.stringContaining("/providers/akash1provider"));
     expect(screen.getByText("16 H100 GPUs held for Acme Corp until Dec 31, 2027. Each month is invoiced to the team.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "New deployment" })).toHaveAttribute("href", "/new-deployment");
+    expect(screen.getByRole("link", { name: "New deployment" })).toHaveAttribute("href", "/new-deployment?reservation=reservation-1");
     expect(screen.getByRole("link", { name: "Request more capacity" })).toHaveAttribute("href", "/gpu-requests/new?reservation=reservation-1");
     expect(screen.queryByText(/balance|credit/i)).not.toBeInTheDocument();
   });

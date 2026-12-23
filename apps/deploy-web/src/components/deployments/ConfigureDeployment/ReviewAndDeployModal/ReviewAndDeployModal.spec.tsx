@@ -31,6 +31,47 @@ describe(ReviewAndDeployModal.name, () => {
     screen.getAllByTestId("price").forEach(price => expect(price).toHaveTextContent("monthly"));
   });
 
+  it("keeps the real prices and the funding impact on a reservation, and says the deploy still pays as usual", () => {
+    setup({ isOnReservation: true });
+
+    expect(screen.getAllByTestId("price").length).toBeGreaterThan(0);
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservationPreview data");
+    expect(screen.getByRole("note")).toHaveTextContent("this deploy takes a deposit and pays the price above");
+    expect(screen.queryByText(/Included/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No deposit/)).not.toBeInTheDocument();
+  });
+
+  it("says the deploy runs on the open market when the picked provider isn't the reservation's", () => {
+    setup({ isOnReservation: true, selections: { p1: "akash1other/55/1/2" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+    expect(screen.getByRole("note")).toHaveTextContent("this deploy runs on the open market and pays the price above");
+    expect(screen.queryByText(/On your 8× H100 reservation/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+  });
+
+  it("names the reservation only when every placement is on its provider", () => {
+    setup({ isOnReservation: true, selections: { p1: "akash1a/55/1/2", p2: "akash1other/55/2/1" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+  });
+
+  it("names no reservation before a provider is picked", () => {
+    setup({ isOnReservation: true, selections: {} });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+  });
+
+  it("keeps prices and the funding impact without a reservation, with no reservation note", () => {
+    setup({ isOnReservation: false });
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+  });
+
   it("confirms with onConfirm", async () => {
     const onConfirm = vi.fn();
     setup({ onConfirm });
@@ -459,6 +500,8 @@ describe(ReviewAndDeployModal.name, () => {
     isPatchPending?: boolean;
     patchError?: Error;
     secondPatchError?: Error;
+    isOnReservation?: boolean;
+    selections?: Record<string, string>;
   }) {
     const rows = input.rows ?? [
       { placementId: "p1", placementName: "placement-1", region: "Any region", providerName: "Dune Networks", price: { amount: "100", denom: "uakt" } }
@@ -536,7 +579,7 @@ describe(ReviewAndDeployModal.name, () => {
         isDeployTakingLong={input.isDeployTakingLong ?? false}
         dseq="55"
         placements={[mock<PlacementType>({ id: "p1", name: "placement-1", regions: [] })]}
-        selections={{ p1: "akash1a/55/1/2" }}
+        selections={input.selections ?? { p1: "akash1a/55/1/2" }}
         runtimeLimitHours={runtimeLimitHours}
         onRuntimeLimitHoursChange={vi.fn()}
         onConfirm={input.onConfirm ?? vi.fn()}
@@ -556,7 +599,21 @@ describe(ReviewAndDeployModal.name, () => {
           useDeploymentSettingQuery,
           useUpdateDeploymentSettingMutation,
           useSnackbar,
-          Snackbar
+          Snackbar,
+          useReservationDeploy: () =>
+            input.isOnReservation
+              ? mock<NonNullable<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>>({
+                  reservation: {
+                    id: "r1",
+                    providerAddress: "akash1a",
+                    gpuModel: "H100",
+                    gpuCount: 8,
+                    startsAt: "2027-01-01",
+                    endsAt: "2027-12-31",
+                    monthlyFeeCents: 100
+                  }
+                })
+              : null
         }}
       />
     );

@@ -62,6 +62,24 @@ describe(TemplateDetail.name, () => {
     );
   });
 
+  it("carries the reservation the page was opened with into Configure", () => {
+    setup({ reservation: "r1", isReservationsEnabled: true });
+
+    expect(screen.getByRole("link", { name: "Deploy template" })).toHaveAttribute(
+      "href",
+      "/new-deployment/configure?templateId=akash-network-awesome-akash-comfyui&reservation=r1"
+    );
+  });
+
+  it("leaves the deploy link as it is with the reservations flag off", () => {
+    setup({ reservation: "r1", isReservationsEnabled: false });
+
+    expect(screen.getByRole("link", { name: "Deploy template" })).toHaveAttribute(
+      "href",
+      "/new-deployment/configure?templateId=akash-network-awesome-akash-comfyui"
+    );
+  });
+
   it("sends a visitor who deploys to sign in and on to Configure with the template", () => {
     setup({ isSignedIn: false });
 
@@ -234,6 +252,8 @@ describe(TemplateDetail.name, () => {
     isSignedIn?: boolean;
     isMarketplaceEnabled?: boolean;
     isTrialGpuDisabled?: boolean;
+    reservation?: string;
+    isReservationsEnabled?: boolean;
   }) {
     const template: ApiTemplate = {
       id: "akash-network-awesome-akash-comfyui",
@@ -251,7 +271,10 @@ describe(TemplateDetail.name, () => {
     const TemplateDeploysAs = vi.fn(() => null);
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
     const useFlag = vi.fn(
-      (flag: string) => (flag === "template_marketplace" && !!input.isMarketplaceEnabled) || (flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled)
+      (flag: string) =>
+        (flag === "template_marketplace" && !!input.isMarketplaceEnabled) ||
+        (flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled) ||
+        (flag === "reservations" && !!input.isReservationsEnabled)
     );
     const useTrackTemplateEvent = vi.fn<typeof DEPENDENCIES.useTrackTemplateEvent>();
     const saveAsTemplate = vi.fn();
@@ -264,6 +287,8 @@ describe(TemplateDetail.name, () => {
 
     const dependencies = MockComponents(DEPENDENCIES, {
       useRouter: () => router,
+      useSearchParams: () =>
+        new URLSearchParams(input.reservation ? { reservation: input.reservation } : {}) as unknown as ReturnType<typeof DEPENDENCIES.useSearchParams>,
       useHasInAppHistory: () => input.hasInAppHistory ?? false,
       useUser: () =>
         mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: input.isSignedIn === false ? undefined : { userId: "auth0|ada" }, isLoading: false }),

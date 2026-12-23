@@ -9,6 +9,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
 import Layout from "@src/components/layout/Layout";
 import { DeployTargetChip } from "@src/components/projects/DeployTargetChip/DeployTargetChip";
+import { ReservationCapacityCard } from "@src/components/reservations/ReservationCapacityCard";
+import { useRequestedReservation, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { templateFit } from "@src/components/reservations/reservationDeployPreview";
+import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
+import { TemplateFitBadge } from "@src/components/reservations/TemplateFitBadge";
 import { CustomNextSeo } from "@src/components/shared/CustomNextSeo";
 import { TemplateCard } from "@src/components/templates/TemplateCard/TemplateCard";
 import { isPopularTemplate, selectPopularTemplates } from "@src/components/templates/templateGalleryModel";
@@ -50,11 +56,15 @@ export const DEPENDENCIES = {
   LastConfigurationCard,
   StartFromScratchCard,
   ReserveCapacityCard,
+  ReservationCapacityCard,
+  ReservationUnavailableNotice,
   TemplateCard,
   Skeleton,
   DeployTargetChip,
   GpuQuoteRequestFlow,
-  useFlag
+  useFlag,
+  useReservationDeploy,
+  useRequestedReservation
 };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
@@ -70,20 +80,23 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const lastConfiguration = d.useLastConfiguration();
   const isGitDeploymentsEnabled = d.useFlag("git_deployments");
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
+  const reservationDeploy = d.useReservationDeploy();
+  const reservationId = d.useRequestedReservation()?.id;
+  const reservedProviders = reservationDeploy?.providers;
 
   const chooseDeployTarget = (projectId: string) => {
     deployTarget.chooseProject(projectId);
-    router.replace(UrlService.newDeployment({ projectId }));
+    router.replace(UrlService.newDeployment({ projectId, reservation: reservationId }));
   };
 
   const startFromOwnContainer = () => {
     analyticsService.track("run_custom_container_btn_clk", "Amplitude");
-    router.push(UrlService.configureDeployment({}));
+    router.push(UrlService.configureDeployment({ reservation: reservationId }));
   };
 
   const startFromLinuxMachine = () => {
     analyticsService.track("launch_container_vm_btn_clk", "Amplitude");
-    router.push(UrlService.configureDeployment({ vm: true }));
+    router.push(UrlService.configureDeployment({ vm: true, reservation: reservationId }));
   };
 
   const startFromGitRepository = () => {
@@ -92,7 +105,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
 
   const startFromScratchCards = (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      {isGitDeploymentsEnabled && (
+      {isGitDeploymentsEnabled && !reservationId && (
         <d.StartFromScratchCard
           title="Deploy a Git repository"
           description="Connect a GitHub repository. Console builds it, deploys it, and redeploys on every push."
@@ -118,7 +131,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
         preview={<SshSessionSnippet />}
         onSelect={startFromLinuxMachine}
       />
-      {isGitDeploymentsEnabled && <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />}
+      {isGitDeploymentsEnabled && !reservationDeploy && <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />}
     </div>
   );
 
@@ -141,12 +154,21 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
               <h1 className="text-2xl font-bold leading-9 tracking-[-0.02em] sm:text-[28px]">What do you want to deploy?</h1>
               <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
                 {lastConfiguration ? "Redeploy a previous configuration, start from scratch, or pick a template." : "Start from scratch or pick a template."}{" "}
-                Everything is editable in the next step.
+                {reservationDeploy
+                  ? "Deploy asks your reservation's provider for a bid, and pays as usual until reservation billing is live."
+                  : "Everything is editable in the next step."}
               </p>
+              {reservationDeploy && (
+                <p className="mt-2 text-[13px] text-muted-foreground">
+                  On your <span className="font-semibold text-foreground">{describeHardware(reservationDeploy.reservation)} reservation</span>
+                </p>
+              )}
               <d.DeployTargetChip target={deployTarget} onChoose={chooseDeployTarget} />
             </div>
-            <d.ImportSdlButton />
+            <d.ImportSdlButton configureUrl={reservationId ? draftId => UrlService.configureDeployment({ draftId, reservation: reservationId }) : undefined} />
           </header>
+
+          <d.ReservationUnavailableNotice className="mb-6" />
 
           <d.AgentModePanel />
 
@@ -162,7 +184,20 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             </PageSection>
           )}
 
-          {isGitDeploymentsEnabled ? (
+          {reservationDeploy ? (
+            <div className="mt-10 grid grid-cols-1 gap-x-4 gap-y-10 min-[1100px]:grid-cols-3">
+              <PageSection title="Start from scratch" className="min-[1100px]:col-span-2">
+                {startFromScratchCards}
+              </PageSection>
+              <PageSection title="Your reservation" className="flex flex-col">
+                <d.ReservationCapacityCard
+                  reservationId={reservationDeploy.reservation.id}
+                  providers={reservationDeploy.providers}
+                  onRequestCapacity={() => setIsRequestingQuote(true)}
+                />
+              </PageSection>
+            </div>
+          ) : isGitDeploymentsEnabled ? (
             <PageSection title="Start from scratch" className="mt-10">
               {startFromScratchCards}
             </PageSection>
@@ -182,10 +217,13 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             className="mt-14"
             actions={
               <>
-                <Link href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code })} className={SECTION_LINK_CLASSES}>
+                <Link
+                  href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code, reservation: reservationId })}
+                  className={SECTION_LINK_CLASSES}
+                >
                   Try hello world
                 </Link>
-                <Link href={UrlService.templates()} className={SECTION_LINK_CLASSES}>
+                <Link href={UrlService.templates(null, "", { reservation: reservationId })} className={SECTION_LINK_CLASSES}>
                   View all templates
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
                 </Link>
@@ -193,9 +231,18 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             }
           >
             <div className={CARD_GRID_CLASSES}>
-              {popularTemplates.map(template => (
-                <d.TemplateCard key={template.id} template={template} isPopular={isPopularTemplate(template)} />
-              ))}
+              {popularTemplates.map(template => {
+                const fit = reservedProviders && templateFit(template.hardware, reservedProviders);
+                return (
+                  <d.TemplateCard
+                    key={template.id}
+                    template={template}
+                    isPopular={isPopularTemplate(template)}
+                    reservationId={reservationId}
+                    badge={fit && <TemplateFitBadge fit={fit} />}
+                  />
+                );
+              })}
               {isLoadingTemplates &&
                 popularTemplates.length === 0 &&
                 Array.from({ length: POPULAR_TEMPLATE_COUNT }, (_, index) => <d.Skeleton key={index} className="h-[118px] rounded-[14px]" />)}

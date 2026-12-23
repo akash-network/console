@@ -254,6 +254,25 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(within(screen.getByRole("row", { name: /Alpha/ })).queryByText("Recommended")).not.toBeInTheDocument();
   });
 
+  it("marks the reservation's provider wherever it bids", () => {
+    setup({
+      providers: [
+        submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", organization: "Alpha" }),
+        submittedOffer({ owner: "akash1b", bidId: "akash1b/1/1/1", organization: "Beta" })
+      ],
+      reservedProviderAddress: "akash1b"
+    });
+
+    expect(within(screen.getByRole("row", { name: /Beta/ })).getByText("In your reservation")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Alpha/ })).queryByText("In your reservation")).not.toBeInTheDocument();
+  });
+
+  it("marks no provider as reserved outside a reservation deploy", () => {
+    setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", organization: "Alpha" })] });
+
+    expect(screen.queryByText("In your reservation")).not.toBeInTheDocument();
+  });
+
   it("marks no offer without a bid as recommended", () => {
     setup({ providers: [buildOffer()], recommendedBidIds: ["akash1b/1/1/1"] });
 
@@ -568,6 +587,7 @@ describe(MarketplaceProvidersTable.name, () => {
     gpuVendors?: GpuVendor[];
     selectOnRowClick?: boolean;
     recommendedBidIds?: string[];
+    reservedProviderAddress?: string;
   }) {
     const onSelect = vi.fn();
     const user = userEvent.setup();
@@ -583,6 +603,7 @@ describe(MarketplaceProvidersTable.name, () => {
               onClearSearch={input.onClearSearch}
               selectedBidId={selectedBidId}
               recommendedBidIds={input.recommendedBidIds}
+              reservedProviderAddress={input.reservedProviderAddress}
               onSelect={onSelect}
               isSelectable={input.isSelectable}
               gpuCount={input.gpuCount}

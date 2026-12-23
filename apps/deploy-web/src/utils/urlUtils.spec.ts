@@ -54,6 +54,10 @@ describe(UrlService.newDeployment.name, () => {
   it("carries the project a deployment starts in", () => {
     expect(UrlService.newDeployment({ projectId: "project-1" })).toBe("/new-deployment?projectId=project-1");
   });
+
+  it("carries the reservation a deployment runs on", () => {
+    expect(UrlService.newDeployment({ reservation: "r1" })).toBe("/new-deployment?reservation=r1");
+  });
 });
 
 describe(UrlService.configureDeployment.name, () => {
@@ -77,6 +81,10 @@ describe(UrlService.configureDeployment.name, () => {
 
   it("keeps the draft id alongside the dseq path segment", () => {
     expect(UrlService.configureDeployment({ dseq: "12345", draftId: "draft-1" })).toBe("/new-deployment/configure/12345?draftId=draft-1");
+  });
+
+  it("carries the reservation a deployment runs on", () => {
+    expect(UrlService.configureDeployment({ vm: true, reservation: "r1" })).toBe("/new-deployment/configure?vm=true&reservation=r1");
   });
 
   it("builds a user template path", () => {
@@ -139,6 +147,7 @@ describe(UrlService.templates.name, () => {
 
   it("leaves the default source and sort out of the link", () => {
     expect(UrlService.templates(null, "", { source: "all", sort: "popular" })).toBe("/templates");
+    expect(UrlService.templates("Games", "", { reservation: "r1" })).toBe("/templates?category=Games&reservation=r1");
     expect(UrlService.templates(null, "x", { source: "all", sort: "newest" })).toBe("/templates?search=x&sort=newest");
     expect(UrlService.templates(null, "x", { source: "official", sort: "popular" })).toBe("/templates?search=x&source=official");
   });

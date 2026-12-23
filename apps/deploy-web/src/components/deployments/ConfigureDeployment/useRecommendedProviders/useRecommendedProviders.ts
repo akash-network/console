@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useRequestedReservation, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { BID_POLL_INTERVAL } from "@src/queries/useListBids";
 import { useFirstReachableProviders, useProvidersByAddresses } from "@src/queries/useProvidersQuery";
 import type { PlacementType } from "@src/types";
@@ -15,6 +16,8 @@ export const RECOMMENDATION_SETTLE_MS = 5000;
 export const DEPENDENCIES = {
   useProvidersByAddresses,
   useFirstReachableProviders,
+  useReservationDeploy,
+  useRequestedReservation,
   // eslint-disable-next-line akash/dependencies-component-or-hook
   getPlacementGseq
 };
@@ -30,6 +33,8 @@ type Input = {
 /**
  * Selects a provider for every placement that has none: the cheapest open bid whose provider answers, by the same
  * status check the one-click deploy matches with. A placement the user has picked for is never recommended again.
+ * Deploying on a reservation, only the reservation's provider is recommended: when it doesn't bid, nothing is selected. While the reservation
+ * the link asks for is still loading nothing is recommended, so an open-market pick can't land before it.
  */
 export function useRecommendedProviders({ flow, sdl, placements, isPaused }: Input, dependencies: typeof DEPENDENCIES = DEPENDENCIES) {
   const { dseq, selections } = flow;
@@ -37,8 +42,10 @@ export function useRecommendedProviders({ flow, sdl, placements, isPaused }: Inp
   const userPicks = useRef(new Set<string>());
   const [settledDseq, setSettledDseq] = useState<string | null>(null);
 
-  const isRecommending = flow.phase === "quoting" && !flow.deployError && !isPaused;
-  const openBids = isRecommending ? flow.bids.filter(({ bid }) => bid.state === "open") : [];
+  const isReservationPending = !!dependencies.useRequestedReservation()?.isPending;
+  const isRecommending = flow.phase === "quoting" && !flow.deployError && !isPaused && !isReservationPending;
+  const reservedProvider = dependencies.useReservationDeploy()?.reservation.providerAddress;
+  const openBids = isRecommending ? flow.bids.filter(({ bid }) => bid.state === "open" && (!reservedProvider || bid.id.provider === reservedProvider)) : [];
   const hasOpenBids = openBids.length > 0;
 
   useEffect(

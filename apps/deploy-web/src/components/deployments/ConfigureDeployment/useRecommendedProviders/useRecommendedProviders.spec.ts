@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { BID_POLL_INTERVAL } from "@src/queries/useListBids";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { PlacementType } from "@src/types";
 import type { ApiProviderList } from "@src/types/provider";
 import type { DeploymentFlow, DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
@@ -28,6 +30,38 @@ describe(useRecommendedProviders.name, () => {
 
     expect(recommendProvider).toHaveBeenCalledTimes(1);
     expect(recommendProvider).toHaveBeenCalledWith("web", "akash1cheap/42/1/1");
+  });
+
+  it("selects only the reservation's provider when deploying on a reservation, however cheap another bid is", () => {
+    const { recommendProvider, settle } = setup({ bids: [bid("akash1cheap", 100), bid("akash1reserved", 300)], reservedProvider: "akash1reserved" });
+
+    settle();
+
+    expect(recommendProvider).toHaveBeenCalledTimes(1);
+    expect(recommendProvider).toHaveBeenCalledWith("web", "akash1reserved/42/1/1");
+  });
+
+  it("selects nothing on a reservation whose provider doesn't bid", () => {
+    const { recommendProvider, settle } = setup({ bids: [bid("akash1cheap", 100)], reservedProvider: "akash1reserved" });
+
+    settle();
+
+    expect(recommendProvider).not.toHaveBeenCalled();
+  });
+
+  it("waits for the reservation the link asks for to load before selecting, then selects only its provider", () => {
+    const { recommendProvider, settle, update } = setup({
+      bids: [bid("akash1cheap", 100), bid("akash1reserved", 300)],
+      isReservationPending: true
+    });
+
+    settle();
+    expect(recommendProvider).not.toHaveBeenCalled();
+
+    update({ isReservationPending: false, reservedProvider: "akash1reserved" });
+    settle();
+    expect(recommendProvider).toHaveBeenCalledTimes(1);
+    expect(recommendProvider).toHaveBeenCalledWith("web", "akash1reserved/42/1/1");
   });
 
   it("chooses nothing before then, so the first provider to answer is not taken by default", () => {
@@ -260,6 +294,8 @@ describe(useRecommendedProviders.name, () => {
     isPaused?: boolean;
     isLoadingProviders?: boolean;
     cachedAnswer?: string;
+    reservedProvider?: string;
+    isReservationPending?: boolean;
   };
 
   function setup(input: SetupInput) {
@@ -284,6 +320,9 @@ describe(useRecommendedProviders.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useProvidersByAddresses,
       useFirstReachableProviders,
+      useReservationDeploy: () =>
+        current.reservedProvider ? mock<ReservationDeploy>({ reservation: mock<TeamReservation>({ providerAddress: current.reservedProvider }) }) : null,
+      useRequestedReservation: () => (current.isReservationPending ? { id: "r1", isPending: true } : null),
       getPlacementGseq: (_sdl, name) => placementNames.indexOf(name) + 1
     };
 

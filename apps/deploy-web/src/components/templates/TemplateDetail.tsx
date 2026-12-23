@@ -6,10 +6,11 @@ import { Avatar, AvatarFallback, AvatarImage, Button, buttonVariants } from "@ak
 import { cn } from "@akashnetwork/ui/utils";
 import { ArrowLeft, ArrowRight, GitFork, LayoutTemplate } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { BlockedGpuAlternatives } from "@src/components/deployments/BlockedGpuAlternatives/BlockedGpuAlternatives";
 import { SUMMARY_MAX_LENGTH, TITLE_MAX_LENGTH } from "@src/components/deployments/ConfigureDeployment/templateMode/SaveTemplateDialog/SaveTemplateDialog";
+import { requestedReservationIdOf } from "@src/components/reservations/ReservationDeployContext";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useFlag } from "@src/hooks/useFlag";
@@ -30,6 +31,7 @@ const FORK_CLASSES = "shrink-0 gap-2 rounded-[10px] font-semibold";
 
 export const DEPENDENCIES = {
   useRouter,
+  useSearchParams,
   useHasInAppHistory,
   useUser,
   useWallet,
@@ -65,7 +67,9 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
   const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
   const services = useMemo(() => importServices(template.deploy), [template.deploy]);
   const { user } = d.useUser();
-  const deployUrl = UrlService.configureDeployment({ templateId: template.id });
+  const requestedReservationId = requestedReservationIdOf(d.useSearchParams());
+  const reservation = d.useFlag("reservations") ? requestedReservationId : undefined;
+  const deployUrl = UrlService.configureDeployment({ templateId: template.id, reservation });
   const saveAsTemplate = d.useSaveAsTemplate();
 
   const forkable = isMarketplaceEnabled && template.id && template.deploy ? { id: template.id, sdl: template.deploy } : undefined;
