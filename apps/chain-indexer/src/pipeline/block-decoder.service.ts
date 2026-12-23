@@ -43,6 +43,7 @@ const RELEVANT_EVENT_TYPES = new Set([
   "slash",
   "withdraw_commission",
   "submit_proposal",
+  "proposal_deposit",
   "active_proposal",
   "inactive_proposal",
   "akash.v1",

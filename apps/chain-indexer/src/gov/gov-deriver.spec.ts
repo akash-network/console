@@ -217,6 +217,63 @@ describe("deriveGovChanges", () => {
     ]);
   });
 
+  it("takes the initial deposit of a submit it cannot decode from its first deposit event, and later ones from their messages", () => {
+    const { proposals, deposits } = deriveGovChanges(
+      block({
+        messages: [
+          { typeUrl: MSG_SUBMIT_PROPOSAL, body: null },
+          { typeUrl: MSG_DEPOSIT, body: { proposalId: "335", depositor: "akash1friend", amount: [{ denom: "uakt", amount: "5" }] } }
+        ],
+        txEvents: [
+          event("proposal_deposit", { proposal_id: "7", depositor: "akash1other", amount: "9uakt" }, 0),
+          event("submit_proposal", { proposal_id: "335" }, 0),
+          event("proposal_deposit", { proposal_id: "335", depositor: "akash1prop", amount: "800000000uakt,3uact" }, 0),
+          event("proposal_deposit", { proposal_id: "335", depositor: "akash1friend", amount: "5uakt" }, 1)
+        ],
+        signerAddresses: ["akash1hot"]
+      })
+    );
+
+    const initialDeposit = [
+      { denom: "uakt", amount: "800000000" },
+      { denom: "uact", amount: "3" }
+    ];
+    expect(proposals).toEqual([expect.objectContaining({ id: 335, proposerAddress: "akash1prop", initialDeposit })]);
+    expect(deposits.map(({ depositorAddress, amount }) => [depositorAddress, amount])).toEqual([
+      ["akash1prop", [...initialDeposit].reverse()],
+      ["akash1friend", [{ denom: "uakt", amount: "5" }]]
+    ]);
+  });
+
+  it("credits the initial deposit to the signer on the chain versions whose event does not name the depositor", () => {
+    const { proposals, deposits } = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: null }],
+        txEvents: [event("submit_proposal", { proposal_id: "42" }, 0), event("proposal_deposit", { proposal_id: "42", amount: "6uakt" }, 0)],
+        signerAddresses: ["akash1prop"]
+      })
+    );
+
+    expect(proposals).toEqual([expect.objectContaining({ proposerAddress: "akash1prop" })]);
+    expect(deposits).toEqual([expect.objectContaining({ depositorAddress: "akash1prop", amount: [{ denom: "uakt", amount: "6" }] })]);
+  });
+
+  it("takes the proposer and deposit of a submit hidden in nested execs from its events", () => {
+    const { proposals, deposits } = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_EXEC, body: { msgs: [] } }],
+        txEvents: [
+          event("submit_proposal", { proposal_id: "10" }, 0),
+          event("proposal_deposit", { proposal_id: "10", depositor: "akash1a", amount: "4uakt" }, 0)
+        ],
+        signerAddresses: ["akash1hot"]
+      })
+    );
+
+    expect(proposals).toEqual([expect.objectContaining({ id: 10, proposerAddress: "akash1a", initialDeposit: [{ denom: "uakt", amount: "4" }] })]);
+    expect(deposits).toEqual([expect.objectContaining({ proposalId: 10, depositorAddress: "akash1a" })]);
+  });
+
   it("skips a submit proposal whose id cannot be resolved from an event", () => {
     const changes = deriveGovChanges(block({ messages: [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: { proposer: "akash1prop", title: "T" } }], txEvents: [] }));
 
