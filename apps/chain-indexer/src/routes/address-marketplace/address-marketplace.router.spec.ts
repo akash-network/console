@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
-import type { AddressMarketplaceTotals, AddressProposalVotes } from "@src/http-schemas/address-marketplace.schema";
+import type { AddressMarketplaceTotals } from "@src/http-schemas/address-marketplace.schema";
 import { AddressMarketplaceService } from "@src/services/address-marketplace/address-marketplace.service";
-import { AddressProposalVotesService } from "@src/services/address-proposal-votes/address-proposal-votes.service";
 
 const ADDRESS = "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv";
 
@@ -26,34 +25,16 @@ describe("addressMarketplaceRouter", () => {
     expect(marketplace.readTotals).toHaveBeenCalledWith(ADDRESS);
   });
 
-  it("serves the votes the address cast", async () => {
-    const { app, proposalVotes } = setup();
-    const votes: AddressProposalVotes = [
-      { id: 7, title: "Upgrade", kind: "text", status: "passed", vote: { options: [{ option: "yes", weight: "1.0" }], height: 5, datetime: null } }
-    ];
-    proposalVotes.list.mockResolvedValue(votes);
-
-    const response = await app.request(`/v1/addresses/${ADDRESS}/proposal-votes`);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: votes });
-    expect(proposalVotes.list).toHaveBeenCalledWith(ADDRESS);
-  });
-
   it("rejects an address that is not an akash account address", async () => {
-    const { app, marketplace, proposalVotes } = setup();
+    const { app, marketplace } = setup();
 
     expect((await app.request("/v1/addresses/cosmos1abc/marketplace-totals")).status).toBe(400);
-    expect((await app.request("/v1/addresses/cosmos1abc/proposal-votes")).status).toBe(400);
     expect(marketplace.readTotals).not.toHaveBeenCalled();
-    expect(proposalVotes.list).not.toHaveBeenCalled();
   });
 
   function setup() {
     const marketplace = mock<AddressMarketplaceService>();
-    const proposalVotes = mock<AddressProposalVotesService>();
     container.registerInstance(AddressMarketplaceService, marketplace);
-    container.registerInstance(AddressProposalVotesService, proposalVotes);
-    return { app: createApp("api"), marketplace, proposalVotes };
+    return { app: createApp("api"), marketplace };
   }
 });

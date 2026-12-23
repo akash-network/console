@@ -3,7 +3,7 @@ import { inject, singleton } from "tsyringe";
 
 import { Accounts, Blocks, Proposals, ProposalVotes } from "@src/db/schema";
 import { readProposalContent } from "@src/gov/proposal-content";
-import type { AddressProposalVotes } from "@src/http-schemas/address-marketplace.schema";
+import type { AddressProposalVotes } from "@src/http-schemas/address-proposal-votes.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";

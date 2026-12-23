@@ -1,7 +1,5 @@
 import { z } from "@hono/zod-openapi";
 
-import { CastVoteSchema, ProposalSummarySchema } from "@src/http-schemas/proposals.schema";
-
 const LeaseTotalSchema = z.object({
   hardware: z.enum(["gpu", "cpu"]).openapi({ description: "`gpu` when the leased resources include one" }),
   denom: z.string(),
@@ -27,14 +25,5 @@ export const ListAddressMarketplaceTotalsResponseSchema = z.object({
   })
 });
 
-export const ListAddressProposalVotesResponseSchema = z.object({
-  data: z
-    .array(ProposalSummarySchema.pick({ id: true, title: true, kind: true, status: true }).extend({ vote: CastVoteSchema.omit({ txHash: true }) }))
-    .openapi({
-      description: "The latest vote of the address on each proposal it voted on, newest proposal first"
-    })
-});
-
 export type LeaseTotal = z.infer<typeof LeaseTotalSchema>;
 export type AddressMarketplaceTotals = z.infer<typeof ListAddressMarketplaceTotalsResponseSchema>["data"];
-export type AddressProposalVotes = z.infer<typeof ListAddressProposalVotesResponseSchema>["data"];
