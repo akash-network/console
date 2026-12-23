@@ -20,7 +20,7 @@ export function AddressVotesPanel({ address }: { address: string }) {
   const { data: votes, isError, refetch } = useAddressProposalVotes(address);
   const [shownCount, setShownCount] = useState(ROWS_PER_PAGE);
 
-  if (!votes?.length && !isError) return null;
+  if (votes?.length === 0 || (!votes && !isError)) return null;
 
   return (
     <Panel label="Votes" className="flex flex-col gap-4 px-5 py-5 sm:px-6">
