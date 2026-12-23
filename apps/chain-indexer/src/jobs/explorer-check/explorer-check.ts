@@ -8,7 +8,7 @@ export interface CheckDifference {
 
 export type CheckOutcome =
   | { status: "compared"; height: number; compared: number; differences: CheckDifference[] }
-  | { status: "skipped"; reason: "no-checkpoint" | "under-replay" };
+  | { status: "skipped"; reason: "no-checkpoint" | "under-replay" | "incomplete-history" };
 
 export interface ExplorerCheck {
   readonly name: string;
