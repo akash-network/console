@@ -6,6 +6,7 @@ import { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job";
 import { ActiveAccountsJob } from "@src/jobs/active-accounts/active-accounts.job";
 import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
+import { ExplorerCheckJob } from "@src/jobs/explorer-check/explorer-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
 import { IbcChannelsJob } from "@src/jobs/ibc-channels/ibc-channels.job";
@@ -43,6 +44,7 @@ export class JobsRunnerService {
   readonly #tokens: TokensJob;
   readonly #ibcTransfers: IbcTransfersJob;
   readonly #ibcChannels: IbcChannelsJob;
+  readonly #explorerCheck: ExplorerCheckJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -70,6 +72,7 @@ export class JobsRunnerService {
     @inject(TokensJob) tokens: TokensJob,
     @inject(IbcTransfersJob) ibcTransfers: IbcTransfersJob,
     @inject(IbcChannelsJob) ibcChannels: IbcChannelsJob,
+    @inject(ExplorerCheckJob) explorerCheck: ExplorerCheckJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -91,6 +94,7 @@ export class JobsRunnerService {
     this.#tokens = tokens;
     this.#ibcTransfers = ibcTransfers;
     this.#ibcChannels = ibcChannels;
+    this.#explorerCheck = explorerCheck;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -223,6 +227,14 @@ export class JobsRunnerService {
       run: signal => this.#ibcChannels.run(signal)
     });
     jobs.push("ibc-channels");
+    scheduler.register({
+      name: "explorer-check",
+      intervalMs: this.#config.EXPLORER_CHECK_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#explorerCheck.run(signal)
+    });
+    jobs.push("explorer-check");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

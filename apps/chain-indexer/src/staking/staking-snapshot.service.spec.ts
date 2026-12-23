@@ -10,7 +10,7 @@ import { BondStatus } from "cosmjs-types/cosmos/staking/v1beta1/staking";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { Delegations, UnbondingDelegations, Validators } from "@src/db/schema";
+import { Delegations, IndexerState, UnbondingDelegations, Validators } from "@src/db/schema";
 import type { AccountInterner } from "@src/pipeline/balance/account-interner.service";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
@@ -198,6 +198,14 @@ describe(StakingSnapshotService.name, () => {
     await service.snapshot(1000);
 
     expect(rowsFor(inserts, Validators)).toEqual([expect.objectContaining({ operatorAddress: OPERATOR })]);
+  });
+
+  it("stores the height the stake was read at", async () => {
+    const { service, inserts } = setup({ [VALIDATORS_PATH]: [validatorsResponse([validator({ operatorAddress: OPERATOR })])] });
+
+    await service.snapshot(1000);
+
+    expect(rowsFor(inserts, IndexerState)).toEqual([{ stream: "staking-snapshot", lastHeight: 1000, updatedAt: expect.any(Date) }]);
   });
 
   it("skips all writes when the chain reports no validators", async () => {
