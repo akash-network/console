@@ -106,7 +106,10 @@ describe("reservationDeployPreview", () => {
     });
 
     it("says a template without GPUs runs anywhere", () => {
-      expect(templateFit({ cpu: 4, memoryBytes: 1, storageBytes: 1 }, capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
+      expect(templateFit({ cpu: 4, memoryBytes: 1, storageBytes: 1 }, capacity)).toEqual({
+        tone: "fits",
+        label: "No GPU needed · runs on any of your providers"
+      });
       expect(templateFit(hardware({ units: 0, models: [] }), capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
     });
 

@@ -287,7 +287,8 @@ describe(TemplateDetail.name, () => {
 
     const dependencies = MockComponents(DEPENDENCIES, {
       useRouter: () => router,
-      useSearchParams: () => new URLSearchParams(input.reservation ? { reservation: input.reservation } : {}) as unknown as ReturnType<typeof DEPENDENCIES.useSearchParams>,
+      useSearchParams: () =>
+        new URLSearchParams(input.reservation ? { reservation: input.reservation } : {}) as unknown as ReturnType<typeof DEPENDENCIES.useSearchParams>,
       useHasInAppHistory: () => input.hasInAppHistory ?? false,
       useUser: () =>
         mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: input.isSignedIn === false ? undefined : { userId: "auth0|ada" }, isLoading: false }),

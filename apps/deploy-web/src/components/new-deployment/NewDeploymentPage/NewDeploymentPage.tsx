@@ -217,7 +217,10 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             className="mt-14"
             actions={
               <>
-                <Link href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code, reservation: reservationId })} className={SECTION_LINK_CLASSES}>
+                <Link
+                  href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code, reservation: reservationId })}
+                  className={SECTION_LINK_CLASSES}
+                >
                   Try hello world
                 </Link>
                 <Link href={UrlService.templates()} className={SECTION_LINK_CLASSES}>

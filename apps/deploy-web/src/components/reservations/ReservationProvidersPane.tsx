@@ -22,7 +22,15 @@ type Props = {
 };
 
 /** Replaces the live availability view while deploying on a reservation; Deploy asks for bids and picks the reservation's provider. */
-export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDisabled, onDeploy, blockedReason, blockedAction, dependencies: d = DEPENDENCIES }) => {
+export const ReservationProvidersPane: FC<Props> = ({
+  pick,
+  isReady,
+  isDeployDisabled,
+  onDeploy,
+  blockedReason,
+  blockedAction,
+  dependencies: d = DEPENDENCIES
+}) => {
   const headingId = useId();
   const { providers, picked, request, isAutoPicked, choose } = pick;
   const fittingCount = providers.filter(provider => provider.fits).length;

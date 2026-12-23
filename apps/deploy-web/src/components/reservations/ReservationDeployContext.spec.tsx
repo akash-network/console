@@ -191,7 +191,12 @@ describe(ReservationDeployProvider.name, () => {
     };
     const service = defaultService("p1");
     const services = input.gpu
-      ? [{ ...service, profile: { ...service.profile, hasGpu: true, gpu: input.gpu.units, gpuModels: [{ vendor: input.gpu.vendor ?? "nvidia", name: input.gpu.model }] } }]
+      ? [
+          {
+            ...service,
+            profile: { ...service.profile, hasGpu: true, gpu: input.gpu.units, gpuModels: [{ vendor: input.gpu.vendor ?? "nvidia", name: input.gpu.model }] }
+          }
+        ]
       : [service];
     const Wrapper = ({ children }: { children: ReactNode }) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: { services, placements: [], endpoints: [] } });
@@ -202,7 +207,12 @@ describe(ReservationDeployProvider.name, () => {
       );
     };
     const rendered = renderHook(
-      () => ({ deploy: useReservationDeploy(), pick: useReservedProviderPick(), unavailable: useUnavailableReservation(), requested: useRequestedReservation() }),
+      () => ({
+        deploy: useReservationDeploy(),
+        pick: useReservedProviderPick(),
+        unavailable: useUnavailableReservation(),
+        requested: useRequestedReservation()
+      }),
       { wrapper: Wrapper }
     );
     return { ...rendered, input };
