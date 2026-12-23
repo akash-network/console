@@ -6,8 +6,10 @@ import { ChainBlockCreatedDto } from "@src/modules/alert/dto/chain-block-created
 import { EventClosedDeploymentDto } from "@src/modules/alert/dto/event-closed-deployment.dto";
 import { EventLeaseClosedDto } from "@src/modules/alert/dto/event-lease-closed.dto";
 import { EventLeaseReclaimStartedDto } from "@src/modules/alert/dto/event-lease-reclaim-started.dto";
+import { EventProviderMaintenanceOpenedDto } from "@src/modules/alert/dto/event-provider-maintenance-opened.dto";
 import { ChainAlertService } from "@src/modules/alert/services/chain-alert/chain-alert.service";
 import { LeaseClosedAlertService } from "@src/modules/alert/services/lease-closed-alert/lease-closed-alert.service";
+import { ProviderMaintenanceAlertService } from "@src/modules/alert/services/provider-maintenance-alert/provider-maintenance-alert.service";
 import { ReclaimAlertService } from "@src/modules/alert/services/reclaim-alert/reclaim-alert.service";
 import { WalletBalanceAlertsService } from "@src/modules/alert/services/wallet-balance-alerts/wallet-balance-alerts.service";
 import type { MessageCallback } from "@src/modules/alert/types/message-callback.type";
@@ -19,6 +21,7 @@ export class ChainEventsHandler {
     private readonly walletBalanceAlertsService: WalletBalanceAlertsService,
     private readonly reclaimAlertService: ReclaimAlertService,
     private readonly leaseClosedAlertService: LeaseClosedAlertService,
+    private readonly providerMaintenanceAlertService: ProviderMaintenanceAlertService,
     private readonly brokerService: BrokerService
   ) {}
 
@@ -56,5 +59,13 @@ export class ChainEventsHandler {
 
   #notifyAs(category: string): MessageCallback {
     return message => this.brokerService.publish(eventKeyRegistry.createNotification, { ...message, category });
+  }
+
+  @Handler({
+    key: eventKeyRegistry.eventProviderMaintenanceOpened,
+    dto: EventProviderMaintenanceOpenedDto
+  })
+  async processProviderMaintenanceOpened(payload: EventProviderMaintenanceOpenedDto): Promise<void> {
+    await this.providerMaintenanceAlertService.alertFor(payload, message => this.brokerService.publish(eventKeyRegistry.createNotification, message));
   }
 }

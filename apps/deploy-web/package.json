@@ -31,7 +31,8 @@
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
-    "@akashnetwork/chain-sdk": "1.0.0-alpha.45",
+    "@akashnetwork/chain-sdk": "1.0.0-alpha.43",
+    "@akashnetwork/current-chain-sdk": "npm:@akashnetwork/chain-sdk@1.0.0-alpha.45",
     "@akashnetwork/console-api-types": "*",
     "@akashnetwork/env-loader": "*",
     "@akashnetwork/http-sdk": "*",
