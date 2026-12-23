@@ -117,10 +117,21 @@ describe("reservationDeployPreview", () => {
       expect(templateFit(hardware({ units: 2, models: ["a100"] }), capacity)).toEqual({ tone: "fits", label: "Fits your reservation · 2 A100 free" });
     });
 
-    it("offers another reserved model when the template's own isn't held", () => {
+    it("asks to change the GPU when the template's own model isn't held, without promising another runs it", () => {
       expect(templateFit(hardware({ units: 4, models: ["a100"] }), capacity)).toEqual({
         tone: "substitute",
-        label: "Made for A100 · runs on your H100 instead"
+        label: "Made for A100 · change the GPU in the next step to use your reservation"
+      });
+    });
+
+    it("fits a template that asks for any model of a vendor on a reserved model of that vendor", () => {
+      expect(templateFit(hardware({ units: 4, models: ["nvidia"] }), capacity)).toEqual({ tone: "fits", label: "Fits your reservation · 16 H100 free" });
+    });
+
+    it("doesn't fit a template that asks for any model of another vendor", () => {
+      expect(templateFit(hardware({ units: 4, models: ["amd"] }), capacity)).toEqual({
+        tone: "substitute",
+        label: "Made for AMD · change the GPU in the next step to use your reservation"
       });
     });
 

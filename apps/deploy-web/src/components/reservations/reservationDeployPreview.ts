@@ -75,13 +75,18 @@ export function templateFit(hardware: TemplateHardware | undefined, providers: P
   const gpu = hardware.gpu;
   if (!gpu || gpu.units === 0) return { tone: "fits", label: "No GPU needed · runs on any of your providers" };
   if (gpu.models.length > 1) return { tone: "unknown", label: `Asks for ${gpu.models.join(" / ").toUpperCase()} · check the fit in the next step` };
-  const request = { models: gpu.models, serviceModels: [gpu.models], serviceVendors: [[]], units: gpu.units };
+  const vendors = gpu.models.filter(model => GPU_VENDORS.includes(model.toLowerCase()));
+  const named = gpu.models.filter(model => !vendors.includes(model));
+  const request = { models: named, serviceModels: [named], serviceVendors: [vendors], units: gpu.units };
   const held = providers.find(provider => providerFits(provider, request));
   if (held) return { tone: "fits", label: `Fits your reservation · ${held.free} ${held.gpuModel} free` };
-  const other = providers.find(provider => provider.free >= gpu.units);
-  if (other) return { tone: "substitute", label: `Made for ${gpu.models.join(" / ").toUpperCase()} · runs on your ${other.gpuModel} instead` };
+  if (providers.some(provider => provider.free >= gpu.units))
+    return { tone: "substitute", label: `Made for ${gpu.models.join(" / ").toUpperCase()} · change the GPU in the next step to use your reservation` };
   return { tone: "short", label: `Needs ${gpu.units} GPUs · more than your reservation has free` };
 }
+
+/** A template that accepts any model of a vendor lists the vendor's name among its models. */
+const GPU_VENDORS = ["nvidia", "amd"];
 
 const MODEL_QUALIFIER = /^(nvidia|amd|sxm\d*|pcie\d*|nvl|\d+gb)$/;
 
