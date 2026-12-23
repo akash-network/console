@@ -13,9 +13,9 @@ test.describe("Blockchain pages", () => {
   });
 });
 
-test.describe("Block pages while the explorer is off", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.route("**/unleash?*", route => route.fulfill({ json: { toggles: [] } }));
+test.describe("Block and transaction pages while the explorer is off", () => {
+  test.beforeEach(async ({ context }) => {
+    await context.route("**/unleash?*", route => route.fulfill({ json: { toggles: [] } }));
   });
 
   test("opens a block from the block list and a transaction from the block", async ({ page, context }) => {

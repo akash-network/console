@@ -5,7 +5,7 @@ import type { BlockSignatureList, BlockSigner, BlockStats, ExplorerBlock, Listed
 const EXPLORER_PROPOSER = { ...PROPOSER, address: "1F2E3D4C5B6A79880011223344556677889900AA", accountAddress: PROPOSER.address, avatarUrl: null };
 
 export const EMPTY_BLOCK_HEIGHT = LATEST_HEIGHT - 1;
-const FAILED_TRANSACTION_HASH = "FA11ED50DFFACDCD333BD2F9EC55FD420C06575AB55BAA1527AE42690DB9BAD0";
+export const FAILED_TRANSACTION_HASH = "FA11ED50DFFACDCD333BD2F9EC55FD420C06575AB55BAA1527AE42690DB9BAD0";
 
 const NO_SIGNATURES = { signed: [], votedNil: [], missed: [], unidentifiedMissedCount: 0 };
 

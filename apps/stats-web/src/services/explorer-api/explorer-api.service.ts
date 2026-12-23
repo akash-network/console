@@ -47,6 +47,7 @@ export type BlockStats = Awaited<ReturnType<ExplorerApi["getBlockStats"]>>["data
 export type BlockSignatureList = Awaited<ReturnType<ExplorerApi["getBlockSignatures"]>>["data"];
 export type BlockSigner = BlockSignatureList["signed"][number];
 export type ExplorerTransaction = Awaited<ReturnType<ExplorerApi["listTransactions"]>>["data"][number];
+export type ExplorerTransactionDetail = Awaited<ReturnType<ExplorerApi["getTransaction"]>>["data"];
 export type TransactionDaysPoint = Awaited<ReturnType<ExplorerApi["listTransactionDays"]>>["data"]["points"][number];
 export type MessageTypeCount = Awaited<ReturnType<ExplorerApi["listMessageTypes"]>>["data"][number];
 export type VoteOption = ProposalVote["options"][number]["option"];
