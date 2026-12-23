@@ -123,6 +123,7 @@ export const operations = {
       queryParams: ["days"],
       hasBody: false
     },
+    listAddressNames: { path: "/v1/address-names", method: "get", operationId: "listAddressNames", pathParams: [], queryParams: [], hasBody: false },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",
       method: "get",

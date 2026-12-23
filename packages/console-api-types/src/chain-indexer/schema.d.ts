@@ -435,6 +435,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/address-names": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the addresses whose owner is known, with their names */
+    get: operations["listAddressNames"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/messages": {
     parameters: {
       query?: never;
@@ -2181,6 +2198,39 @@ export interface operations {
                 firstSeen: number;
               }[];
             };
+          };
+        };
+      };
+    };
+  };
+  listAddressNames: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The chain's own accounts, the validators', and those a public page names */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description One name per address, only for addresses the chain has seen */
+            data: {
+              address: string;
+              name: string;
+              /**
+               * @description `module` and `ibc_escrow` accounts belong to the chain itself, and `validator` is a validator's own account
+               * @enum {string}
+               */
+              kind: "module" | "ibc_escrow" | "validator" | "exchange" | "community";
+              /** @description The public page that names the owner; null for a name taken from the chain itself */
+              source: string | null;
+            }[];
           };
         };
       };

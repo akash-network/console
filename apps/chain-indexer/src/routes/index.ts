@@ -3,6 +3,7 @@ import { addressBalanceLedgerRouter } from "@src/routes/address-balance-ledger/a
 import { addressHoldingsRouter } from "@src/routes/address-holdings/address-holdings.router";
 import { addressMarketplaceRouter } from "@src/routes/address-marketplace/address-marketplace.router";
 import { addressMessagesRouter } from "@src/routes/address-messages/address-messages.router";
+import { addressNamesRouter } from "@src/routes/address-names/address-names.router";
 import { addressProposalVotesRouter } from "@src/routes/address-proposal-votes/address-proposal-votes.router";
 import { addressTransactionsRouter } from "@src/routes/address-transactions/address-transactions.router";
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
@@ -35,6 +36,7 @@ export {
   addressMarketplaceRouter,
   addressMessagesRouter,
   addressProposalVotesRouter,
+  addressNamesRouter,
   addressTransactionsRouter,
   blocksRouter,
   deploymentBidsRouter,
@@ -78,6 +80,7 @@ export const apiHandlers = [
   networkStatsRouter,
   networkInfoRouter,
   accountsRouter,
+  addressNamesRouter,
   addressMessagesRouter,
   addressHoldingsRouter,
   addressMarketplaceRouter,
