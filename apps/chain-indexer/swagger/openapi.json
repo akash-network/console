@@ -3208,6 +3208,69 @@
         }
       }
     },
+    "/v1/address-names": {
+      "get": {
+        "operationId": "listAddressNames",
+        "summary": "List the addresses whose owner is known, with their names",
+        "tags": [
+          "Addresses"
+        ],
+        "responses": {
+          "200": {
+            "description": "The chain's own accounts, the validators', and those a public page names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "module",
+                              "ibc_escrow",
+                              "validator",
+                              "exchange",
+                              "community"
+                            ],
+                            "description": "`module` and `ibc_escrow` accounts belong to the chain itself, and `validator` is a validator's own account"
+                          },
+                          "source": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The public page that names the owner; null for a name taken from the chain itself"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "name",
+                          "kind",
+                          "source"
+                        ]
+                      },
+                      "description": "One name per address, only for addresses the chain has seen"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/messages": {
       "get": {
         "operationId": "listAddressMessages",
