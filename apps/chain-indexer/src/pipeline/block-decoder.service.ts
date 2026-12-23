@@ -10,6 +10,7 @@ import { toCanonicalJson } from "@src/pipeline/canonical-json";
 import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
 import type { DecodedBlock, DecodedEvent, DecodedMessage, DecodedTransaction, MessageDecodeFailure } from "@src/pipeline/decoded-block";
 import { MAX_EXEC_DEPTH, MSG_EXEC_TYPE_URL } from "@src/pipeline/msg-exec";
+import { parseGas } from "@src/pipeline/parse-gas";
 import { deriveSignerAddresses } from "@src/pipeline/signer-addresses";
 import { deriveTxSigners } from "@src/pipeline/tx-signers";
 import { isIgnoredTypeUrl, UNSTORED_MESSAGE_FIELDS } from "@src/proto/type-catalog";
@@ -196,11 +197,6 @@ function withoutUnstoredField(typeUrl: string, decoded: unknown): unknown {
   const unstoredField = UNSTORED_MESSAGE_FIELDS.get(typeUrl);
 
   return unstoredField ? Object.fromEntries(Object.entries(decoded as object).filter(([field]) => field !== unstoredField)) : decoded;
-}
-
-/** The chain caps gas at uint64 and Akash sets no block gas limit, so a proposer can include an absurd gas_wanted; clamping keeps it inside a bigint column. */
-function parseGas(raw: string | undefined): number {
-  return Math.min(Number(raw ?? "0"), Number.MAX_SAFE_INTEGER);
 }
 
 function nonEmptyText(value: string | undefined): string | null {
