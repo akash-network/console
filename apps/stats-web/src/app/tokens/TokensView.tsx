@@ -6,7 +6,7 @@ import { SegmentedTabs } from "@/components/stats/Toggles";
 import { TokenLink } from "@/components/TokenLink";
 import type { TokenUnits } from "@/lib/coins/coins";
 import { formatCompactAmount } from "@/lib/coins/coins";
-import { formatDateTime, formatNumber, formatTokenPrice, formatUsd, formatUsdAmount } from "@/lib/statsFormat/statsFormat";
+import { formatDateTime, formatNumber, formatTokenPrice, formatUsd, formatUsdValue } from "@/lib/statsFormat/statsFormat";
 import type { TokenListRow } from "@/lib/tokenRows/tokenRows";
 import { searchTokenRows, sumArrivedValue, toTokenListRows } from "@/lib/tokenRows/tokenRows";
 import { cn } from "@/lib/utils";
@@ -130,7 +130,7 @@ function TokenTableRow({ row: { token, valueUsd }, units }: { row: TokenListRow;
         {formatCompactAmount({ denom, amount: supply }, units)}
       </span>
       <span role="cell" className="text-right">
-        {valueUsd !== undefined && valueUsd >= 10_000 ? formatUsd(valueUsd, { compact: true }) : formatUsdAmount(valueUsd)}
+        {formatUsdValue(valueUsd)}
       </span>
       <span role="cell" className="text-right text-muted-foreground max-md:hidden">
         {formatNumber(holders ?? undefined)}

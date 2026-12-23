@@ -6,7 +6,7 @@ export function formatNumber(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : Math.round(value).toLocaleString("en-US");
 }
 
-/** For an axis over counts, whose ticks can fall between two of them. */
+/** For counts that can fall between two whole ones, such as a daily average or the ticks of an axis. */
 export function formatCountTick(value: number) {
   return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
 }
@@ -58,6 +58,11 @@ export function formatUsdAmount(value: number | undefined) {
   if (value > 0 && value < 0.01) return "< $0.01";
 
   return value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+/** For a list of values far apart, where the small ones need their cents and the large ones have no room for them. */
+export function formatUsdValue(value: number | undefined) {
+  return value !== undefined && value >= 10_000 ? formatUsd(value, { compact: true }) : formatUsdAmount(value);
 }
 
 export function formatUsdPrice(value: number | undefined) {
@@ -143,7 +148,11 @@ function joinUnits(major: number, majorUnit: string, minor: number, minorUnit: s
   return minor ? `${major}${majorUnit} ${minor}${minorUnit}` : `${major}${majorUnit}`;
 }
 
+const SHORTENED_ADDRESS_LENGTH = 19;
+
 export function formatAddress(address: string) {
+  if (address.length <= SHORTENED_ADDRESS_LENGTH) return address;
+
   return `${address.slice(0, 12)}…${address.slice(-6)}`;
 }
 

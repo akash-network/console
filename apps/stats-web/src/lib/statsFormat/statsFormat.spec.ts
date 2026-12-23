@@ -23,7 +23,8 @@ import {
   formatTokenPrice,
   formatUsd,
   formatUsdAmount,
-  formatUsdPrice
+  formatUsdPrice,
+  formatUsdValue
 } from "./statsFormat";
 
 describe("statsFormat", () => {
@@ -264,6 +265,15 @@ describe("statsFormat", () => {
     });
   });
 
+  describe(formatUsdValue.name, () => {
+    it("shortens large values and keeps the cents of small ones", () => {
+      expect(formatUsdValue(10_000)).toBe("$10.0K");
+      expect(formatUsdValue(9_999.5)).toBe("$9,999.50");
+      expect(formatUsdValue(0)).toBe("$0.00");
+      expect(formatUsdValue(undefined)).toBe("—");
+    });
+  });
+
   describe(formatTokenPrice.name, () => {
     it.each([
       [4.567, "$4.57"],
@@ -285,6 +295,12 @@ describe("statsFormat", () => {
   describe(formatAddress.name, () => {
     it("keeps enough of both ends to recognize an address", () => {
       expect(formatAddress("akash1gp957czryfgyvxwn3tfnyy2f0t9g2p4pgkqfnw")).toBe("akash1gp957c…gkqfnw");
+    });
+
+    it("leaves a text alone that is no longer than a shortened address", () => {
+      expect(formatAddress("not an address")).toBe("not an address");
+      expect(formatAddress("a".repeat(19))).toBe("a".repeat(19));
+      expect(formatAddress("a".repeat(20))).toBe(`${"a".repeat(12)}…${"a".repeat(6)}`);
     });
   });
 
