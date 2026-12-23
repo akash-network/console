@@ -169,8 +169,8 @@ describe(describeMessage.name, () => {
   describe("for a transfer between chains", () => {
     const delivered = [event("recv_packet", "packet_sequence", "1"), event("fungible_token_packet", "success", "true")];
     const refused = [event("recv_packet", "packet_sequence", "1"), event("fungible_token_packet", "success", "false")];
-    const confirmed = [event("acknowledge_packet", "packet_sequence", "1")];
-    const expired = [event("timeout_packet", "packet_sequence", "1")];
+    const confirmed = [event("acknowledge_packet", "packet_sequence", "1"), event("fungible_token_packet", "module", "transfer")];
+    const expired = [event("timeout_packet", "packet_sequence", "1"), event("timeout", "module", "transfer")];
 
     it("says how it ended", () => {
       expect(receive(ARRIVED, delivered)).toBe("@akash1b delivers 25uakt from `osmo1b` on another chain to @akash1a");
@@ -188,9 +188,21 @@ describe(describeMessage.name, () => {
       expect(receive(ARRIVED, delivered.slice(1))).toBe(relayed);
       expect(confirm(SENT, { result: "AQ==" }, [])).toBe(relayed);
       expect(timeOut(SENT, [])).toBe(relayed);
+      for (const position of [0, 1]) {
+        expect(confirm(SENT, { result: "AQ==" }, [confirmed[position]])).toBe(relayed);
+        expect(timeOut(SENT, [expired[position]])).toBe(relayed);
+      }
       expect(receive({ ...ARRIVED, amount: "all" }, delivered)).toBe(relayed);
       expect(confirm({ ...SENT, denom: "" }, {}, confirmed)).toBe(relayed);
       expect(timeOut({}, expired)).toBe(relayed);
+    });
+
+    it("does not take a contract's packet for a transfer", () => {
+      const relayed = "@akash1b passes on news from another chain";
+
+      expect(receive(ARRIVED, delivered, "wasm.akash1contract")).toBe(relayed);
+      expect(confirm(SENT, { result: "AQ==" }, confirmed, "wasm.akash1contract")).toBe(relayed);
+      expect(timeOut(SENT, expired, "wasm.akash1contract")).toBe(relayed);
     });
 
     it("does not pass another chain's token off as one of Akash's", () => {
@@ -209,18 +221,18 @@ describe(describeMessage.name, () => {
       expect(receive({ ...ARRIVED, receiver: "pfm" }, delivered)).toContain("to `pfm`");
     });
 
-    function receive(transfer: object, events: ReturnType<typeof event>[]) {
-      const packet = { sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
+    function receive(transfer: object, events: ReturnType<typeof event>[], destinationPort = "transfer") {
+      const packet = { destinationPort, sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
       return write(describeMessage({ type: "/x.MsgRecvPacket", data: { signer: B, packet } }, events));
     }
 
-    function confirm(transfer: object, acknowledgement: object, events: ReturnType<typeof event>[]) {
-      const data = { signer: B, packet: { data: base64(transfer) }, acknowledgement: base64(acknowledgement) };
+    function confirm(transfer: object, acknowledgement: object, events: ReturnType<typeof event>[], sourcePort = "transfer") {
+      const data = { signer: B, packet: { sourcePort, data: base64(transfer) }, acknowledgement: base64(acknowledgement) };
       return write(describeMessage({ type: "/x.MsgAcknowledgement", data }, events));
     }
 
-    function timeOut(transfer: object, events: ReturnType<typeof event>[]) {
-      return write(describeMessage({ type: "/x.MsgTimeout", data: { signer: B, packet: { data: base64(transfer) } } }, events));
+    function timeOut(transfer: object, events: ReturnType<typeof event>[], sourcePort = "transfer") {
+      return write(describeMessage({ type: "/x.MsgTimeout", data: { signer: B, packet: { sourcePort, data: base64(transfer) } } }, events));
     }
   });
 

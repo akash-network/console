@@ -120,14 +120,14 @@ const DESCRIPTIONS = new Map<string, Describe>(
     },
     MsgAcknowledgement: (data, events) => {
       const { tokens, sender, receiver } = packetTransfer(data, "sent");
-      if (!tokens || !hasEvent(events, "acknowledge_packet")) return describeRelay(data);
+      if (!tokens || !hasEvent(events, "acknowledge_packet") || !hasEvent(events, "fungible_token_packet")) return describeRelay(data);
 
       const wasRefused = readPath(parseBase64Json(data.acknowledgement), "error") !== undefined;
       return say`${account(data, "signer")} confirms that another chain ${wasRefused ? "refused" : "received"} ${tokens} from ${accountOrText(sender)} to ${code(receiver)}`;
     },
     MsgTimeout: (data, events) => {
       const { tokens, sender, receiver } = packetTransfer(data, "sent");
-      if (!tokens || !hasEvent(events, "timeout_packet")) return describeRelay(data);
+      if (!tokens || !hasEvent(events, "timeout_packet") || !hasEvent(events, "timeout")) return describeRelay(data);
 
       return say`${account(data, "signer")} returns ${tokens} to ${accountOrText(sender)}, as the transfer to ${code(receiver)} on another chain took too long`;
     },
@@ -274,8 +274,10 @@ function contractMethod(data: MessageData): string | undefined {
   return isRecord(call) ? Object.keys(call)[0] : undefined;
 }
 
+/** A contract can send packets that read like a transfer from its own port, so only those of the transfer module's port count. */
 function packetTransfer(data: MessageData, direction: "arriving" | "sent") {
-  const transfer = parseBase64Json(readPath(data, "packet.data"));
+  const akashPort = readPath(data, direction === "sent" ? "packet.sourcePort" : "packet.destinationPort");
+  const transfer = akashPort === "transfer" ? parseBase64Json(readPath(data, "packet.data")) : undefined;
   const returnPath = direction === "sent" ? "" : `${readPath(data, "packet.sourcePort")}/${readPath(data, "packet.sourceChannel")}/`;
 
   return { tokens: transferredCoins(transfer, returnPath), sender: readPath(transfer, "sender"), receiver: readPath(transfer, "receiver") };
