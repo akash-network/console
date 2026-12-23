@@ -5,10 +5,14 @@ const MAX_LIMIT = 100;
 
 export const ListBlocksQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
-    description: "Number of most recent blocks to return",
+    description: "Number of blocks to return",
     example: DEFAULT_LIMIT,
     default: DEFAULT_LIMIT,
     maximum: MAX_LIMIT
+  }),
+  before: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().openapi({
+    description: "Return the blocks below this height; the most recent blocks when absent",
+    example: 12121212
   })
 });
 
@@ -75,6 +79,42 @@ export const GetBlockResponseSchema = z.object({
   })
 });
 
+export const GetBlockStatsResponseSchema = z.object({
+  data: z
+    .object({
+      latestHeight: z.number(),
+      latestDatetime: z.string(),
+      blockCount: z.number(),
+      transactionCount: z.number(),
+      averageBlockSeconds: z.number().nullable().openapi({ description: "Null while the window holds a single block" })
+    })
+    .nullable()
+    .openapi({ description: "Null before any block is indexed" })
+});
+
+const BlockSignerSchema = z.object({
+  hexAddress: z.string().openapi({ description: "Consensus (hex) address of the validator" }),
+  operatorAddress: z.string().nullable(),
+  moniker: z.string().nullable(),
+  avatarUrl: z.string().nullable()
+});
+
+export const GetBlockSignaturesResponseSchema = z.object({
+  data: z.object({
+    status: z.enum(["recorded", "pending", "not_kept"]).openapi({
+      description:
+        "`pending` for the newest block, whose signatures arrive with the block after it; `not_kept` for a block older than the window signatures are kept for"
+    }),
+    signed: z.array(BlockSignerSchema),
+    votedNil: z.array(BlockSignerSchema).openapi({ description: "Validators that signed, but for no block" }),
+    missed: z.array(BlockSignerSchema),
+    unidentifiedMissedCount: z.number().openapi({ description: "Missing signatures that could not be tied to a validator" })
+  })
+});
+
+export type BlockStats = z.infer<typeof GetBlockStatsResponseSchema>["data"];
+export type BlockSigner = z.infer<typeof BlockSignerSchema>;
+export type BlockSignatureList = z.infer<typeof GetBlockSignaturesResponseSchema>["data"];
 export type ListBlocksQuery = z.infer<typeof ListBlocksQuerySchema>;
 export type BlockSummary = z.infer<typeof BlockSummarySchema>;
 export type ListedBlock = z.infer<typeof ListedBlockSchema>;

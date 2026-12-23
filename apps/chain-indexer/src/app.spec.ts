@@ -42,7 +42,7 @@ describe(createApp.name, () => {
     const query = mock<postgres.PendingQuery<postgres.Row[]>>();
     query.signal.mockReturnValue(query);
     const client = cancelOnRequestAbort(mock<postgres.Sql>({ unsafe: vi.fn(() => query) }));
-    blockQuery.listLatest.mockImplementation(async () => {
+    blockQuery.list.mockImplementation(async () => {
       client.unsafe("SELECT 1");
       return [];
     });
@@ -65,7 +65,7 @@ describe(createApp.name, () => {
     const meter = mock<Meter>({ createHistogram: vi.fn(() => histogram) });
     vi.spyOn(metrics, "getMeter").mockReturnValue(meter);
     const blockQuery = mock<BlockQueryService>();
-    blockQuery.listLatest.mockResolvedValue([]);
+    blockQuery.list.mockResolvedValue([]);
     container.registerInstance(BlockQueryService, blockQuery);
     container.registerInstance(APP_CONFIG, envSchema.parse({ POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit", INDEXER_ROLE: input.role }));
     return { app: createApp(input.role), meter, histogram, blockQuery };

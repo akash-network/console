@@ -234,7 +234,7 @@
     "/v1/blocks": {
       "get": {
         "operationId": "listBlocks",
-        "summary": "List the most recent blocks",
+        "summary": "List blocks, newest first",
         "tags": [
           "Blocks"
         ],
@@ -245,18 +245,32 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20,
-              "description": "Number of most recent blocks to return",
+              "description": "Number of blocks to return",
               "example": 20
             },
             "required": false,
-            "description": "Number of most recent blocks to return",
+            "description": "Number of blocks to return",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "description": "Return the blocks below this height; the most recent blocks when absent",
+              "example": 12121212
+            },
+            "required": false,
+            "description": "Return the blocks below this height; the most recent blocks when absent",
+            "name": "before",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "The most recent blocks, newest first",
+            "description": "The most recent blocks, or those below a height, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -542,6 +556,224 @@
           },
           "404": {
             "description": "The height is not indexed"
+          }
+        }
+      }
+    },
+    "/v1/blocks/{height}/signatures": {
+      "get": {
+        "operationId": "getBlockSignatures",
+        "summary": "Get the validators that signed or missed a block",
+        "tags": [
+          "Blocks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "description": "Block height",
+              "example": 12121212
+            },
+            "required": true,
+            "description": "Block height",
+            "name": "height",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validators of the block's set by whether they signed it; signatures are kept for recent blocks only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "recorded",
+                            "pending",
+                            "not_kept"
+                          ],
+                          "description": "`pending` for the newest block, whose signatures arrive with the block after it; `not_kept` for a block older than the window signatures are kept for"
+                        },
+                        "signed": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "hexAddress": {
+                                "type": "string",
+                                "description": "Consensus (hex) address of the validator"
+                              },
+                              "operatorAddress": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "avatarUrl": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "hexAddress",
+                              "operatorAddress",
+                              "moniker",
+                              "avatarUrl"
+                            ]
+                          }
+                        },
+                        "votedNil": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "hexAddress": {
+                                "type": "string",
+                                "description": "Consensus (hex) address of the validator"
+                              },
+                              "operatorAddress": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "avatarUrl": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "hexAddress",
+                              "operatorAddress",
+                              "moniker",
+                              "avatarUrl"
+                            ]
+                          },
+                          "description": "Validators that signed, but for no block"
+                        },
+                        "missed": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "hexAddress": {
+                                "type": "string",
+                                "description": "Consensus (hex) address of the validator"
+                              },
+                              "operatorAddress": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "avatarUrl": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "hexAddress",
+                              "operatorAddress",
+                              "moniker",
+                              "avatarUrl"
+                            ]
+                          }
+                        },
+                        "unidentifiedMissedCount": {
+                          "type": "number",
+                          "description": "Missing signatures that could not be tied to a validator"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "signed",
+                        "votedNil",
+                        "missed",
+                        "unidentifiedMissedCount"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The height is not indexed"
+          }
+        }
+      }
+    },
+    "/v1/block-stats": {
+      "get": {
+        "operationId": "getBlockStats",
+        "summary": "Count the blocks and transactions of the latest 24 hours",
+        "tags": [
+          "Blocks"
+        ],
+        "responses": {
+          "200": {
+            "description": "The newest block, and the blocks, transactions and average block time of the 24 hours before it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "latestHeight": {
+                          "type": "number"
+                        },
+                        "latestDatetime": {
+                          "type": "string"
+                        },
+                        "blockCount": {
+                          "type": "number"
+                        },
+                        "transactionCount": {
+                          "type": "number"
+                        },
+                        "averageBlockSeconds": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Null while the window holds a single block"
+                        }
+                      },
+                      "required": [
+                        "latestHeight",
+                        "latestDatetime",
+                        "blockCount",
+                        "transactionCount",
+                        "averageBlockSeconds"
+                      ],
+                      "description": "Null before any block is indexed"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         }
       }
