@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { DayWindow } from "@/lib/dayWindow/dayWindow";
 import { isUsableDay } from "@/lib/dayWindow/dayWindow";
@@ -25,12 +25,9 @@ interface DayInputProps {
 function DayInput({ label, value, min, max, onChange }: DayInputProps) {
   const [typed, setTyped] = useState(value ?? "");
 
-  useEffect(
-    function showFilterChangedElsewhere() {
-      setTyped(value ?? "");
-    },
-    [value]
-  );
+  const showAppliedDay = useCallback(() => setTyped(value ?? ""), [value]);
+
+  useEffect(showAppliedDay, [showAppliedDay]);
 
   function applyDay(day: string) {
     setTyped(day);
@@ -45,6 +42,7 @@ function DayInput({ label, value, min, max, onChange }: DayInputProps) {
       max={max}
       value={typed}
       onChange={event => applyDay(event.target.value)}
+      onBlur={showAppliedDay}
       className="h-8 rounded-md border bg-card px-2.5 text-xs outline-none focus:border-akash focus:ring-[3px] focus:ring-akash/20 dark:[color-scheme:dark]"
     />
   );

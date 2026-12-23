@@ -1,7 +1,7 @@
 const DAY_MS = 86_400_000;
 const FIRST_DAY = "1970-01-01";
-/** The API's window has to end before the year 10,000. */
-const LAST_DAY = "9999-12-30";
+/** The API's window has to end before the last day of the year 9999, and it ends on the day after the one asked for. */
+const LAST_DAY = "9999-12-29";
 
 export interface DayWindow {
   /** The first and last day to show, as a date input gives them. */

@@ -73,6 +73,9 @@ test.describe("Transactions", () => {
 
     await expect(page.getByLabel("From day")).toHaveValue("0002-12-22");
     await expect(page).toHaveURL("/transactions");
+
+    await page.getByLabel("From day").blur();
+    await expect(page.getByLabel("From day")).toHaveValue("");
   });
 
   test("offers to look further back when a part of the chain has no match", async ({ page }) => {
