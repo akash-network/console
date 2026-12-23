@@ -33,15 +33,24 @@ export function termEnd(endsAt: string): Date {
   return new Date(Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), lastDay.getUTCDate() + 1));
 }
 
+export function hasStarted(startsAt: string, now: Date): boolean {
+  return new Date(startsAt).getTime() <= now.getTime();
+}
+
 export function hasEnded(endsAt: string, now: Date): boolean {
   return termEnd(endsAt).getTime() <= now.getTime();
 }
 
-/** Whole months left, or days in the last month; zero once the term is over. */
+/** Whole calendar months from today (UTC) to the term's last day; the page and the capacity request both count this way. */
+export function monthsLeft(endsAt: string, now: Date): number {
+  const end = new Date(endsAt);
+  return (end.getUTCFullYear() - now.getUTCFullYear()) * 12 + (end.getUTCMonth() - now.getUTCMonth()) - (end.getUTCDate() < now.getUTCDate() ? 1 : 0);
+}
+
+/** Whole months left, or days in the last month; "Ended" once the term is over. */
 export function timeLeft(endsAt: string, now: Date): string {
   if (hasEnded(endsAt, now)) return "Ended";
-  const end = new Date(endsAt);
-  const months = (end.getUTCFullYear() - now.getUTCFullYear()) * 12 + (end.getUTCMonth() - now.getUTCMonth()) - (end.getUTCDate() < now.getUTCDate() ? 1 : 0);
+  const months = monthsLeft(endsAt, now);
   if (months >= 1) return `${months} ${months === 1 ? "month" : "months"}`;
   const days = Math.ceil((termEnd(endsAt).getTime() - now.getTime()) / DAY_MS);
   return `${days} ${days === 1 ? "day" : "days"}`;

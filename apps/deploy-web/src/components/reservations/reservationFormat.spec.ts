@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { daysOverdue, describeHardware, formatCents, formatDay, hasEnded, invoiceBadge, termEnd, timeLeft } from "./reservationFormat";
+import { daysOverdue, describeHardware, formatCents, formatDay, hasEnded, hasStarted, invoiceBadge, termEnd, timeLeft } from "./reservationFormat";
 
 describe("reservationFormat", () => {
   describe(formatCents.name, () => {
@@ -77,6 +77,13 @@ describe("reservationFormat", () => {
     it("is the midnight UTC after the last day, whatever time the day is given at", () => {
       expect(termEnd("2027-12-31T00:00:00.000Z").toISOString()).toBe("2028-01-01T00:00:00.000Z");
       expect(termEnd("2027-12-31T18:30:00.000Z").toISOString()).toBe("2028-01-01T00:00:00.000Z");
+    });
+  });
+
+  describe(hasStarted.name, () => {
+    it("starts at its start time, not after", () => {
+      expect(hasStarted("2026-12-22T00:00:00.000Z", new Date("2026-12-21T23:59:59.999Z"))).toBe(false);
+      expect(hasStarted("2026-12-22T00:00:00.000Z", new Date("2026-12-22T00:00:00.000Z"))).toBe(true);
     });
   });
 

@@ -6,7 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
-import type { QuoteRequestSource } from "../gpuQuoteDraft/gpuQuoteCatalog";
+import type { QuoteRequestSource, RequestTerm } from "../gpuQuoteDraft/gpuQuoteCatalog";
 import type { DraftAnswers } from "../gpuQuoteDraft/gpuQuoteDraft";
 import type { ConfigurationPrefill, DEPENDENCIES } from "./GpuQuoteRequestFlow";
 import { GpuQuoteRequestFlow } from "./GpuQuoteRequestFlow";
@@ -171,6 +171,30 @@ describe("GpuQuoteRequestFlow", () => {
     await user.click(screen.getByRole("radio", { name: /Custom/ }));
     await user.click(continueButton());
     expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("replaces where a request comes from with the note it is given, on the first step only", async () => {
+    const { user } = setup({ source: "reserve_capacity", note: "Accepted offers join your reservation." });
+
+    expect(screen.getByText("Accepted offers join your reservation.")).toBeInTheDocument();
+    expect(screen.queryByText("Commit to a term for guaranteed GPUs at a lower rate.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /Custom/ }));
+    await user.click(continueButton());
+    expect(screen.queryByText("Accepted offers join your reservation.")).not.toBeInTheDocument();
+  });
+
+  it("shows a given note even from a source with none of its own", () => {
+    setup({ source: "requests_page", note: "Accepted offers join your reservation." });
+
+    expect(screen.getByText("Accepted offers join your reservation.")).toBeInTheDocument();
+  });
+
+  it("starts from the model, count and term it is given", async () => {
+    const { user } = setup({ source: "reserve_capacity", initialAnswers: { gpuModel: "h100", gpuCount: 16 }, initialTerm: "12_months" });
+
+    await continueTo(user, "Check your request");
+
+    expect(receiptSections()).toEqual(expect.arrayContaining(["Change GPUs2 nodes × 8 NVIDIA H10016 GPUs total", expect.stringMatching(/^Change Term1 year/)]));
   });
 
   it("asks to pick a setup before moving on", async () => {
@@ -534,6 +558,8 @@ describe("GpuQuoteRequestFlow", () => {
     source: QuoteRequestSource;
     configuration?: ConfigurationPrefill;
     initialAnswers?: DraftAnswers;
+    initialTerm?: RequestTerm;
+    note?: string;
     email?: string;
     lane?: "sales" | "automated";
     firstReplyDueAt?: string;
@@ -563,6 +589,8 @@ describe("GpuQuoteRequestFlow", () => {
           source={input.source}
           configuration={configuration}
           initialAnswers={input.initialAnswers}
+          initialTerm={input.initialTerm}
+          note={input.note}
           onClose={onClose}
           dependencies={dependencies}
         />

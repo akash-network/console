@@ -6,13 +6,14 @@ import { Server } from "lucide-react";
 
 import Layout from "@src/components/layout/Layout";
 import { ProvidersExplorer } from "@src/components/providers/ProvidersExplorer/ProvidersExplorer";
+import { ReservationProvidersTabs } from "@src/components/reservations/ReservationProvidersTabs";
 import { CustomNextSeo } from "@src/components/shared/CustomNextSeo";
 import { QueryKeys } from "@src/queries/queryKeys";
 import { domainName, UrlService } from "@src/utils/urlUtils";
 
 const BECOME_A_PROVIDER_URL = "https://akash.network/docs/providers/setup-and-installation/provider-playbook/";
 
-export const DEPENDENCIES = { Layout, CustomNextSeo, ProvidersExplorer, useIsFetching };
+export const DEPENDENCIES = { Layout, CustomNextSeo, ProvidersExplorer, ReservationProvidersTabs, useIsFetching };
 
 type Props = {
   dependencies?: typeof DEPENDENCIES;
@@ -45,7 +46,9 @@ export const ProvidersPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => 
 
         <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
           <div className="container px-4 md:px-6">
-            <d.ProvidersExplorer />
+            <d.ReservationProvidersTabs>
+              <d.ProvidersExplorer />
+            </d.ReservationProvidersTabs>
           </div>
         </div>
       </div>
