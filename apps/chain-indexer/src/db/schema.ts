@@ -544,6 +544,27 @@ export const AccountDistribution = cosmosSchema.table(
   t => [check("account_distribution_singleton_check", sql`${t.id} = 1`)]
 );
 
+/** The accounts that signed a transaction on a UTC day, folded from the transactions once the day has closed. */
+export const ActiveAccountDays = cosmosSchema.table(
+  "active_account_days",
+  {
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => Accounts.id),
+    day: date("day", { mode: "string" }).notNull()
+  },
+  t => [primaryKey({ columns: [t.accountId, t.day] }), index("active_account_days_day_idx").using("brin", t.day)]
+);
+
+/** How many accounts were active in the 1, 7 and 30 days ending with a UTC day, and how many of that day's had never signed before. */
+export const ActiveAccountCounts = cosmosSchema.table("active_account_counts", {
+  day: date("day", { mode: "string" }).primaryKey(),
+  daily: integer("daily").notNull(),
+  weekly: integer("weekly").notNull(),
+  monthly: integer("monthly").notNull(),
+  firstSeen: integer("first_seen").notNull()
+});
+
 /** Consensus (hex) addresses interned to small ids, so a block's signatures are kept as integer arrays rather than 40-character strings. */
 export const ConsensusAddresses = cosmosSchema.table(
   "consensus_addresses",

@@ -418,6 +418,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/active-accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List how many accounts were active per day, week and month */
+    get: operations["listActiveAccounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/messages": {
     parameters: {
       query?: never;
@@ -2123,6 +2140,49 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listActiveAccounts: {
+    parameters: {
+      query?: {
+        /** @description How many days back to go; a long period is thinned out to at most 366 points */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One entry per closed UTC day, oldest first. An account is active when it signs a transaction, so receiving tokens doesn't count */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * @description The first day with a count; null before any day is counted
+               * @example 2021-03-08
+               */
+              startsOn: string | null;
+              points: {
+                /** @example 2026-12-22 */
+                day: string;
+                /** @description Accounts that signed at least one transaction that day, failed ones included */
+                daily: number;
+                /** @description Accounts that did in the 7 days ending with that day */
+                weekly: number;
+                /** @description Accounts that did in the 30 days ending with that day */
+                monthly: number;
+                /** @description Accounts that signed for the first time ever since the point before, or on that day for the first point */
+                firstSeen: number;
+              }[];
+            };
+          };
+        };
       };
     };
   };

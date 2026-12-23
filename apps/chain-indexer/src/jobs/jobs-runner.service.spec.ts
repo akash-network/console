@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import { envSchema } from "@src/config/env.config";
 import type { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job";
+import type { ActiveAccountsJob } from "@src/jobs/active-accounts/active-accounts.job";
 import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
@@ -32,7 +33,7 @@ describe(JobsRunnerService.name, () => {
     expect(liveTally.run).toHaveBeenCalledTimes(2);
   });
 
-  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments, gpu prices and account ranks jobs at start and stops them on dispose", async () => {
+  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments, gpu prices, account ranks and active accounts jobs at start and stops them on dispose", async () => {
     const {
       runner,
       priceHistory,
@@ -45,13 +46,14 @@ describe(JobsRunnerService.name, () => {
       leaseMemoDeployments,
       gpuPrices,
       accountRanks,
+      activeAccounts,
       recorder
     } = setup({
       coinId: "akash-network"
     });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(10));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(11));
     await runner.dispose();
     await started;
 
@@ -65,6 +67,7 @@ describe(JobsRunnerService.name, () => {
     expect(leaseMemoDeployments.run).toHaveBeenCalledTimes(1);
     expect(gpuPrices.run).toHaveBeenCalledTimes(1);
     expect(accountRanks.run).toHaveBeenCalledTimes(1);
+    expect(activeAccounts.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -75,6 +78,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("lease-memo-deployments");
     expect(recorder.onStart).toHaveBeenCalledWith("gpu-prices");
     expect(recorder.onStart).toHaveBeenCalledWith("account-ranks");
+    expect(recorder.onStart).toHaveBeenCalledWith("active-accounts");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -142,6 +146,19 @@ describe(JobsRunnerService.name, () => {
     expect(accountRanks.run).toHaveBeenCalledTimes(2);
   });
 
+  it("counts the active accounts again after their own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, activeAccounts } = setup({ coinId: "", activeAccountsIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(activeAccounts.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -189,7 +206,8 @@ describe(JobsRunnerService.name, () => {
           "signature-pruning",
           "lease-memo-deployments",
           "gpu-prices",
-          "account-ranks"
+          "account-ranks",
+          "active-accounts"
         ]
       })
     );
@@ -219,6 +237,7 @@ describe(JobsRunnerService.name, () => {
           "lease-memo-deployments",
           "gpu-prices",
           "account-ranks",
+          "active-accounts",
           "archive-compaction"
         ]
       })
@@ -248,6 +267,7 @@ describe(JobsRunnerService.name, () => {
     leaseMemoDeploymentsIntervalMs?: number;
     gpuPricesIntervalMs?: number;
     accountRanksIntervalMs?: number;
+    activeAccountsIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -261,7 +281,8 @@ describe(JobsRunnerService.name, () => {
       VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS: input.signaturePruneIntervalMs,
       LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS: input.leaseMemoDeploymentsIntervalMs,
       GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs,
-      ACCOUNT_RANKS_INTERVAL_MS: input.accountRanksIntervalMs
+      ACCOUNT_RANKS_INTERVAL_MS: input.accountRanksIntervalMs,
+      ACTIVE_ACCOUNTS_INTERVAL_MS: input.activeAccountsIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -289,6 +310,8 @@ describe(JobsRunnerService.name, () => {
     gpuPrices.run.mockResolvedValue(undefined);
     const accountRanks = mock<AccountRanksJob>();
     accountRanks.run.mockResolvedValue(undefined);
+    const activeAccounts = mock<ActiveAccountsJob>();
+    activeAccounts.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -306,6 +329,7 @@ describe(JobsRunnerService.name, () => {
       leaseMemoDeployments,
       gpuPrices,
       accountRanks,
+      activeAccounts,
       archive,
       config,
       logger
@@ -324,6 +348,7 @@ describe(JobsRunnerService.name, () => {
       leaseMemoDeployments,
       gpuPrices,
       accountRanks,
+      activeAccounts,
       logger
     };
   }

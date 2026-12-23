@@ -3,6 +3,7 @@ import { inject, singleton } from "tsyringe";
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
 import { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job";
+import { ActiveAccountsJob } from "@src/jobs/active-accounts/active-accounts.job";
 import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
@@ -33,6 +34,7 @@ export class JobsRunnerService {
   readonly #leaseMemoDeployments: LeaseMemoDeploymentsJob;
   readonly #gpuPrices: GpuPricesJob;
   readonly #accountRanks: AccountRanksJob;
+  readonly #activeAccounts: ActiveAccountsJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -55,6 +57,7 @@ export class JobsRunnerService {
     @inject(LeaseMemoDeploymentsJob) leaseMemoDeployments: LeaseMemoDeploymentsJob,
     @inject(GpuPricesJob) gpuPrices: GpuPricesJob,
     @inject(AccountRanksJob) accountRanks: AccountRanksJob,
+    @inject(ActiveAccountsJob) activeAccounts: ActiveAccountsJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -71,6 +74,7 @@ export class JobsRunnerService {
     this.#leaseMemoDeployments = leaseMemoDeployments;
     this.#gpuPrices = gpuPrices;
     this.#accountRanks = accountRanks;
+    this.#activeAccounts = activeAccounts;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -163,6 +167,14 @@ export class JobsRunnerService {
       run: () => this.#accountRanks.run()
     });
     jobs.push("account-ranks");
+    scheduler.register({
+      name: "active-accounts",
+      intervalMs: this.#config.ACTIVE_ACCOUNTS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#activeAccounts.run(signal)
+    });
+    jobs.push("active-accounts");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

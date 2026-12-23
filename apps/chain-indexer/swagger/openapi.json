@@ -3116,6 +3116,98 @@
         }
       }
     },
+    "/v1/active-accounts": {
+      "get": {
+        "operationId": "listActiveAccounts",
+        "summary": "List how many accounts were active per day, week and month",
+        "tags": [
+          "Accounts"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 365,
+              "description": "How many days back to go; a long period is thinned out to at most 366 points",
+              "example": 365
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is thinned out to at most 366 points",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per closed UTC day, oldest first. An account is active when it signs a transaction, so receiving tokens doesn't count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "startsOn": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The first day with a count; null before any day is counted",
+                          "example": "2021-03-08"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "example": "2026-12-22"
+                              },
+                              "daily": {
+                                "type": "number",
+                                "description": "Accounts that signed at least one transaction that day, failed ones included"
+                              },
+                              "weekly": {
+                                "type": "number",
+                                "description": "Accounts that did in the 7 days ending with that day"
+                              },
+                              "monthly": {
+                                "type": "number",
+                                "description": "Accounts that did in the 30 days ending with that day"
+                              },
+                              "firstSeen": {
+                                "type": "number",
+                                "description": "Accounts that signed for the first time ever since the point before, or on that day for the first point"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "daily",
+                              "weekly",
+                              "monthly",
+                              "firstSeen"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "startsOn",
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/messages": {
       "get": {
         "operationId": "listAddressMessages",

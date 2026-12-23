@@ -2,8 +2,9 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { createApp } from "@src/app";
-import { AccountDistribution, AccountRanks, Accounts, NetworkInfo } from "@src/db/schema";
+import { AccountDistribution, AccountRanks, Accounts, ActiveAccountCounts, NetworkInfo } from "@src/db/schema";
 import type { GetAccountDistributionResponse, ListAccountsResponse } from "@src/http-schemas/accounts.schema";
+import type { ActiveAccounts } from "@src/http-schemas/active-accounts.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
@@ -67,6 +68,27 @@ describe("accounts router", () => {
     expect((await get("/v1/account-distribution")).status).toBe(404);
   });
 
+  it("lists how many accounts were active, day by day", async () => {
+    const { get, db } = await setup({ totals: [], supply: "1000" });
+    const counts = [
+      { day: "2026-12-20", daily: 5, weekly: 20, monthly: 60, firstSeen: 2 },
+      { day: "2026-12-21", daily: 6, weekly: 21, monthly: 61, firstSeen: 3 }
+    ];
+    await db.insert(ActiveAccountCounts).values(counts);
+
+    const whole = await get<{ data: ActiveAccounts }>("/v1/active-accounts");
+    const lastDay = await get<{ data: ActiveAccounts }>("/v1/active-accounts?days=1");
+
+    expect(whole.body.data).toEqual({ startsOn: "2026-12-20", points: counts });
+    expect(lastDay.body.data).toEqual({ startsOn: "2026-12-20", points: [counts[1]] });
+  });
+
+  it("lists no active accounts before a day is counted", async () => {
+    const { get } = await setup({ totals: [], supply: "1000" });
+
+    expect((await get<{ data: ActiveAccounts }>("/v1/active-accounts")).body.data).toEqual({ startsOn: null, points: [] });
+  });
+
   it("refuses a cursor that is not a rank", async () => {
     const { get } = await setup({ totals: [], supply: "1000" });
 
@@ -75,7 +97,7 @@ describe("accounts router", () => {
 
   async function setup(input: { totals: number[]; supply?: string }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
-    for (const table of [AccountRanks, AccountDistribution, NetworkInfo, Accounts]) {
+    for (const table of [ActiveAccountCounts, AccountRanks, AccountDistribution, NetworkInfo, Accounts]) {
       await db.delete(table);
     }
 
