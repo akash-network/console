@@ -133,7 +133,62 @@ describe(toMessageFields.name, () => {
         ]
       },
       { label: "Pubkey", fields: [{ label: "Type", value: "Pub key" }] },
-      { label: "Msg", fields: [{ label: "Feed", value: "akt" }] }
+      { label: "Msg", fields: [{ label: "feed", value: "akt" }] }
+    ]);
+  });
+
+  it("shows JSON kept in base64 as it is, without reading amounts into it", () => {
+    const inner = base64({ result: "AQ==" });
+
+    expect(
+      toMessageFields({
+        msg: base64({ price: COIN, cpu: { units: { val: "x" } }, tags: ["a", "b"], isFast: true, empty: {}, none: null, to: "akash1a", ibc_ack: inner })
+      })
+    ).toEqual([
+      {
+        label: "Msg",
+        fields: [
+          {
+            label: "price",
+            fields: [
+              { label: "denom", value: "uakt" },
+              { label: "amount", value: "25" }
+            ]
+          },
+          { label: "cpu", fields: [{ label: "units", fields: [{ label: "val", value: "x" }] }] },
+          {
+            label: "tags",
+            fields: [
+              { label: "0", value: "a" },
+              { label: "1", value: "b" }
+            ]
+          },
+          { label: "isFast", value: "Yes" },
+          { label: "to", value: { kind: "account", address: "akash1a" } },
+          { label: "ibc_ack", fields: [{ label: "result", value: "AQ==" }] }
+        ]
+      }
+    ]);
+  });
+
+  it("stops at a limit in JSON that is very deep or very long", () => {
+    const long = base64({ list: Array.from({ length: 10_000 }, () => "x") });
+    let field = toMessageFields({ msg: base64(nest(1_000)) })[0];
+    let depth = 0;
+    while ("fields" in field) {
+      field = field.fields[0];
+      depth++;
+    }
+
+    expect(depth).toBe(6);
+    expect(field).toEqual({ label: "a", value: "…" });
+    expect(toMessageFields({ msg: long })).toEqual([{ label: "Msg", value: `${long.slice(0, 300)}…` }]);
+  });
+
+  it("survives a resource amount that is not a number", () => {
+    expect(toMessageFields({ cpu: { units: { val: "*" } }, memory: { quantity: { val: Buffer.from("lots").toString("base64") } } })).toEqual([
+      { label: "Cpu", fields: [{ label: "Units", fields: [{ label: "Val", value: "*" }] }] },
+      { label: "Memory", fields: [{ label: "Quantity", fields: [{ label: "Val", value: "bG90cw==" }] }] }
     ]);
   });
 
@@ -175,3 +230,13 @@ describe(toEventFields.name, () => {
     ]);
   });
 });
+
+function base64(content: object) {
+  return Buffer.from(JSON.stringify(content)).toString("base64");
+}
+
+function nest(levels: number): object {
+  let value: object = { a: 1 };
+  for (let level = 1; level < levels; level++) value = { a: value };
+  return value;
+}

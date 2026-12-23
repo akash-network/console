@@ -1,7 +1,7 @@
 import type { Coin } from "@/lib/coins/coins";
 import { coinSymbol, parseCoins } from "@/lib/coins/coins";
 import type { MessageData } from "@/lib/messageData/messageData";
-import { isCoin, isRecord, parseBase64Json, readWrappedMessage } from "@/lib/messageData/messageData";
+import { decodeBase64, isCoin, isRecord, parseBase64Json, readWrappedMessage } from "@/lib/messageData/messageData";
 import type { SummaryPart } from "@/lib/messageSummary/messageSummary";
 import { messageTypeLabel } from "@/lib/messageTypes/messageTypes";
 import { formatBytes } from "@/lib/statsFormat/statsFormat";
@@ -10,6 +10,9 @@ export type MessageField = { label: string; value: SummaryPart } | { label: stri
 
 const MAX_TEXT_LENGTH = 300;
 const CPU_UNITS_PER_CORE = 1000;
+/** Anyone can put any JSON into a contract call or a packet, so how much of it is read has to end somewhere. */
+const MAX_PAYLOAD_LENGTH = 20_000;
+const MAX_PAYLOAD_DEPTH = 6;
 
 /** Everything a message holds as labelled values, whatever its type; empty values are left out. */
 export function toMessageFields(data: unknown): MessageField[] {
@@ -55,14 +58,31 @@ function toListFields(label: string, values: unknown[]): MessageField[] {
 }
 
 function toValueField(label: string, value: unknown): MessageField[] {
+  if (typeof value !== "string" || value === "") return toPlainField(label, value);
+
+  const payload = readPayload(value);
+  return payload ? toGroup(label, toPayloadFields(payload, 1)) : [{ label, value: toTextPart(value) }];
+}
+
+function readPayload(value: string): MessageData | undefined {
+  const payload = value.length <= MAX_PAYLOAD_LENGTH ? parseBase64Json(value) : undefined;
+  return isRecord(payload) ? payload : undefined;
+}
+
+/** Under the payload's own names and without reading amounts into it, since the chain does not vouch for what it says. */
+function toPayloadFields(payload: object, depth: number): MessageField[] {
+  return Object.entries(payload).flatMap(([label, value]) => {
+    const nested = typeof value === "string" ? readPayload(value) : value;
+    if (typeof nested !== "object" || nested === null) return toPlainField(label, value);
+
+    return depth < MAX_PAYLOAD_DEPTH ? toGroup(label, toPayloadFields(nested, depth + 1)) : [{ label, value: "…" }];
+  });
+}
+
+function toPlainField(label: string, value: unknown): MessageField[] {
   if (typeof value === "boolean") return [{ label, value: value ? "Yes" : "No" }];
   if (typeof value === "number") return [{ label, value: String(value) }];
-  if (typeof value !== "string" || value === "") return [];
-
-  const content = parseBase64Json(value);
-  if (isRecord(content)) return toGroup(label, toMessageFields(content));
-
-  return [{ label, value: toTextPart(value) }];
+  return typeof value === "string" && value !== "" ? [{ label, value: toTextPart(value) }] : [];
 }
 
 function toTextPart(value: string): SummaryPart {
@@ -89,7 +109,8 @@ function readAmount(key: string, value: MessageData): string | undefined {
 function readResourceValue(value: unknown): number | undefined {
   if (!isRecord(value) || typeof value.val !== "string") return undefined;
 
-  return Number(/^\d+$/.test(value.val) ? value.val : atob(value.val));
+  const digits = /^\d+$/.test(value.val) ? value.val : decodeBase64(value.val);
+  return digits && /^\d+$/.test(digits) ? Number(digits) : undefined;
 }
 
 /** Tells an amount from other text that starts with digits, such as a hash. */

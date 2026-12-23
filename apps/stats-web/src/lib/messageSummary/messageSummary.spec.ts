@@ -129,22 +129,6 @@ describe(describeMessage.name, () => {
       { sender: A, receiver: "osmo1b", token: COIN, sourceChannel: "channel-9" },
       "@akash1a sends 25uakt to `osmo1b` on another chain through channel-9"
     ],
-    ["MsgRecvPacket", { signer: B, packet: arriving(ARRIVED) }, "@akash1b delivers 25uakt from `osmo1b` on another chain to @akash1a"],
-    [
-      "MsgAcknowledgement",
-      { signer: B, packet: { data: base64(SENT) }, acknowledgement: base64({ result: "AQ==" }) },
-      "@akash1b confirms that another chain received 25uakt from @akash1a to `osmo1b`"
-    ],
-    [
-      "MsgAcknowledgement",
-      { signer: B, packet: { data: base64(SENT) }, acknowledgement: base64({ error: "no" }) },
-      "@akash1b confirms that another chain refused 25uakt from @akash1a to `osmo1b`"
-    ],
-    [
-      "MsgTimeout",
-      { signer: B, packet: { data: base64(SENT) } },
-      "@akash1b returns 25uakt to @akash1a, as the transfer to `osmo1b` on another chain took too long"
-    ],
     ["MsgCreateClient", { signer: A }, "@akash1a starts to keep track of another chain"],
     ["MsgUpdateClient", { signer: A, clientId: "07-tendermint-95" }, "@akash1a brings what Akash knows of another chain up to date, through 07-tendermint-95"],
     ["MsgUpgradeClient", { signer: A, clientId: "07-tendermint-95" }, "@akash1a follows the upgrade of another chain, through 07-tendermint-95"],
@@ -182,15 +166,68 @@ describe(describeMessage.name, () => {
     ).toBe("@akash1a submits proposal#354, “Upgrade”");
   });
 
-  it("does not pass another chain's token off as one of Akash's", () => {
-    const receive = (denom: string) => write(describeMessage({ type: "/x.MsgRecvPacket", data: { signer: B, packet: arriving({ ...ARRIVED, denom }) } }));
-    const confirm = (denom: string) =>
-      write(describeMessage({ type: "/x.MsgAcknowledgement", data: { signer: B, packet: { data: base64({ ...SENT, denom }) }, acknowledgement: "" } }));
+  describe("for a transfer between chains", () => {
+    const delivered = [event("recv_packet", "packet_sequence", "1"), event("fungible_token_packet", "success", "true")];
+    const refused = [event("recv_packet", "packet_sequence", "1"), event("fungible_token_packet", "success", "false")];
+    const confirmed = [event("acknowledge_packet", "packet_sequence", "1")];
+    const expired = [event("timeout_packet", "packet_sequence", "1")];
 
-    expect(receive("uakt")).toBe("@akash1b delivers [25 uakt] from `osmo1b` on another chain to @akash1a");
-    expect(receive("transfer/channel-7/uakt")).toBe("@akash1b delivers [25 uakt] from `osmo1b` on another chain to @akash1a");
-    expect(receive("transfer/channel-1/transfer/channel-3/uakt")).toBe("@akash1b delivers [25 uakt] from `osmo1b` on another chain to @akash1a");
-    expect(confirm("transfer/channel-9/uakt")).toBe("@akash1b confirms that another chain received [25 uakt] from @akash1a to `osmo1b`");
+    it("says how it ended", () => {
+      expect(receive(ARRIVED, delivered)).toBe("@akash1b delivers 25uakt from `osmo1b` on another chain to @akash1a");
+      expect(receive(ARRIVED, refused)).toBe("@akash1b brings 25uakt from `osmo1b` on another chain to @akash1a, but Akash refused it");
+      expect(confirm(SENT, { result: "AQ==" }, confirmed)).toBe("@akash1b confirms that another chain received 25uakt from @akash1a to `osmo1b`");
+      expect(confirm(SENT, { error: "no" }, confirmed)).toBe("@akash1b confirms that another chain refused 25uakt from @akash1a to `osmo1b`");
+      expect(timeOut(SENT, expired)).toBe("@akash1b returns 25uakt to @akash1a, as the transfer to `osmo1b` on another chain took too long");
+    });
+
+    it("repeats nothing a packet says that the chain did not act on", () => {
+      const relayed = "@akash1b passes on news from another chain";
+
+      expect(receive(ARRIVED, [])).toBe(relayed);
+      expect(receive(ARRIVED, delivered.slice(0, 1))).toBe(relayed);
+      expect(receive(ARRIVED, delivered.slice(1))).toBe(relayed);
+      expect(confirm(SENT, { result: "AQ==" }, [])).toBe(relayed);
+      expect(timeOut(SENT, [])).toBe(relayed);
+      expect(receive({ ...ARRIVED, amount: "all" }, delivered)).toBe(relayed);
+      expect(confirm({ ...SENT, denom: "" }, {}, confirmed)).toBe(relayed);
+      expect(timeOut({}, expired)).toBe(relayed);
+    });
+
+    it("does not pass another chain's token off as one of Akash's", () => {
+      const receivedAs = (denom: string) => receive({ ...ARRIVED, denom }, delivered);
+
+      expect(receivedAs("uakt")).toBe("@akash1b delivers 25 of another chain's token `uakt` from `osmo1b` on another chain to @akash1a");
+      expect(receivedAs("transfer/channel-7/uakt")).toContain("25 of another chain's token `transfer/channel-7/uakt`");
+      expect(receivedAs("transfer/channel-1/transfer/channel-3/uakt")).toContain("25 of another chain's token `transfer/channel-1/transfer/channel-3/uakt`");
+      expect(confirm({ ...SENT, denom: "transfer/channel-9/uakt" }, {}, confirmed)).toContain("25 of another chain's token `transfer/channel-9/uakt`");
+    });
+
+    it("does not pass an address on another chain off as an account on Akash", () => {
+      expect(receive({ ...ARRIVED, sender: A }, delivered)).toContain("from `akash1a` on another chain");
+      expect(confirm({ ...SENT, receiver: A }, {}, confirmed)).toContain("to `akash1a`");
+      expect(timeOut({ ...SENT, receiver: A }, expired)).toContain("the transfer to `akash1a`");
+      expect(receive({ ...ARRIVED, receiver: "pfm" }, delivered)).toContain("to `pfm`");
+    });
+
+    function receive(transfer: object, events: ReturnType<typeof event>[]) {
+      const packet = { sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
+      return write(describeMessage({ type: "/x.MsgRecvPacket", data: { signer: B, packet } }, events));
+    }
+
+    function confirm(transfer: object, acknowledgement: object, events: ReturnType<typeof event>[]) {
+      const data = { signer: B, packet: { data: base64(transfer) }, acknowledgement: base64(acknowledgement) };
+      return write(describeMessage({ type: "/x.MsgAcknowledgement", data }, events));
+    }
+
+    function timeOut(transfer: object, events: ReturnType<typeof event>[]) {
+      return write(describeMessage({ type: "/x.MsgTimeout", data: { signer: B, packet: { data: base64(transfer) } } }, events));
+    }
+  });
+
+  it("shortens a long provider address", () => {
+    expect(write(describeMessage({ type: "/x.MsgCreateProvider", data: { owner: A, hostUri: "h".repeat(200) } }))).toBe(
+      `@akash1a registers as a provider at \`${"h".repeat(120)}…\``
+    );
   });
 
   it("shortens a long proposal title", () => {
@@ -216,10 +253,7 @@ describe(describeMessage.name, () => {
     ["MsgCloseDeployment", { id: { owner: A } }],
     ["MsgAccountDeposit", { signer: B, id: { xid: "akash1a" }, deposit: { amount: COIN } }],
     ["MsgGrant", { granter: A, grantee: B, grant: {} }],
-    ["MsgCreateVestingAccount", { fromAddress: A, toAddress: B, amount: [COIN], endTime: "soon" }],
-    ["MsgRecvPacket", { signer: B, packet: { data: "" } }],
-    ["MsgRecvPacket", { signer: B, packet: arriving({ ...ARRIVED, amount: "all" }) }],
-    ["MsgTimeout", { signer: B, packet: { data: base64({ ...SENT, denom: "" }) } }]
+    ["MsgCreateVestingAccount", { fromAddress: A, toAddress: B, amount: [COIN], endTime: "soon" }]
   ])("has no sentence for %s when it does not know it or a part is missing", (name, data) => {
     expect(describeMessage({ type: `/module.v1.${name}`, data })).toBeUndefined();
   });
@@ -272,16 +306,12 @@ function base64(content: object) {
   return Buffer.from(JSON.stringify(content)).toString("base64");
 }
 
-function arriving(transfer: object) {
-  return { sourcePort: "transfer", sourceChannel: "channel-1", data: base64(transfer) };
-}
-
 function write(parts: SummaryPart[] | undefined) {
   return parts?.map(writePart).join("");
 }
 
 function writePart(part: SummaryPart) {
-  if (typeof part === "string") return /^\d+ \D+$/.test(part) && !part.includes("accounts") ? `[${part}]` : part;
+  if (typeof part === "string") return part;
 
   switch (part.kind) {
     case "account":

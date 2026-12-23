@@ -47,7 +47,15 @@ export function parseBase64Json(value: unknown): unknown {
   if (typeof value !== "string") return undefined;
 
   try {
-    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(value), character => character.charCodeAt(0))));
+    return JSON.parse(decodeBase64(value) ?? "");
+  } catch {
+    return undefined;
+  }
+}
+
+export function decodeBase64(value: string): string | undefined {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(value), character => character.charCodeAt(0)));
   } catch {
     return undefined;
   }
@@ -58,7 +66,7 @@ function toCamelCase(key: string) {
 }
 
 function isSplitInteger(value: MessageData): value is { low: number; high: number; unsigned: boolean } {
-  return Object.keys(value).length === 3 && typeof value.low === "number" && typeof value.high === "number" && typeof value.unsigned === "boolean";
+  return Object.keys(value).length === 3 && Number.isInteger(value.low) && Number.isInteger(value.high) && typeof value.unsigned === "boolean";
 }
 
 function joinInteger({ low, high, unsigned }: { low: number; high: number; unsigned: boolean }) {

@@ -23,7 +23,9 @@ describe(normalizeMessageData.name, () => {
       { low: 1, high: 2 },
       { low: "1", high: 2, unsigned: true },
       { low: 1, high: "2", unsigned: true },
-      { low: 1, high: 2, unsigned: 1 }
+      { low: 1, high: 2, unsigned: 1 },
+      { low: 1.5, high: 2, unsigned: true },
+      { low: 1, high: 2.5, unsigned: true }
     ]) {
       expect(normalizeMessageData(value)).toEqual(value);
     }

@@ -109,18 +109,27 @@ const DESCRIPTIONS = new Map<string, Describe>(
 
     MsgTransfer: data =>
       say`${account(data, "sender")} sends ${coins(data, "token")} to ${code(data.receiver)} on another chain through ${text(data.sourceChannel)}`,
-    MsgRecvPacket: data => {
-      const transfer = packetTransfer(data, false);
-      return say`${account(data, "signer")} delivers ${transfer?.coins} from ${transfer?.sender} on another chain to ${transfer?.receiver}`;
+    MsgRecvPacket: (data, events) => {
+      const { tokens, sender, receiver } = packetTransfer(data, "arriving");
+      const wasAccepted = eventAttribute(events, "fungible_token_packet", "success");
+      if (!tokens || !hasEvent(events, "recv_packet") || !wasAccepted) return describeRelay(data);
+
+      return wasAccepted === "true"
+        ? say`${account(data, "signer")} delivers ${tokens} from ${code(sender)} on another chain to ${accountOrText(receiver)}`
+        : say`${account(data, "signer")} brings ${tokens} from ${code(sender)} on another chain to ${accountOrText(receiver)}, but Akash refused it`;
     },
-    MsgAcknowledgement: data => {
-      const transfer = packetTransfer(data, true);
-      const wasRefused = isRecord(parseBase64Json(data.acknowledgement)) && readPath(parseBase64Json(data.acknowledgement), "error") !== undefined;
-      return say`${account(data, "signer")} confirms that another chain ${wasRefused ? "refused" : "received"} ${transfer?.coins} from ${transfer?.sender} to ${transfer?.receiver}`;
+    MsgAcknowledgement: (data, events) => {
+      const { tokens, sender, receiver } = packetTransfer(data, "sent");
+      if (!tokens || !hasEvent(events, "acknowledge_packet")) return describeRelay(data);
+
+      const wasRefused = readPath(parseBase64Json(data.acknowledgement), "error") !== undefined;
+      return say`${account(data, "signer")} confirms that another chain ${wasRefused ? "refused" : "received"} ${tokens} from ${accountOrText(sender)} to ${code(receiver)}`;
     },
-    MsgTimeout: data => {
-      const transfer = packetTransfer(data, true);
-      return say`${account(data, "signer")} returns ${transfer?.coins} to ${transfer?.sender}, as the transfer to ${transfer?.receiver} on another chain took too long`;
+    MsgTimeout: (data, events) => {
+      const { tokens, sender, receiver } = packetTransfer(data, "sent");
+      if (!tokens || !hasEvent(events, "timeout_packet")) return describeRelay(data);
+
+      return say`${account(data, "signer")} returns ${tokens} to ${accountOrText(sender)}, as the transfer to ${code(receiver)} on another chain took too long`;
     },
     MsgCreateClient: data => say`${account(data, "signer")} starts to keep track of another chain`,
     MsgUpdateClient: data => say`${account(data, "signer")} brings what Akash knows of another chain up to date, through ${text(data.clientId)}`,
@@ -181,12 +190,16 @@ function text(value: unknown): string | undefined {
 
 function code(value: unknown): SummaryPart | undefined {
   const content = text(value);
-  return content && { kind: "code", text: content };
+  return content && { kind: "code", text: shorten(content) };
 }
 
 function quote(value: unknown): string | undefined {
   const content = text(value);
-  return content && `“${content.length > MAX_QUOTED_LENGTH ? `${content.slice(0, MAX_QUOTED_LENGTH)}…` : content}”`;
+  return content && `“${shorten(content)}”`;
+}
+
+function shorten(content: string) {
+  return content.length > MAX_QUOTED_LENGTH ? `${content.slice(0, MAX_QUOTED_LENGTH)}…` : content;
 }
 
 function account(data: unknown, ...paths: string[]): SummaryPart | undefined {
@@ -261,32 +274,39 @@ function contractMethod(data: MessageData): string | undefined {
   return isRecord(call) ? Object.keys(call)[0] : undefined;
 }
 
-function packetTransfer(data: MessageData, isSentFromAkash: boolean) {
+function packetTransfer(data: MessageData, direction: "arriving" | "sent") {
   const transfer = parseBase64Json(readPath(data, "packet.data"));
-  if (!isRecord(transfer)) return undefined;
+  const returnPath = direction === "sent" ? "" : `${readPath(data, "packet.sourcePort")}/${readPath(data, "packet.sourceChannel")}/`;
 
-  return {
-    coins: transferredCoins(transfer, isSentFromAkash ? "" : `${readPath(data, "packet.sourcePort")}/${readPath(data, "packet.sourceChannel")}/`),
-    sender: accountOrForeign(transfer.sender),
-    receiver: accountOrForeign(transfer.receiver)
-  };
+  return { tokens: transferredCoins(transfer, returnPath), sender: readPath(transfer, "sender"), receiver: readPath(transfer, "receiver") };
 }
 
 /** Another chain can call its own token `uakt`, so only a token that is Akash's own, or returns the way it left, goes by its symbol here. */
-function transferredCoins({ denom, amount }: MessageData, returnPath: string): SummaryPart | undefined {
-  const path = text(denom);
+function transferredCoins(transfer: unknown, returnPath: string): SummaryPart[] | undefined {
+  const [path, amount] = [text(readPath(transfer, "denom")), text(readPath(transfer, "amount"))];
   const coin = { denom: path?.slice(returnPath.length), amount };
   if (!path || !isCoin(coin)) return undefined;
 
-  return path.startsWith(returnPath) && !coin.denom.includes("/") ? { kind: "coins", coins: [coin] } : `${coin.amount} ${path.split("/").at(-1)}`;
+  return path.startsWith(returnPath) && !coin.denom.includes("/")
+    ? [{ kind: "coins", coins: [coin] }]
+    : [`${coin.amount} of another chain's token `, { kind: "code", text: shorten(path) }];
 }
 
-function accountOrForeign(value: unknown): SummaryPart | undefined {
+/** For a packet the chain did not act on, often because another relayer was first: nothing then vouches for what the packet says. */
+function describeRelay(data: MessageData) {
+  return say`${account(data, "signer")} passes on news from another chain`;
+}
+
+function accountOrText(value: unknown): SummaryPart | undefined {
   return toAccount(text(value)) ?? code(value);
 }
 
 function describeHandshake(subject: "channel" | "connection", idField: string): Describe {
   return data => say`${account(data, "signer")} takes a step to open ${optional(say`${text(data[idField])}, `)}a ${subject} with another chain`;
+}
+
+function hasEvent(events: ExplorerEvent[], type: string) {
+  return events.some(event => event.type === type);
 }
 
 function eventAttribute(events: ExplorerEvent[], type: string, key: string): string | undefined {
