@@ -1,3 +1,4 @@
+import { MsgVote } from "cosmjs-types/cosmos/gov/v1beta1/tx";
 import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
@@ -200,6 +201,26 @@ describe(TransactionQueryService.name, () => {
 
     expect((await service.getByHash("CC".repeat(32)))?.events).toEqual([]);
     expect((await service.getByHash("EE".repeat(32)))?.events).toEqual([]);
+  });
+
+  it("adds what the messages of an authorized execution say next to their bytes", async () => {
+    const { service, db } = await setup();
+    const vote = Buffer.from(MsgVote.encode(MsgVote.fromPartial({ proposalId: 42n, voter: "akash1voter", option: 1 })).finish()).toString("base64");
+    const [exec] = await db.insert(MessageTypes).values({ type: "/cosmos.authz.v1beta1.MsgExec" }).returning();
+    await db.insert(Messages).values({
+      height: 3,
+      txIndex: 0,
+      index: 0,
+      typeId: exec.id,
+      body: { grantee: "akash1grantee", msgs: [{ typeUrl: "/cosmos.gov.v1beta1.MsgVote", value: vote, decoded: { voter: "akash1voter" } }] }
+    });
+
+    const transaction = await service.getByHash("CC".repeat(32));
+
+    expect(transaction?.messages[0].data).toEqual({
+      grantee: "akash1grantee",
+      msgs: [{ type_url: "/cosmos.gov.v1beta1.MsgVote", value: vote, decoded: { proposal_id: "42", voter: "akash1voter", option: "VOTE_OPTION_YES" } }]
+    });
   });
 
   it("returns null for a hash that is not indexed", async () => {

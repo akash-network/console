@@ -22,6 +22,7 @@ const EXPLORER_READS = [
   "getBlockSignatures",
   "getBlockStats",
   "listTransactions",
+  "getTransaction",
   "listTransactionDays",
   "listMessageTypes",
   "listAccounts",
