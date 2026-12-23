@@ -3648,6 +3648,308 @@
         }
       }
     },
+    "/v1/addresses/{address}/marketplace-totals": {
+      "get": {
+        "operationId": "listAddressMarketplaceTotals",
+        "summary": "Total what an address spends on deployments and earns as a provider",
+        "tags": [
+          "Addresses",
+          "Deployments",
+          "Providers"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's deployments and lease costs, and the earnings of its provider, by hardware and token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deployments": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "number"
+                            },
+                            "active": {
+                              "type": "number",
+                              "description": "Open ones that did not lose all of their leases"
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "active"
+                          ]
+                        },
+                        "spending": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "hardware": {
+                                "type": "string",
+                                "enum": [
+                                  "gpu",
+                                  "cpu"
+                                ],
+                                "description": "`gpu` when the leased resources include one"
+                              },
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "What the leases cost so far, in whole units, each from its creation to its close or to the latest block"
+                              },
+                              "leases": {
+                                "type": "number"
+                              },
+                              "activeLeases": {
+                                "type": "number"
+                              },
+                              "amountPerBlock": {
+                                "type": "string",
+                                "description": "What the active ones cost together with every block"
+                              }
+                            },
+                            "required": [
+                              "hardware",
+                              "denom",
+                              "amount",
+                              "leases",
+                              "activeLeases",
+                              "amountPerBlock"
+                            ]
+                          },
+                          "description": "One entry per hardware and denom, gpu first"
+                        },
+                        "provider": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "hostUri": {
+                              "type": "string"
+                            },
+                            "isRegistered": {
+                              "type": "boolean",
+                              "description": "False once the provider was deleted"
+                            },
+                            "earnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "hardware": {
+                                    "type": "string",
+                                    "enum": [
+                                      "gpu",
+                                      "cpu"
+                                    ],
+                                    "description": "`gpu` when the leased resources include one"
+                                  },
+                                  "denom": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string",
+                                    "description": "What the leases cost so far, in whole units, each from its creation to its close or to the latest block"
+                                  },
+                                  "leases": {
+                                    "type": "number"
+                                  },
+                                  "activeLeases": {
+                                    "type": "number"
+                                  },
+                                  "amountPerBlock": {
+                                    "type": "string",
+                                    "description": "What the active ones cost together with every block"
+                                  }
+                                },
+                                "required": [
+                                  "hardware",
+                                  "denom",
+                                  "amount",
+                                  "leases",
+                                  "activeLeases",
+                                  "amountPerBlock"
+                                ]
+                              },
+                              "description": "One entry per hardware and denom, gpu first"
+                            }
+                          },
+                          "required": [
+                            "hostUri",
+                            "isRegistered",
+                            "earnings"
+                          ],
+                          "description": "Null for an address that never registered a provider"
+                        }
+                      },
+                      "required": [
+                        "deployments",
+                        "spending",
+                        "provider"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/proposal-votes": {
+      "get": {
+        "operationId": "listAddressProposalVotes",
+        "summary": "List the votes an address cast on proposals",
+        "tags": [
+          "Addresses",
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's vote on each proposal, empty for an address that never voted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "community_spend",
+                              "parameter_change",
+                              "software_upgrade",
+                              "ibc_client",
+                              "contract",
+                              "other"
+                            ],
+                            "description": "What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "deposit_period",
+                              "voting_period",
+                              "passed",
+                              "rejected",
+                              "failed",
+                              "deposit_not_met"
+                            ],
+                            "description": "`failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it"
+                          },
+                          "vote": {
+                            "type": "object",
+                            "properties": {
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "option": {
+                                      "type": "string",
+                                      "enum": [
+                                        "yes",
+                                        "abstain",
+                                        "no",
+                                        "no_with_veto"
+                                      ]
+                                    },
+                                    "weight": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "option",
+                                    "weight"
+                                  ]
+                                }
+                              },
+                              "height": {
+                                "type": "number",
+                                "description": "The block of the voter's latest vote"
+                              },
+                              "datetime": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "options",
+                              "height",
+                              "datetime"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "kind",
+                          "status",
+                          "vote"
+                        ]
+                      },
+                      "description": "The latest vote of the address on each proposal it voted on, newest proposal first"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/balance-history": {
       "get": {
         "operationId": "listAddressBalanceHistory",

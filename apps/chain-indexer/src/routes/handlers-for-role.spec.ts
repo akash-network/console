@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   addressBalanceLedgerRouter,
   addressHoldingsRouter,
+  addressMarketplaceRouter,
   addressMessagesRouter,
+  addressProposalVotesRouter,
   addressTransactionsRouter,
   blocksRouter,
   deploymentBidsRouter,
@@ -50,6 +52,8 @@ describe(handlersForRole.name, () => {
       networkInfoRouter,
       addressMessagesRouter,
       addressHoldingsRouter,
+      addressMarketplaceRouter,
+      addressProposalVotesRouter,
       addressBalanceLedgerRouter,
       searchRouter,
       validatorsRouter,
