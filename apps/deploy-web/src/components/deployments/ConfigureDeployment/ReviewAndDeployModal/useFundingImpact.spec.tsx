@@ -170,6 +170,20 @@ describe(useFundingImpact.name, () => {
     expect(result.current).toMatchObject({ state: "not-enough-available", escrowUsd: 144, trialShortfall: null });
   });
 
+  it.each([50, 100])("keeps the target runway for a trial account that recharges on predicted spend with %d available", available => {
+    const { result } = setup({ isTrialing: true, overview: { available, autoReloadEnabled: true, autoReloadThreshold: null } });
+    expect(result.current).toMatchObject({ state: "not-enough-available", escrowUsd: 144, trialShortfall: null });
+  });
+
+  it("ends a trial account that recharges on predicted spend but has no card at the trial close", () => {
+    const { result } = setup({
+      isTrialing: true,
+      paymentMethod: null,
+      overview: { available: 100, autoReloadEnabled: true, autoReloadThreshold: null }
+    });
+    expect(result.current).toMatchObject({ state: "trial", escrowUsd: 100.5, trialShortfall: null });
+  });
+
   it("ends a trial account with a threshold but no card at the trial close", () => {
     const { result } = setup({ isTrialing: true, paymentMethod: null, overview: { available: 100, autoReloadThreshold: 10 } });
     expect(result.current).toMatchObject({ state: "trial", escrowUsd: 100.5, trialShortfall: null });
@@ -241,6 +255,7 @@ describe(useFundingImpact.name, () => {
     type Dependencies = typeof DEPENDENCIES;
     const overview = Object.assign(mock<AccountBalanceOverview>(), {
       available: 200,
+      autoReloadEnabled: typeof input.overview?.autoReloadThreshold === "number",
       autoReloadThreshold: null,
       isLoading: false,
       isError: false,

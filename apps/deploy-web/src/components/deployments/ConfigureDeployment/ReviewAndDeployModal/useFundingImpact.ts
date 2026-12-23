@@ -97,7 +97,8 @@ export function useFundingImpact({ rows, runtimeLimitHours, dependencies: d = DE
   const hasPaymentMethod = !!defaultPaymentMethod.data;
   const card = defaultPaymentMethod.data?.card;
 
-  const endsWithTheTrial = isTrialing && !(hasPaymentMethod && thresholdUsd !== null);
+  const buysCreditsAutomatically = hasPaymentMethod && overview.autoReloadEnabled;
+  const endsWithTheTrial = isTrialing && !buysCreditsAutomatically;
   const trialDurationHours = publicConfig.NEXT_PUBLIC_TRIAL_DEPLOYMENTS_DURATION_HOURS;
   const neededHours = endsWithTheTrial ? Math.min(fundedHours, trialDurationHours) : fundedHours;
   const requiredEscrowUsd = escrowFor(neededHours);
