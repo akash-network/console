@@ -3152,7 +3152,7 @@
     "/v1/network-info": {
       "get": {
         "operationId": "getNetworkInfo",
-        "summary": "Get the network's supply, staking pool, inflation, community pool and module params",
+        "summary": "Get the network's supply, staking pool, inflation, community pool, module params and software versions",
         "tags": [
           "Network"
         ],
@@ -3326,6 +3326,35 @@
                             }
                           },
                           "description": "Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out"
+                        },
+                        "software": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "chainId": {
+                              "type": "string",
+                              "example": "akashnet-2"
+                            },
+                            "akash": {
+                              "type": "string",
+                              "example": "2.4.1"
+                            },
+                            "cosmosSdk": {
+                              "type": "string",
+                              "example": "0.53.9-akash.0"
+                            },
+                            "cometBft": {
+                              "type": "string",
+                              "example": "0.38.26"
+                            }
+                          },
+                          "required": [
+                            "chainId",
+                            "akash",
+                            "cosmosSdk",
+                            "cometBft"
+                          ],
+                          "description": "What the queried node runs; null until the first snapshot that read it"
                         }
                       },
                       "required": [
@@ -3339,7 +3368,8 @@
                         "inflation",
                         "annualProvisions",
                         "communityPool",
-                        "params"
+                        "params",
+                        "software"
                       ]
                     }
                   },

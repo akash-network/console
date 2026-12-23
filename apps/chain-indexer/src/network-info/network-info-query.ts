@@ -17,13 +17,14 @@ import {
 } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { fromBase64, fromUtf8, toHex } from "@cosmjs/encoding";
 import { QueryTotalSupplyRequest, QueryTotalSupplyResponse } from "cosmjs-types/cosmos/bank/v1beta1/query";
+import { GetNodeInfoResponse } from "cosmjs-types/cosmos/base/tendermint/v1beta1/query";
 import { QueryCommunityPoolResponse } from "cosmjs-types/cosmos/distribution/v1beta1/query";
 import { QueryAnnualProvisionsResponse, QueryInflationResponse } from "cosmjs-types/cosmos/mint/v1beta1/query";
 import { QueryParamsResponse as SlashingRawParamsResponse } from "cosmjs-types/cosmos/slashing/v1beta1/query";
 import { QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
 
 import { decFromString, decToFixedString } from "@src/akash/dec";
-import type { FeeCoin, NetworkParams } from "@src/db/schema";
+import type { ChainSoftware, FeeCoin, NetworkParams } from "@src/db/schema";
 import type { Page } from "@src/staking/staking-query";
 import { formatDec } from "@src/staking/staking-query";
 
@@ -32,6 +33,7 @@ export const STAKING_POOL_PATH = "/cosmos.staking.v1beta1.Query/Pool";
 export const INFLATION_PATH = "/cosmos.mint.v1beta1.Query/Inflation";
 export const ANNUAL_PROVISIONS_PATH = "/cosmos.mint.v1beta1.Query/AnnualProvisions";
 export const COMMUNITY_POOL_PATH = "/cosmos.distribution.v1beta1.Query/CommunityPool";
+export const NODE_INFO_PATH = "/cosmos.base.tendermint.v1beta1.Service/GetNodeInfo";
 
 const PAGE_LIMIT = 1000n;
 
@@ -110,6 +112,24 @@ export function decodeAnnualProvisions(value: string | null): string {
 
 export function decodeCommunityPool(value: string | null): FeeCoin[] {
   return QueryCommunityPoolResponse.decode(bytesOf(value)).pool.map(({ denom, amount }) => ({ denom, amount: formatDec(amount || "0") }));
+}
+
+export function decodeSoftware(value: string | null): ChainSoftware {
+  const { defaultNodeInfo: node, applicationVersion: application } = GetNodeInfoResponse.decode(bytesOf(value));
+  if (!node || !application) {
+    throw new Error("The node does not say what it runs");
+  }
+
+  return {
+    chainId: node.network,
+    akash: withoutLeadingV(application.version),
+    cosmosSdk: withoutLeadingV(application.cosmosSdkVersion),
+    cometBft: withoutLeadingV(node.version)
+  };
+}
+
+function withoutLeadingV(version: string) {
+  return version.replace(/^v/, "");
 }
 
 /** The chain's bond denom, which the bonded ratio divides by the supply of. */

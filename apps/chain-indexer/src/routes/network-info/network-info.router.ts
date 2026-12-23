@@ -15,7 +15,7 @@ const getNetworkInfoRoute = createRoute({
   path: "/v1/network-info",
   // eslint-disable-next-line akash/operation-id-format
   operationId: "getNetworkInfo",
-  summary: "Get the network's supply, staking pool, inflation, community pool and module params",
+  summary: "Get the network's supply, staking pool, inflation, community pool, module params and software versions",
   tags: ["Network"],
   responses: {
     200: {
@@ -52,6 +52,7 @@ function toNetworkInfoResponse(snapshot: NetworkInfoSnapshot): GetNetworkInfoRes
     inflation: snapshot.inflation,
     annualProvisions: snapshot.annualProvisions,
     communityPool: snapshot.communityPool,
-    params: snapshot.params
+    params: snapshot.params,
+    software: snapshot.software
   };
 }

@@ -47,7 +47,8 @@ describe("GET /v1/network-info", () => {
         inflation: "0.040000000000000000",
         annualProvisions: "12042248122217.600000000000000000",
         communityPool: [{ denom: "uakt", amount: "5168318435630.542321180886201885" }],
-        params: { mint: { mint_denom: "uakt", blocks_per_year: "5256000" } }
+        params: { mint: { mint_denom: "uakt", blocks_per_year: "5256000" } },
+        software: null
       }
     });
   });

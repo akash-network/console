@@ -69,6 +69,7 @@ describe(NetworkInfoRepository.name, () => {
       annualProvisions: "12042248122217.6",
       communityPool: [{ denom: "uakt", amount: "5168318435630.542321180886201885" }],
       params: { staking: { bond_denom: "uakt", unbonding_time: "1814400s" }, bank: { default_send_enabled: true } },
+      software: { chainId: "akashnet-2", akash: "2.4.1", cosmosSdk: "0.53.9-akash.0", cometBft: "0.38.26" },
       ...overrides
     };
   }
