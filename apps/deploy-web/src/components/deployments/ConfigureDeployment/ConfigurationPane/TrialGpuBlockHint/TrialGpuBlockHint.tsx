@@ -30,6 +30,7 @@ export const TrialGpuBlockHint: FC<Props> = ({ isGpuLocked = false, dependencies
     <d.BlockedGpuAlternatives
       templateId={searchParams?.get("templateId") ?? undefined}
       placement="configure"
+      services={services}
       {...(isGpuLocked ? { isEveryGpuLocked: true } : {})}
     />
   );

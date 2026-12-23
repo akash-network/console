@@ -160,6 +160,15 @@ describe("FundingImpactReviewSection", () => {
     });
   });
 
+  it("says what the locked GPU costs in the sheet its Add Credits button opens for a trial", async () => {
+    const { openAddCredits } = setup({ impact: visible({ state: "not-enough-available" }), trialGpu: { hourlyPriceUsd: 3 } });
+
+    await userEvent.click(screen.getByRole("button", { name: /Escrow/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Credits" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ context: "review_funding_impact", trialGpu: { hourlyPriceUsd: 3 } }));
+  });
+
   function visible(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {
     return {
       kind: "visible",
@@ -176,7 +185,7 @@ describe("FundingImpactReviewSection", () => {
     };
   }
 
-  function setup(input: { impact: FundingImpact; runtimeLimitHours?: number }) {
+  function setup(input: { impact: FundingImpact; runtimeLimitHours?: number; trialGpu?: { hourlyPriceUsd?: number } }) {
     const openAddCredits = vi.fn();
     const useAddCredits: typeof DEPENDENCIES.useAddCredits = () => openAddCredits;
     const BalanceBreakdownBar: typeof DEPENDENCIES.BalanceBreakdownBar = ({ segments, threshold }) => (
@@ -198,6 +207,7 @@ describe("FundingImpactReviewSection", () => {
         <FundingImpactReviewSection
           impact={input.impact}
           runtimeLimitHours={input.runtimeLimitHours}
+          trialGpu={input.trialGpu}
           dependencies={{ useAddCredits, BalanceBreakdownBar, UsdValue, Link, Skeleton }}
         />
       )

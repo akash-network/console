@@ -124,7 +124,10 @@ export const ReviewAndDeployModal: FC<Props> = ({
    * Only deployable once every placement is selected and still has a live (priced) bid: a closed or stale
    * bid leaves a row unpriced and would fail at create-lease.
    */
-  const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const isEveryPlacementPriced = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount;
+  const canConfirm = isEveryPlacementPriced && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const hourlyPriceUsd = isEveryPlacementPriced && fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
+  const trialGpu = needsCreditsForGpu ? { hourlyPriceUsd } : undefined;
   const preventDefault = (e: Event) => e.preventDefault();
 
   /**
@@ -231,7 +234,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
             <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
           </div>
 
-          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} />
+          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -257,7 +260,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
               </Button>
             ) : needsCreditsForGpu ? (
-              <Button onClick={() => openAddCredits(GPU_CREDITS_REQUEST)}>Add credits to deploy</Button>
+              <Button onClick={() => openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu })}>Add credits to deploy</Button>
             ) : (
               <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
                 Confirm and deploy
@@ -270,6 +273,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
     </DialogV2>
   );
 };
+
+const HOURS_PER_DAY = 24;
 
 const GPU_CREDITS_REQUEST: AddCreditsRequest = {
   initialTab: "purchase",

@@ -83,6 +83,40 @@ describe(ReviewAndDeployModal.name, () => {
     expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "purchase", context: "review_trial_gpu_locked" }));
   });
 
+  it.each([
+    { case: "the picked bids cost", fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 }), hourlyPriceUsd: 3 },
+    { case: "nothing while their cost is unknown", fundingImpact: { kind: "loading" } as const, hourlyPriceUsd: undefined }
+  ])("opens the add credits sheet saying $case", async ({ fundingImpact, hourlyPriceUsd }) => {
+    const { openAddCredits } = setup({ hasGpu: true, isGpuLocked: true, fundingImpact });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd } }));
+  });
+
+  it("quotes no price in the add credits sheet while a placement is still unpriced", async () => {
+    const { openAddCredits } = setup({
+      hasGpu: true,
+      isGpuLocked: true,
+      pricedCount: 1,
+      totalCount: 2,
+      fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 })
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd: undefined } }));
+  });
+
+  it.each([
+    { case: "a trial on a locked GPU", isGpuLocked: true, trialGpu: { hourlyPriceUsd: 3 } },
+    { case: "an account that can deploy the GPU", isGpuLocked: false, trialGpu: undefined }
+  ])("tells the funding summary about the GPU only for $case", ({ isGpuLocked, trialGpu }) => {
+    const { FundingImpactReviewSection } = setup({ hasGpu: true, isGpuLocked, fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 }) });
+
+    expect(FundingImpactReviewSection.mock.lastCall?.[0].trialGpu).toEqual(trialGpu);
+  });
+
   it("does not claim trial coverage for a GPU deployment the trial doesn't include", () => {
     setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial", trialDurationHours: 12 }) });
 
@@ -391,11 +425,11 @@ describe(ReviewAndDeployModal.name, () => {
       </div>
     );
     const useFundingImpact = vi.fn<typeof DEPENDENCIES.useFundingImpact>(() => input.fundingImpact ?? { kind: "hidden" });
-    const FundingImpactReviewSection: typeof DEPENDENCIES.FundingImpactReviewSection = ({ impact, runtimeLimitHours }) => (
+    const FundingImpactReviewSection = vi.fn(({ impact, runtimeLimitHours }: Parameters<typeof DEPENDENCIES.FundingImpactReviewSection>[0]) => (
       <div data-testid="funding-impact-section">
         {impact.kind} · {runtimeLimitHours === undefined ? "no limit" : `limit ${runtimeLimitHours}`}
       </div>
-    );
+    ));
     const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({
       isRestricted: input.isTrialing ?? false,
       isWalletReady: input.isWalletReady ?? true,
@@ -471,7 +505,7 @@ describe(ReviewAndDeployModal.name, () => {
     const { rerender } = render(modal(input.runtimeLimitHours));
     const setRuntimeLimitHours = (runtimeLimitHours: number | undefined) => rerender(modal(runtimeLimitHours));
 
-    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits };
+    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits, FundingImpactReviewSection };
   }
 
   function visibleFundingImpact(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {

@@ -45,6 +45,69 @@ describe(AddCreditsSheet.name, () => {
     expect(screen.queryByText(/buy credits or redeem a coupon/i)).not.toBeInTheDocument();
   });
 
+  it("prices the locked GPU it was opened over and offers the way back to the trial", () => {
+    const { dependencies } = setup({ open: true, trialGpu: { hourlyPriceUsd: 1.5, isGpuOnlyPrice: true } });
+
+    expect(dependencies.TrialGpuOffer.mock.lastCall?.[0]).toMatchObject({ hourlyPriceUsd: 1.5, isGpuOnlyPrice: true, offersWayBack: true });
+  });
+
+  it("says nothing about GPUs when it was not opened over one", () => {
+    const { dependencies } = setup({ open: true });
+
+    expect(dependencies.TrialGpuOffer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { case: "while closed", open: false, canManageBilling: true },
+    { case: "to a member who cannot buy credits", open: true, canManageBilling: false }
+  ])("leaves the GPU price out $case", ({ open, canManageBilling }) => {
+    const { dependencies } = setup({ open, canManageBilling, trialGpu: {} });
+
+    expect(dependencies.TrialGpuOffer).not.toHaveBeenCalled();
+  });
+
+  it("drops the GPU price once the credits are bought", () => {
+    const TrialGpuOffer = () => <p>GPU price</p>;
+    const { purchase } = setup({ open: true, trialGpu: {}, dependencies: { TrialGpuOffer } });
+    expect(screen.getByText("GPU price")).toBeInTheDocument();
+
+    purchase(20);
+
+    expect(screen.queryByText("GPU price")).not.toBeInTheDocument();
+  });
+
+  it("withdraws the way back while a payment is being processed", () => {
+    const { dependencies } = setup({ open: true, trialGpu: {} });
+
+    act(() => dependencies.AddCreditsTabs.mock.lastCall![0].onProcessingChange?.(true));
+
+    expect(dependencies.TrialGpuOffer.mock.lastCall?.[0]).toMatchObject({ offersWayBack: false });
+  });
+
+  it("closes without a purchase and tracks the choice when the user goes back to the free trial", () => {
+    const onOpenChange = vi.fn();
+    const { dependencies, analyticsService, markAutoDeployStart } = setup({ open: true, trialGpu: {}, context: "trial_gpu_locked", onOpenChange });
+
+    act(() => dependencies.TrialGpuOffer.mock.lastCall![0].onBackToTrial());
+
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_trial_fallback_clicked", { category: "billing", context: "trial_gpu_locked" });
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_cancelled", { category: "billing", context: "trial_gpu_locked" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(markAutoDeployStart).toHaveBeenCalledWith("hello-world");
+  });
+
+  it("sends the way back to a one-click Hello World deployment", () => {
+    const { dependencies } = setup({ open: true, trialGpu: {} });
+
+    const { deploymentUrl } = dependencies.TrialGpuOffer.mock.lastCall![0];
+
+    expect(Object.fromEntries(new URL(deploymentUrl, "http://console").searchParams)).toEqual({
+      templateId: "hello-world",
+      "sdl-strategy": "default",
+      "bid-strategy": "auto"
+    });
+  });
+
   it("does not render the credits tabs while closed", () => {
     const { dependencies } = setup({ open: false });
 
@@ -444,6 +507,7 @@ describe(AddCreditsSheet.name, () => {
     leaseExistence?: { data?: boolean; isSuccess?: boolean; isError?: boolean };
     apiKeys?: { data?: ApiKeyResponse[]; isSuccess?: boolean; isError?: boolean };
     canManageBilling?: boolean;
+    trialGpu?: { hourlyPriceUsd?: number; isGpuOnlyPrice?: boolean };
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const analyticsService = mock<AnalyticsService>();
@@ -485,6 +549,7 @@ describe(AddCreditsSheet.name, () => {
         nextStepLabel={input.nextStepLabel}
         suggestFirstDeployment={input.suggestFirstDeployment}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}
+        trialGpu={input.trialGpu}
         dependencies={dependencies}
       />
     );

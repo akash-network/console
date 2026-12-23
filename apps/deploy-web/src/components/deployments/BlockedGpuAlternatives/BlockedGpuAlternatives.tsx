@@ -13,6 +13,8 @@ import { useServices } from "@src/context/ServicesProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
 import { useCoversOpeningDeposit } from "@src/hooks/useCoversOpeningDeposit/useCoversOpeningDeposit";
+import { useGpuHourlyPriceEstimate } from "@src/hooks/useGpuHourlyPriceEstimate/useGpuHourlyPriceEstimate";
+import type { ServiceType } from "@src/types";
 import type { AkashMlModel, BlockedGpuPlacement } from "./akashMlModels";
 import { buildAkashMlUrl, findAkashMlModel } from "./akashMlModels";
 
@@ -22,7 +24,8 @@ export const DEPENDENCIES = {
   useAddCredits,
   useCoversOpeningDeposit,
   useTrialRunnableModels,
-  useMarkAutoDeployStart
+  useMarkAutoDeployStart,
+  useGpuHourlyPriceEstimate
 };
 
 type AlternativeOption = "akashml" | "smaller_model" | "add_credits";
@@ -38,10 +41,12 @@ type Props = {
   templateId?: string;
   placement: BlockedGpuPlacement;
   isEveryGpuLocked?: boolean;
+  /** The deployment's services, read for the price of the GPUs they ask for. */
+  services?: ServiceType[];
   dependencies?: typeof DEPENDENCIES;
 };
 
-export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked = false, dependencies: d = DEPENDENCIES }: Props) {
+export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked = false, services, dependencies: d = DEPENDENCIES }: Props) {
   const headingId = useId();
   const { analyticsService, urlService } = d.useServices();
   const router = d.useRouter();
@@ -49,6 +54,7 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
   const coversOpeningDeposit = d.useCoversOpeningDeposit();
   const { models } = d.useTrialRunnableModels();
   const markAutoDeployStart = d.useMarkAutoDeployStart();
+  const hourlyPriceUsd = d.useGpuHourlyPriceEstimate(isEveryGpuLocked ? services : undefined);
   const akashMlModel = findAkashMlModel(templateId);
   const smallerModel = coversOpeningDeposit && !isEveryGpuLocked ? models[0] : undefined;
 
@@ -72,7 +78,13 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
     trackAlternativeClick("add_credits");
     openAddCredits(
       isEveryGpuLocked
-        ? { initialTab: "purchase", description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION, context: "trial_gpu_locked", suggestFirstDeployment: false }
+        ? {
+            initialTab: "purchase",
+            description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION,
+            context: "trial_gpu_locked",
+            suggestFirstDeployment: false,
+            trialGpu: { hourlyPriceUsd, isGpuOnlyPrice: true }
+          }
         : { initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false }
     );
   }

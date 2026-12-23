@@ -179,7 +179,15 @@ describe(TemplateDetail.name, () => {
     const { BlockedGpuAlternatives } = setup({ template: { deploy }, isTrialing });
 
     expect(BlockedGpuAlternatives.mock.calls.map(call => call[0])).toEqual(
-      offers ? [{ templateId: "akash-network-awesome-akash-comfyui", placement: "template_detail" }] : []
+      offers
+        ? [
+            {
+              templateId: "akash-network-awesome-akash-comfyui",
+              placement: "template_detail",
+              services: [expect.objectContaining({ image: "vllm/vllm-openai" })]
+            }
+          ]
+        : []
     );
   });
 
@@ -190,7 +198,16 @@ describe(TemplateDetail.name, () => {
     const { BlockedGpuAlternatives } = setup({ template: { deploy }, isTrialing: true, isTrialGpuDisabled: true });
 
     expect(BlockedGpuAlternatives.mock.calls.map(call => call[0])).toEqual(
-      offers ? [{ templateId: "akash-network-awesome-akash-comfyui", placement: "template_detail", isEveryGpuLocked: true }] : []
+      offers
+        ? [
+            {
+              templateId: "akash-network-awesome-akash-comfyui",
+              placement: "template_detail",
+              isEveryGpuLocked: true,
+              services: [expect.objectContaining({ profile: expect.objectContaining({ gpu: 1, gpuModels: [expect.objectContaining({ name: "rtx3060ti" })] }) })]
+            }
+          ]
+        : []
     );
   });
 

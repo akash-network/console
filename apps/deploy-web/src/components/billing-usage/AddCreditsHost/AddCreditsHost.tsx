@@ -42,6 +42,7 @@ export function AddCreditsHost({ dependencies: d = DEPENDENCIES }: { dependencie
       description={request?.description}
       deploymentDailyCostUsd={request?.deploymentDailyCostUsd}
       context={request?.context}
+      trialGpu={request?.trialGpu}
       nextStepLabel={request?.nextStepLabel}
       suggestFirstDeployment={request?.suggestFirstDeployment ?? !request?.nextStepLabel}
       onDone={closeSheetAfterPurchase}

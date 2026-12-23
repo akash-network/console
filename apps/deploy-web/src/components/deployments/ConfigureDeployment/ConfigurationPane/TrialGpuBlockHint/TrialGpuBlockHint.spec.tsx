@@ -17,19 +17,22 @@ describe(TrialGpuBlockHint.name, () => {
   it("offers the alternatives for the configured template once the deployment asks for a gpu the trial blocks", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", templateId: "akash-network-awesome-akash-Llama-3.3-70B" });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "akash-network-awesome-akash-Llama-3.3-70B", placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith(
+      { templateId: "akash-network-awesome-akash-Llama-3.3-70B", placement: "configure", services: expect.any(Array) },
+      expect.anything()
+    );
   });
 
   it("offers the alternatives without a template for a deployment that started from its own sdl", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "a100" });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure", services: expect.any(Array) }, expect.anything());
   });
 
   it("offers the alternatives without a template before the router has its search params", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", isRouterReady: false });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure", services: expect.any(Array) }, expect.anything());
   });
 
   it("stays out of the way of a gpu the trial can use", () => {
@@ -47,7 +50,20 @@ describe(TrialGpuBlockHint.name, () => {
   it("offers the locked-gpu alternatives for any gpu while every gpu is locked for the trial", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", templateId: "gemma-3-4b-v100", isGpuLocked: true });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith(
+      { templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true, services: expect.any(Array) },
+      expect.anything()
+    );
+  });
+
+  it("hands the alternatives the gpus the deployment asks for, so they can be priced", () => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", isGpuLocked: true });
+
+    expect(BlockedGpuAlternatives.mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({
+        services: [expect.objectContaining({ profile: expect.objectContaining({ gpuModels: [{ vendor: "nvidia", name: "v100" }] }) })]
+      })
+    );
   });
 
   it.each([
