@@ -38,6 +38,7 @@ export const HOSTILE_DESCRIPTION = [
   "[Discussion](https://github.com/akash-network/discussions/1) and [free tokens](javascript:document.title='owned')",
   "![Chart](https://tracker.example/chart.png)",
   "<img src='https://tracker.example/pixel.png' onerror=\"document.title='owned'\"><script>document.title='owned'</script>",
+  "<picture><source srcset='https://tracker.example/wide.png 1x, javascript:alert(1) 2x'><img src='https://tracker.example/narrow.png' alt='Wide chart'></picture>",
   "<iframe src='https://tracker.example/frame'></iframe><video src='https://tracker.example/video.mp4' autoplay></video>"
 ].join("\n\n");
 
