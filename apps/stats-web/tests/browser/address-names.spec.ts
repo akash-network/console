@@ -40,6 +40,13 @@ test.describe("Address names", () => {
     await expect(counterparty).toHaveAttribute("href", new RegExp(`/addresses/${UNUSED_ADDRESS}`));
     await expect(counterparty).toHaveAttribute("title", UNUSED_ADDRESS);
   });
+
+  test("marks the name of a validator, which picks its own", async ({ page }) => {
+    await nameAddresses(page, [{ address: UNUSED_ADDRESS, name: "Example Exchange", kind: "validator", source: null }]);
+    await page.goto(`/addresses/${HOLDER}/activity`);
+
+    await expect(page.getByRole("table", { name: "Activity" }).getByRole("link", { name: "Example Exchange (validator)" })).toBeVisible();
+  });
 });
 
 async function nameAddresses(page: Page, names: AddressName[]) {
