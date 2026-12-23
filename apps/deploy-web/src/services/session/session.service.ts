@@ -5,6 +5,7 @@ import { Err, Ok } from "ts-results";
 
 import { SUPPORT_EMAIL } from "@src/config/ui.config";
 import { Session } from "@src/lib/auth0";
+import { BROWSER_ID_COOKIE_NAME } from "@src/lib/browser-id/browser-id-cookie";
 import type { UserSettings } from "@src/types/user";
 import { fromBase64Url } from "../../utils/encoding";
 
@@ -86,6 +87,7 @@ export class SessionService {
     testingClientToken?: string;
     timezone?: string;
     referralCode?: string;
+    browserId?: string;
   }): Promise<
     Result<
       Session,
@@ -139,7 +141,11 @@ export class SessionService {
 
     if (result.ok) {
       const session = result.val;
-      const { userSettings } = await this.createLocalUser(result.val, { timezone: input.timezone, referralCode: input.referralCode });
+      const { userSettings } = await this.createLocalUser(result.val, {
+        timezone: input.timezone,
+        referralCode: input.referralCode,
+        browserId: input.browserId
+      });
       session.user = { ...session.user, nickname: userSettings.username };
       return Ok(session);
     }
@@ -231,11 +237,12 @@ export class SessionService {
    */
   async createLocalUser(
     session: Session,
-    browser: { timezone?: string; referralCode?: string } = {}
+    browser: { timezone?: string; referralCode?: string; browserId?: string } = {}
   ): Promise<{ userSettings: UserSettings; isNewUser: boolean }> {
     const user_metadata = session.user["https://console.akash.network/user_metadata"];
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${session.accessToken}`
+      Authorization: `Bearer ${session.accessToken}`,
+      ...(browser.browserId ? { cookie: `${BROWSER_ID_COOKIE_NAME}=${encodeURIComponent(browser.browserId)}` } : {})
     };
 
     const response = await this.#consoleApiHttpClient.post<{ data: UserSettings; isNewUser: boolean }>(

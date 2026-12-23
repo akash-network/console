@@ -104,6 +104,18 @@ describe("User registration", () => {
       expect(await container.resolve(RefusedSignupService).wasRecentlyRefused({ ...browser, ip: faker.internet.ipv4() })).toBe(false);
     });
 
+    it("records the browser id the new account signed up with, without handing it back", async () => {
+      const { register } = setup();
+      const browserId = faker.string.uuid();
+
+      const response = await register({}, undefined, { cookie: `unleash-session-id=${browserId}` });
+      const body = (await response.json()) as RegisteredUserBody;
+
+      expect(response.status).toBe(200);
+      expect(await userRepository.findById(body.data.id)).toMatchObject({ lastBrowserId: browserId });
+      expect(body.data).not.toHaveProperty("lastBrowserId");
+    });
+
     it("creates nothing new when the same user registers again", async () => {
       const { register } = setup();
       const first = (await (await register()).json()) as RegisteredUserBody;
@@ -166,7 +178,11 @@ describe("User registration", () => {
     vi.spyOn(container.resolve(NotificationService), "createDefaultChannel").mockResolvedValue(undefined);
     vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
 
-    const register = (body: { email?: string; emailVerified?: boolean } = {}, browser?: { ip: string; userAgent: string }) =>
+    const register = (
+      body: { email?: string; emailVerified?: boolean } = {},
+      browser?: { ip: string; userAgent: string },
+      extraHeaders: Record<string, string> = {}
+    ) =>
       app.request(
         "/v1/register-user",
         {
@@ -174,11 +190,12 @@ describe("User registration", () => {
           headers: {
             "Content-Type": "application/json",
             authorization: `Bearer ${token}`,
-            ...(browser ? { "cf-connecting-ip": browser.ip, "User-Agent": browser.userAgent } : {})
+            ...(browser ? { "cf-connecting-ip": browser.ip, "User-Agent": browser.userAgent } : {}),
+            ...extraHeaders
           },
           body: JSON.stringify({ wantedUsername, email: auth0User.email, emailVerified: auth0User.emailVerified, subscribedToNewsletter: false, ...body })
         },
-        browser ? { incoming: { socket: { remoteAddress: browser.ip, remotePort: 443, remoteFamily: "IPv4" } } } : undefined
+        { incoming: { socket: { remoteAddress: browser?.ip ?? faker.internet.ipv4(), remotePort: 443, remoteFamily: "IPv4" } } }
       );
 
     return { externalUserId, wantedUsername, register };

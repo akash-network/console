@@ -36,6 +36,20 @@ describe(AuthInterceptor.name, () => {
       expect(di.resolve(UserRepository).markAsActive).toHaveBeenCalledTimes(1);
     });
 
+    it("records the address, fingerprint and browser id the request came with", async () => {
+      const user = createUser();
+      const { di, callInterceptor } = setup({ user });
+
+      await callInterceptor();
+
+      expect(di.resolve(UserRepository).markAsActive).toHaveBeenCalledWith(user.id, {
+        throttleTimeSeconds: expect.any(Number),
+        ip: "127.0.0.1",
+        fingerprint: "123",
+        browserId: "3f2b1c9a-8d4e-4b7a-9c1d-5e6f7a8b9c0d"
+      });
+    });
+
     it("marks user as active again after 30 minutes", async () => {
       const { di, callInterceptor } = setup({ user: createUser() });
 
@@ -454,7 +468,8 @@ describe(AuthInterceptor.name, () => {
               var: {
                 clientInfo: {
                   ip: "127.0.0.1",
-                  fingerprint: "123"
+                  fingerprint: "123",
+                  browserId: "3f2b1c9a-8d4e-4b7a-9c1d-5e6f7a8b9c0d"
                 }
               }
             }

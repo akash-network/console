@@ -196,7 +196,8 @@ export class AuthInterceptor implements HonoInterceptor {
       await this.userRepository.markAsActive(userId, {
         throttleTimeSeconds: LAST_USER_ACTIVITY_THROTTLE_TIME_SECONDS,
         ip: httpContext?.var.clientInfo?.ip,
-        fingerprint: httpContext?.var.clientInfo?.fingerprint
+        fingerprint: httpContext?.var.clientInfo?.fingerprint,
+        browserId: httpContext?.var.clientInfo?.browserId
       });
     }
   }

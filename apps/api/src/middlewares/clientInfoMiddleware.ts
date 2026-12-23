@@ -3,6 +3,7 @@ import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import crypto from "crypto";
 import type { Context, Next } from "hono";
+import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 
 export type ClientInfoContextVariables = {
@@ -10,6 +11,7 @@ export type ClientInfoContextVariables = {
     ip: string;
     userAgent: string | undefined;
     fingerprint: string | undefined;
+    browserId: string | undefined;
     location: ClientLocation;
   };
 };
@@ -19,6 +21,10 @@ export type ClientLocation = {
   countryCode: string | undefined;
   regionCode: string | undefined;
 };
+
+/** The web app sets this cookie for feature flag stickiness, and it outlives a change of network. */
+const BROWSER_ID_COOKIE_NAME = "unleash-session-id";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let logger: LoggerService | undefined;
 export const clientInfoMiddleware = createMiddleware<{
@@ -43,6 +49,7 @@ export const clientInfoMiddleware = createMiddleware<{
       ip: ip,
       userAgent: userAgent,
       fingerprint: fingerprint,
+      browserId: readBrowserId(c),
       location: {
         countryCode: c.req.header("cf-ipcountry")?.trim().toUpperCase() || undefined,
         regionCode: c.req.header("cf-region-code")?.trim().toUpperCase() || undefined
@@ -55,3 +62,9 @@ export const clientInfoMiddleware = createMiddleware<{
     await next();
   }
 });
+
+function readBrowserId(c: Context): string | undefined {
+  const browserId = getCookie(c, BROWSER_ID_COOKIE_NAME)?.toLowerCase();
+
+  return browserId && UUID_PATTERN.test(browserId) ? browserId : undefined;
+}

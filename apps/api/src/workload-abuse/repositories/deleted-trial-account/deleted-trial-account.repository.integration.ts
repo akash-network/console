@@ -11,17 +11,18 @@ import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 
 describe(DeletedTrialAccountRepository.name, () => {
   describe("findByAnyHashSince", () => {
-    it("matches a record by its identity hash, its email hash or its fingerprint hash", async () => {
+    it("matches a record by its identity hash, its email hash, its fingerprint hash or its browser id hash", async () => {
       const { repository, record } = await setup();
       const since = subDays(new Date(), 1);
 
       const matches = await Promise.all([
-        repository.findByAnyHashSince({ identityHash: record.identityHash, emailHash: hash(), fingerprintHash: hash() }, since),
-        repository.findByAnyHashSince({ identityHash: hash(), emailHash: record.emailHash, fingerprintHash: hash() }, since),
-        repository.findByAnyHashSince({ identityHash: hash(), emailHash: hash(), fingerprintHash: record.fingerprintHash }, since)
+        repository.findByAnyHashSince({ identityHash: record.identityHash, emailHash: hash(), fingerprintHash: hash(), browserIdHash: hash() }, since),
+        repository.findByAnyHashSince({ identityHash: hash(), emailHash: record.emailHash, fingerprintHash: hash(), browserIdHash: hash() }, since),
+        repository.findByAnyHashSince({ identityHash: hash(), emailHash: hash(), fingerprintHash: record.fingerprintHash, browserIdHash: hash() }, since),
+        repository.findByAnyHashSince({ identityHash: hash(), emailHash: hash(), fingerprintHash: hash(), browserIdHash: record.browserIdHash }, since)
       ]);
 
-      expect(matches.map(found => found.map(row => row.id))).toEqual([[record.id], [record.id], [record.id]]);
+      expect(matches.map(found => found.map(row => row.id))).toEqual([[record.id], [record.id], [record.id], [record.id]]);
     });
 
     it("matches by fingerprint hash alone, and leaves out a record kept without one", async () => {
@@ -29,7 +30,7 @@ describe(DeletedTrialAccountRepository.name, () => {
       await recordAt(subHours(new Date(), 5), { fingerprintHash: null });
 
       const found = await repository.findByAnyHashSince(
-        { identityHash: null, emailHash: null, fingerprintHash: record.fingerprintHash },
+        { identityHash: null, emailHash: null, fingerprintHash: record.fingerprintHash, browserIdHash: null },
         subDays(new Date(), 1)
       );
 
@@ -60,15 +61,16 @@ describe(DeletedTrialAccountRepository.name, () => {
       const { repository } = await setup();
 
       await expect(
-        repository.findByAnyHashSince({ identityHash: hash(), emailHash: hash(), fingerprintHash: hash() }, subDays(new Date(), 1))
+        repository.findByAnyHashSince({ identityHash: hash(), emailHash: hash(), fingerprintHash: hash(), browserIdHash: hash() }, subDays(new Date(), 1))
       ).resolves.toEqual([]);
     });
 
     it("finds nothing without a hash to match, while records exist", async () => {
       const { repository, recordAt } = await setup();
-      await recordAt(new Date(), { identityHash: null, emailHash: null, fingerprintHash: null });
+      const noHashes = { identityHash: null, emailHash: null, fingerprintHash: null, browserIdHash: null };
+      await recordAt(new Date(), noHashes);
 
-      await expect(repository.findByAnyHashSince({ identityHash: null, emailHash: null, fingerprintHash: null }, subDays(new Date(), 1))).resolves.toEqual([]);
+      await expect(repository.findByAnyHashSince(noHashes, subDays(new Date(), 1))).resolves.toEqual([]);
     });
   });
 
@@ -152,10 +154,21 @@ describe(DeletedTrialAccountRepository.name, () => {
     const table = resolveTable("DeletedTrialAccounts");
     const repository = container.resolve(DeletedTrialAccountRepository);
 
-    async function recordAt(createdAt: Date, hashes: { identityHash?: string | null; emailHash?: string | null; fingerprintHash?: string | null } = {}) {
+    async function recordAt(
+      createdAt: Date,
+      hashes: { identityHash?: string | null; emailHash?: string | null; fingerprintHash?: string | null; browserIdHash?: string | null } = {}
+    ) {
       const [row] = await db
         .insert(table)
-        .values({ identityHash: hash(), emailHash: hash(), fingerprintHash: hash(), walletAddress: createAkashAddress(), ...hashes, createdAt })
+        .values({
+          identityHash: hash(),
+          emailHash: hash(),
+          fingerprintHash: hash(),
+          browserIdHash: hash(),
+          walletAddress: createAkashAddress(),
+          ...hashes,
+          createdAt
+        })
         .returning();
 
       return row;
@@ -173,7 +186,13 @@ describe(DeletedTrialAccountRepository.name, () => {
       repository,
       recordAt,
       findRecord,
-      record: { ...record, identityHash: record.identityHash!, emailHash: record.emailHash!, fingerprintHash: record.fingerprintHash! }
+      record: {
+        ...record,
+        identityHash: record.identityHash!,
+        emailHash: record.emailHash!,
+        fingerprintHash: record.fingerprintHash!,
+        browserIdHash: record.browserIdHash!
+      }
     };
   }
 });

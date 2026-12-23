@@ -231,6 +231,14 @@ describe("workload abuse env config", () => {
     expect(() => setup({ WORKLOAD_ABUSE_DELETED_TRIAL_MATCH_FINGERPRINT: "off" })).toThrow(/WORKLOAD_ABUSE_DELETED_TRIAL_MATCH_FINGERPRINT/);
   });
 
+  it("only reports a deleted trial account match by browser id unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE).toBe("report");
+    expect(setup({ WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: " " }).WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE).toBe("report");
+    expect(setup({ WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: "off" }).WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE).toBe("off");
+    expect(setup({ WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: "enforce" }).WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE).toBe("enforce");
+    expect(() => setup({ WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: "true" })).toThrow(/WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE/);
+  });
+
   it("posts the daily summary at 13:00 UTC unless another hour is set", () => {
     expect(setup().WORKLOAD_ABUSE_DAILY_SUMMARY_HOUR_UTC).toBe(13);
     expect(setup({ WORKLOAD_ABUSE_DAILY_SUMMARY_HOUR_UTC: " " }).WORKLOAD_ABUSE_DAILY_SUMMARY_HOUR_UTC).toBe(13);

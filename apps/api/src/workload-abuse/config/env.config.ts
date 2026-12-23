@@ -206,6 +206,8 @@ export const envSchema = z.object({
       .default("true")
       .transform(value => value === "true")
   ),
+  /** `report` grants the trial and only logs the refusal a match by browser id would have added. */
+  WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   WORKLOAD_ABUSE_DAILY_SUMMARY_HOUR_UTC: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(23).default(13)),
   /** `report` grants the trial and only logs the hold it would have placed; the hold needs the review window above to be set. */
   WORKLOAD_ABUSE_SIGNUP_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
