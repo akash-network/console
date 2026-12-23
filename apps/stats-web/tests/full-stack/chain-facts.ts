@@ -45,8 +45,8 @@ export const blocks = [PROPOSAL_HEIGHT, ...Array.from({ length: LAST_HEIGHT - FI
 
 export const transactions = blocks.flatMap(block => block.transactions);
 
-export const vote = findMessage(".MsgVote", MsgVote.decode);
-export const transfer = findMessage(".MsgTransfer", MsgTransfer.decode);
+export const vote = findMessage("/cosmos.gov.v1beta1.MsgVote", MsgVote.decode);
+export const transfer = findMessage("/ibc.applications.transfer.v1.MsgTransfer", MsgTransfer.decode);
 
 export const tally = QueryTallyResultResponse.decode(stateOf("/cosmos.gov.v1.Query/TallyResult")).tally;
 export const channels = QueryChannelsResponse.decode(stateOf("/ibc.core.channel.v1.Query/Channels")).channels;
@@ -54,12 +54,12 @@ export const activeValidators = QueryValidatorsResponse.decode(stateOf("/cosmos.
   .validators.filter(({ status }) => status === BondStatus.BOND_STATUS_BONDED)
   .sort((a, b) => Number(BigInt(b.tokens) - BigInt(a.tokens)));
 
-function findMessage<T>(typeName: string, decode: (value: Uint8Array) => T) {
+function findMessage<T>(typeUrl: string, decode: (value: Uint8Array) => T) {
   for (const { messages, ...transaction } of transactions) {
-    const message = messages.find(message => message.typeUrl.endsWith(typeName));
+    const message = messages.find(message => message.typeUrl === typeUrl);
     if (message) return { ...transaction, message: decode(message.value) };
   }
-  throw new Error(`No ${typeName} in the recorded blocks`);
+  throw new Error(`No ${typeUrl} in the recorded blocks`);
 }
 
 function stateOf(queryPath: string): Uint8Array {
