@@ -36,6 +36,14 @@ function recordedGpusOf(lease: ReservationLease): LeaseGpu[] {
   return [detected, offered].find(gpus => gpus.reduce((sum, gpu) => sum + gpu.count, 0) === lease.gpuAmount) ?? [];
 }
 
+/** A live GPU lease on a reserved provider with no recorded GPUs may hold reserved capacity, so how the reservations are shared can't be told. */
+export function hasUnrecordedReservedGpus(activeReservations: Pick<TeamReservation, "providerAddress">[], deployments: AllocatedDeployment[]): boolean {
+  const providers = new Set(activeReservations.map(reservation => reservation.providerAddress));
+  return deployments.some(deployment =>
+    deployment.leases.some(lease => isLeaseLive(lease) && providers.has(lease.provider) && (lease.gpuAmount ?? 0) > 0 && recordedGpusOf(lease).length === 0)
+  );
+}
+
 export type ReservedDeployment = { reservation: TeamReservation; gpuCount: number };
 
 export type AllocatedDeployment = { dseq: string; leases: ReservationLease[] };

@@ -4,7 +4,14 @@ import { mock } from "vitest-mock-extended";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
 import type { AllocatedDeployment } from "./reservedDeployments";
-import { allocateReservations, freeGpuCount, isReservationActive, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
+import {
+  allocateReservations,
+  freeGpuCount,
+  hasUnrecordedReservedGpus,
+  isReservationActive,
+  reservationProviderName,
+  reservedGpuCount
+} from "./reservedDeployments";
 
 describe("reservedDeployments", () => {
   describe(isReservationActive.name, () => {
@@ -131,6 +138,26 @@ describe("reservedDeployments", () => {
       ];
 
       expect(reservedGpuCount(RESERVATION, leases)).toBe(6);
+    });
+  });
+
+  describe(hasUnrecordedReservedGpus.name, () => {
+    it("is true when a live GPU lease on a reserved provider has no recorded GPUs", () => {
+      const unrecorded = { ...lease({ provider: "akash1provider", gpuAmount: 4 }), offeredGpus: undefined };
+      expect(hasUnrecordedReservedGpus([RESERVATION], [deployment("1", [lease({ provider: "akash1provider" })]), deployment("2", [unrecorded])])).toBe(true);
+    });
+
+    it("is false for recorded GPUs, closed or GPU-less leases, or leases on other providers", () => {
+      const unrecorded = (input: { provider: string; state?: string; gpuAmount?: number }) => ({ ...lease(input), offeredGpus: undefined });
+      const deployments = [
+        deployment("1", [lease({ provider: "akash1provider", gpuAmount: 4 })]),
+        deployment("2", [unrecorded({ provider: "akash1provider", gpuAmount: 4, state: "closed" })]),
+        deployment("3", [unrecorded({ provider: "akash1provider", gpuAmount: 0 })]),
+        deployment("4", [unrecorded({ provider: "akash1other", gpuAmount: 4 })])
+      ];
+
+      expect(hasUnrecordedReservedGpus([RESERVATION], deployments)).toBe(false);
+      expect(hasUnrecordedReservedGpus([], [deployment("5", [unrecorded({ provider: "akash1provider", gpuAmount: 4 })])])).toBe(false);
     });
   });
 

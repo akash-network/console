@@ -5,7 +5,7 @@ import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery"
 import type { LeaseDto } from "@src/types/deployment";
 import { useNow } from "./reservationFormat";
 import type { AllocatedDeployment, ReservedDeployment } from "./reservedDeployments";
-import { allocateReservations, isReservationActive } from "./reservedDeployments";
+import { allocateReservations, hasUnrecordedReservedGpus, isReservationActive } from "./reservedDeployments";
 
 export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useNow, useDeploymentsListQuery };
 
@@ -28,17 +28,22 @@ function useTeamActiveDeployments(dependencies: typeof DEPENDENCIES): { reservat
     { state: "active", search: "", skip: 0, limit: ACTIVE_DEPLOYMENTS_LIMIT },
     { enabled: reservations.length > 0 }
   );
-  if (!activeDeployments || activeDeployments.hasNextPage || (activeDeployments.total ?? 0) > activeDeployments.deployments.length)
+  if (
+    !activeDeployments ||
+    activeDeployments.isSearchTooBroad ||
+    activeDeployments.hasNextPage ||
+    (activeDeployments.total ?? 0) > activeDeployments.deployments.length
+  )
     return { reservations, deployments: undefined };
 
   const deployments = activeDeployments.deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }));
   return { reservations, deployments };
 }
 
-/** How the team's active deployments share its reservations; undefined until they load. */
+/** How the team's active deployments share its reservations; undefined until they load, or while a reserved provider's GPUs aren't all recorded. */
 export function useReservationAllocation(dependencies: typeof DEPENDENCIES = DEPENDENCIES): Map<string, ReservedDeployment> | undefined {
   const { reservations, deployments } = useTeamActiveDeployments(dependencies);
-  if (!reservations.length || !deployments) return undefined;
+  if (!reservations.length || !deployments || hasUnrecordedReservedGpus(reservations, deployments)) return undefined;
   return allocateReservations(reservations, deployments);
 }
 
@@ -51,6 +56,7 @@ export function useDeploymentReservation(
   const { reservations, deployments } = useTeamActiveDeployments(dependencies);
   if (!reservations.length || !deployments) return undefined;
 
-  const others = deployments.filter(deployment => deployment.dseq !== dseq);
-  return allocateReservations(reservations, [...others, { dseq, leases: leases ?? [] }]).get(dseq);
+  const all = [...deployments.filter(deployment => deployment.dseq !== dseq), { dseq, leases: leases ?? [] }];
+  if (hasUnrecordedReservedGpus(reservations, all)) return undefined;
+  return allocateReservations(reservations, all).get(dseq);
 }

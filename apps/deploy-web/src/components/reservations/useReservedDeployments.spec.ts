@@ -43,6 +43,21 @@ describe("useReservedDeployments", () => {
       expect(setup({ reservations: [RESERVATION], activeDeployments: deployments, total: 1 }).result.current.allocation?.size).toBe(1);
     });
 
+    it("is undefined when the list refused a search that broad, and empty usage when the page is empty", () => {
+      const deployments = [mock<ListedDeploymentDto>({ dseq: "5", leases: [gpuLease(8)] })];
+      expect(setup({ reservations: [RESERVATION], activeDeployments: deployments, isSearchTooBroad: true }).result.current.allocation).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], leases: [gpuLease(8)], isSearchTooBroad: true }).result.current.ofDeployment).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], activeDeployments: [] }).result.current.allocation?.size).toBe(0);
+    });
+
+    it("is undefined while a live GPU lease on a reserved provider has no recorded GPUs", () => {
+      const unrecorded = mock<ListedDeploymentDto>({ dseq: "5", leases: [unrecordedLease(8)] });
+      const recorded = mock<ListedDeploymentDto>({ dseq: "6", leases: [gpuLease(8)] });
+
+      expect(setup({ reservations: [RESERVATION], activeDeployments: [unrecorded, recorded] }).result.current.allocation).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], leases: [unrecordedLease(8)] }).result.current.ofDeployment).toBeUndefined();
+    });
+
     it("is undefined before the active deployments load or without an active reservation", () => {
       expect(setup({ reservations: [RESERVATION], activeDeployments: null }).result.current.allocation).toBeUndefined();
       expect(setup({ reservations: [UPCOMING] }).result.current.allocation).toBeUndefined();
@@ -89,11 +104,17 @@ describe("useReservedDeployments", () => {
     activeDeployments?: ListedDeploymentDto[] | null;
     hasNextPage?: boolean;
     total?: number | null;
+    isSearchTooBroad?: boolean;
   }) {
     const page =
       input.activeDeployments === null
         ? undefined
-        : { deployments: input.activeDeployments ?? [], total: input.total ?? null, hasNextPage: input.hasNextPage ?? false, isSearchTooBroad: false };
+        : {
+            deployments: input.activeDeployments ?? [],
+            total: input.total ?? null,
+            hasNextPage: input.hasNextPage ?? false,
+            isSearchTooBroad: input.isSearchTooBroad ?? false
+          };
     const useDeploymentsListQuery = vi.fn(() => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useDeploymentsListQuery>>(), { data: page }));
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
@@ -135,4 +156,8 @@ function gpuLease(gpuAmount: number) {
       recordedAt: "2026-12-01T00:00:00.000Z"
     }
   });
+}
+
+function unrecordedLease(gpuAmount: number) {
+  return Object.assign(mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount }), { offeredGpus: undefined, detectedGpus: undefined });
 }
