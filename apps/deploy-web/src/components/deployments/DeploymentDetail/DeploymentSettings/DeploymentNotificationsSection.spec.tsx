@@ -1,3 +1,5 @@
+import type { FC } from "react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -34,17 +36,29 @@ describe("DeploymentNotificationsSection", () => {
     expect(screen.queryByText(/Low-balance alerts/)).not.toBeInTheDocument();
   });
 
-  function setup(input: { isEnabled: boolean; isReserved?: boolean }) {
-    const DeploymentAlerts = vi.fn(() => <div>alerts</div>);
-    const deployment = mock<DeploymentDto>({ dseq: "1786440078202", state: "active" });
+  it("keeps the alerts form mounted, with what it holds, when the deployment turns out to be reserved", () => {
+    const { rerender, mounts } = setup({ isEnabled: true, isReserved: false });
 
-    render(
-      <DeploymentNotificationsSection
-        deployment={deployment}
-        isEnabled={input.isEnabled}
-        isReserved={input.isReserved}
-        dependencies={MockComponents(DEPENDENCIES, { DeploymentAlerts })}
-      />
+    rerender(true);
+
+    expect(screen.getByText("Low-balance alerts don't apply to reserved deployments.")).toBeInTheDocument();
+    expect(mounts).toHaveBeenCalledTimes(1);
+  });
+
+  function setup(input: { isEnabled: boolean; isReserved?: boolean }) {
+    const mounts = vi.fn();
+    const DeploymentAlerts: FC = () => {
+      useEffect(() => mounts(), []);
+      return <div>alerts</div>;
+    };
+    const deployment = mock<DeploymentDto>({ dseq: "1786440078202", state: "active" });
+    const dependencies = MockComponents(DEPENDENCIES, { DeploymentAlerts });
+
+    const view = render(
+      <DeploymentNotificationsSection deployment={deployment} isEnabled={input.isEnabled} isReserved={input.isReserved} dependencies={dependencies} />
     );
+    const rerender = (isReserved: boolean) =>
+      view.rerender(<DeploymentNotificationsSection deployment={deployment} isEnabled={input.isEnabled} isReserved={isReserved} dependencies={dependencies} />);
+    return { rerender, mounts };
   }
 });

@@ -29,13 +29,10 @@ export const DeploymentNotificationsSection: FC<DeploymentNotificationsSectionPr
     );
   }
 
-  const alerts = <d.DeploymentAlerts deployment={deployment} onStateChange={() => undefined} />;
-  if (!isReserved) return alerts;
-
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-muted-foreground">Low-balance alerts don&apos;t apply to reserved deployments.</p>
-      {alerts}
+      {isReserved && <p className="text-[13px] text-muted-foreground">Low-balance alerts don&apos;t apply to reserved deployments.</p>}
+      <d.DeploymentAlerts deployment={deployment} onStateChange={() => undefined} />
     </div>
   );
 };
