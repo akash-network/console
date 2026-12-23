@@ -4,7 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
 import type { DEPENDENCIES } from "./useReservedDeployments";
-import { useActiveReservations, useDeploymentReservation } from "./useReservedDeployments";
+import { useActiveReservations, useDeploymentReservation, useReservationAllocation } from "./useReservedDeployments";
 
 import { renderHook } from "@testing-library/react";
 
@@ -23,6 +23,21 @@ describe("useReservedDeployments", () => {
     it("lists none before the reservations load", () => {
       const { result } = setup({ reservations: undefined });
       expect(result.current.active).toEqual([]);
+    });
+  });
+
+  describe(useReservationAllocation.name, () => {
+    it("shares the reservation among all the team's active deployments", () => {
+      const deployments = [mock<ListedDeploymentDto>({ dseq: "5", leases: [gpuLease(8)] }), mock<ListedDeploymentDto>({ dseq: "6", leases: undefined })];
+      const { result } = setup({ reservations: [RESERVATION], activeDeployments: deployments });
+
+      expect(result.current.allocation?.get("5")).toEqual({ reservation: RESERVATION, gpuCount: 8 });
+      expect(result.current.allocation?.has("6")).toBe(false);
+    });
+
+    it("is undefined before the active deployments load or without an active reservation", () => {
+      expect(setup({ reservations: [RESERVATION], activeDeployments: null }).result.current.allocation).toBeUndefined();
+      expect(setup({ reservations: [UPCOMING] }).result.current.allocation).toBeUndefined();
     });
   });
 
@@ -77,7 +92,8 @@ describe("useReservedDeployments", () => {
 
     const rendered = renderHook(() => ({
       active: useActiveReservations(dependencies),
-      ofDeployment: useDeploymentReservation(DSEQ, input.leases, dependencies)
+      ofDeployment: useDeploymentReservation(DSEQ, input.leases, dependencies),
+      allocation: useReservationAllocation(dependencies)
     }));
     return { ...rendered, useDeploymentsListQuery };
   }

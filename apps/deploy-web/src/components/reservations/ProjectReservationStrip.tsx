@@ -4,25 +4,20 @@ import { Badge } from "@akashnetwork/ui/components";
 import { Server } from "lucide-react";
 import Link from "next/link";
 
-import type { ListedDeploymentDto } from "@src/types/deployment";
 import { UrlService } from "@src/utils/urlUtils";
 import { describeHardware } from "./reservationFormat";
-import { allocateReservations, freeGpuCount } from "./reservedDeployments";
-import { useActiveReservations } from "./useReservedDeployments";
+import { freeGpuCount } from "./reservedDeployments";
+import { useActiveReservations, useReservationAllocation } from "./useReservedDeployments";
 
-export const DEPENDENCIES = { useActiveReservations };
+export const DEPENDENCIES = { useActiveReservations, useReservationAllocation };
 
-type Props = { deployments: ListedDeploymentDto[]; dependencies?: typeof DEPENDENCIES };
+type Props = { dependencies?: typeof DEPENDENCIES };
 
-/** Free GPUs are a preview: they subtract only the deployments this page has loaded, each counted against one reservation of its provider. */
-export const ProjectReservationStrip: FC<Props> = ({ deployments, dependencies: d = DEPENDENCIES }) => {
+/** Free GPUs are a preview: they subtract the team's active deployments, each counted against one reservation of its provider, and show once those load. */
+export const ProjectReservationStrip: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
   const reservations = d.useActiveReservations();
+  const allocation = d.useReservationAllocation();
   if (!reservations.length) return null;
-
-  const allocation = allocateReservations(
-    reservations,
-    deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }))
-  );
 
   return (
     <div className="mb-4 space-y-2">
@@ -33,9 +28,11 @@ export const ProjectReservationStrip: FC<Props> = ({ deployments, dependencies: 
           </span>
           <span className="min-w-0 flex-1">
             <span className="font-semibold">{describeHardware(reservation)}</span>{" "}
-            <span className="text-muted-foreground">
-              · {freeGpuCount(reservation, allocation)} of {reservation.gpuCount} GPUs free now
-            </span>
+            {allocation && (
+              <span className="text-muted-foreground">
+                · {freeGpuCount(reservation, allocation)} of {reservation.gpuCount} GPUs free now
+              </span>
+            )}
           </span>
           <Badge variant="outline">Preview data</Badge>
           <Link href={UrlService.reservation(reservation.id)} className="text-[13px] underline-offset-4 hover:underline">

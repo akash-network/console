@@ -4,7 +4,7 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import type { LeaseDto } from "@src/types/deployment";
 import { useNow } from "./reservationFormat";
-import type { ReservedDeployment } from "./reservedDeployments";
+import type { AllocatedDeployment, ReservedDeployment } from "./reservedDeployments";
 import { allocateReservations, isReservationActive } from "./reservedDeployments";
 
 export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useNow, useDeploymentsListQuery };
@@ -21,22 +21,33 @@ export function useActiveReservations(dependencies: typeof DEPENDENCIES = DEPEND
   return reservations.filter(reservation => isReservationActive(reservation, now));
 }
 
+/** The team's active deployments, whatever page or search the screen shows; undefined until they load. */
+function useTeamActiveDeployments(dependencies: typeof DEPENDENCIES): { reservations: TeamReservation[]; deployments: AllocatedDeployment[] | undefined } {
+  const reservations = useActiveReservations(dependencies);
+  const { data: activeDeployments } = dependencies.useDeploymentsListQuery(
+    { state: "active", search: "", skip: 0, limit: ACTIVE_DEPLOYMENTS_LIMIT },
+    { enabled: reservations.length > 0 }
+  );
+  const deployments = activeDeployments?.deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }));
+  return { reservations, deployments };
+}
+
+/** How the team's active deployments share its reservations; undefined until they load. */
+export function useReservationAllocation(dependencies: typeof DEPENDENCIES = DEPENDENCIES): Map<string, ReservedDeployment> | undefined {
+  const { reservations, deployments } = useTeamActiveDeployments(dependencies);
+  if (!reservations.length || !deployments) return undefined;
+  return allocateReservations(reservations, deployments);
+}
+
 /** A deployment is on a reservation only once the team's other active deployments have loaded and left room for its GPUs. */
 export function useDeploymentReservation(
   dseq: string,
   leases: LeaseDto[] | null | undefined,
   dependencies: typeof DEPENDENCIES = DEPENDENCIES
 ): ReservedDeployment | undefined {
-  const reservations = useActiveReservations(dependencies);
-  const { data: activeDeployments } = dependencies.useDeploymentsListQuery(
-    { state: "active", search: "", skip: 0, limit: ACTIVE_DEPLOYMENTS_LIMIT },
-    { enabled: reservations.length > 0 }
-  );
+  const { reservations, deployments } = useTeamActiveDeployments(dependencies);
+  if (!reservations.length || !deployments) return undefined;
 
-  if (!reservations.length || !activeDeployments) return undefined;
-
-  const others = activeDeployments.deployments
-    .filter(deployment => deployment.dseq !== dseq)
-    .map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }));
+  const others = deployments.filter(deployment => deployment.dseq !== dseq);
   return allocateReservations(reservations, [...others, { dseq, leases: leases ?? [] }]).get(dseq);
 }

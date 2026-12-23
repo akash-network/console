@@ -109,12 +109,10 @@ describe("DeploymentsList", () => {
       expect(screen.getByRole("link", { name: /New deployment/ })).toBeInTheDocument();
     });
 
-    it("puts the team's reservation strip above the project's deployments, counting the page's deployments", () => {
-      const pageDeployments = [mock<ListedDeploymentDto>({ dseq: "1" })];
-      const { ProjectReservationStrip } = setup({ hasPageResults: true, pageDeployments }, { project });
+    it("puts the team's reservation strip above the project's deployments", () => {
+      setup({ hasPageResults: true, pageDeployments: [mock<ListedDeploymentDto>({ dseq: "1" })] }, { project });
 
       expect(within(screen.getByRole("region", { name: "Deployments" })).getByText("reservation strip")).toBeInTheDocument();
-      expect(ProjectReservationStrip.mock.lastCall?.[0]).toEqual({ deployments: pageDeployments });
     });
 
     it("keeps the project's own side column rather than the recent activity", () => {
@@ -725,7 +723,7 @@ describe("DeploymentsList", () => {
     const DeploymentsCollection = vi.fn((_props: DeploymentsCollectionProps) => <div>collection</div>);
     const DeploymentArchive = vi.fn(() => <div>archive</div>);
     const RecentActivity = vi.fn(() => <section aria-label="Recent activity" />);
-    const ProjectReservationStrip = vi.fn((_props: { deployments: ListedDeploymentDto[] }) => <p>reservation strip</p>);
+    const ProjectReservationStrip = vi.fn(() => <p>reservation strip</p>);
 
     render(
       <DeploymentsList

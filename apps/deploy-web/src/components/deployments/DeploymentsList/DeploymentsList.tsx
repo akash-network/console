@@ -258,11 +258,7 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
             {project ? (
               <ProjectScopeProvider value={project.id}>
                 <WithSideColumn aside={project.aside}>
-                  <LabelledDeployments
-                    label="Deployments"
-                    activeTotal={model.activeTotal}
-                    banner={<d.ProjectReservationStrip deployments={model.pageDeployments} />}
-                  >
+                  <LabelledDeployments label="Deployments" activeTotal={model.activeTotal} banner={<d.ProjectReservationStrip />}>
                     {content}
                   </LabelledDeployments>
                 </WithSideColumn>
