@@ -59,8 +59,12 @@ describe(searchTokenRows.name, () => {
 });
 
 describe(sumArrivedValue.name, () => {
-  it("counts only tokens from other chains, those without a price as nothing", () => {
-    expect(sumArrivedValue(toTokenListRows([AKT, ATOM, UNPRICED]))).toBe(12);
+  it("counts only tokens from other chains that have a price", () => {
+    expect(sumArrivedValue(toTokenListRows([AKT, ATOM, { ...ATOM, denom: "ibc/ATOM2" }, UNPRICED]))).toBe(24);
+  });
+
+  it("has no value rather than zero when none of them has a price", () => {
+    expect(sumArrivedValue(toTokenListRows([AKT, UNPRICED]))).toBeUndefined();
   });
 });
 

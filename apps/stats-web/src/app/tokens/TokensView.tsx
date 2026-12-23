@@ -103,7 +103,8 @@ function LoadedTokens({ tokens: { tokens, units, height, time } }: { tokens: Non
 
       <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
         A token goes by a name only when the public Cosmos chain registry lists the exact way it came to Akash, because anyone can give a token of their own a
-        known name. The same token that came another way is listed apart. Amounts of unnamed tokens are in their smallest unit.
+        known name. The same token that came another way is listed apart. Amounts of unnamed tokens are in their smallest unit. The value from other chains
+        leaves out tokens without a known price.
         {goneCount > 0 && ` ${formatNumber(goneCount)} more tokens came to Akash and have all left again.`} As of block {formatNumber(height)},{" "}
         {formatDateTime(Date.parse(time))}.
       </p>

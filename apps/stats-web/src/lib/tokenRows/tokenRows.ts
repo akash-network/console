@@ -29,9 +29,11 @@ export function searchTokenRows(rows: TokenListRow[], search: string): TokenList
   );
 }
 
-/** What all tokens from other chains are worth together, as far as they have a price. */
-export function sumArrivedValue(rows: TokenListRow[]): number {
-  return rows.filter(({ token }) => token.route.length > 0).reduce((total, { valueUsd }) => total + (valueUsd ?? 0), 0);
+/** What the tokens from other chains with a price are worth together; undefined when none has one, which is not the same as nothing. */
+export function sumArrivedValue(rows: TokenListRow[]): number | undefined {
+  const values = rows.flatMap(({ token, valueUsd }) => (token.route.length > 0 ? valueUsd ?? [] : []));
+
+  return values.length > 0 ? values.reduce((total, value) => total + value, 0) : undefined;
 }
 
 /** From the chain a token is from up to Akash. */
