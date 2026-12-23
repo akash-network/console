@@ -8,6 +8,7 @@ import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compa
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
+import { IbcTransfersJob } from "@src/jobs/ibc-transfers/ibc-transfers.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -39,6 +40,7 @@ export class JobsRunnerService {
   readonly #activeAccounts: ActiveAccountsJob;
   readonly #transactionDays: TransactionDaysJob;
   readonly #tokens: TokensJob;
+  readonly #ibcTransfers: IbcTransfersJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -64,6 +66,7 @@ export class JobsRunnerService {
     @inject(ActiveAccountsJob) activeAccounts: ActiveAccountsJob,
     @inject(TransactionDaysJob) transactionDays: TransactionDaysJob,
     @inject(TokensJob) tokens: TokensJob,
+    @inject(IbcTransfersJob) ibcTransfers: IbcTransfersJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -83,6 +86,7 @@ export class JobsRunnerService {
     this.#activeAccounts = activeAccounts;
     this.#transactionDays = transactionDays;
     this.#tokens = tokens;
+    this.#ibcTransfers = ibcTransfers;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -199,6 +203,14 @@ export class JobsRunnerService {
       run: signal => this.#tokens.run(signal)
     });
     jobs.push("tokens");
+    scheduler.register({
+      name: "ibc-transfers",
+      intervalMs: this.#config.IBC_TRANSFERS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#ibcTransfers.run(signal)
+    });
+    jobs.push("ibc-transfers");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

@@ -9,6 +9,7 @@ import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import type { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
+import type { IbcTransfersJob } from "@src/jobs/ibc-transfers/ibc-transfers.job";
 import type { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobsRunnerService } from "@src/jobs/jobs-runner.service";
 import type { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -35,7 +36,7 @@ describe(JobsRunnerService.name, () => {
     expect(liveTally.run).toHaveBeenCalledTimes(2);
   });
 
-  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments, gpu prices, account ranks, active accounts and transaction days jobs at start and stops them on dispose", async () => {
+  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments, gpu prices, account ranks, active accounts, transaction days, tokens and ibc transfers jobs at start and stops them on dispose", async () => {
     const {
       runner,
       priceHistory,
@@ -51,13 +52,14 @@ describe(JobsRunnerService.name, () => {
       activeAccounts,
       transactionDays,
       tokens,
+      ibcTransfers,
       recorder
     } = setup({
       coinId: "akash-network"
     });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(13));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(14));
     await runner.dispose();
     await started;
 
@@ -74,6 +76,7 @@ describe(JobsRunnerService.name, () => {
     expect(activeAccounts.run).toHaveBeenCalledTimes(1);
     expect(transactionDays.run).toHaveBeenCalledTimes(1);
     expect(tokens.run).toHaveBeenCalledTimes(1);
+    expect(ibcTransfers.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -87,6 +90,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("active-accounts");
     expect(recorder.onStart).toHaveBeenCalledWith("transaction-days");
     expect(recorder.onStart).toHaveBeenCalledWith("tokens");
+    expect(recorder.onStart).toHaveBeenCalledWith("ibc-transfers");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -193,6 +197,19 @@ describe(JobsRunnerService.name, () => {
     expect(tokens.run).toHaveBeenCalledTimes(2);
   });
 
+  it("folds the transfers with other chains again after their own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, ibcTransfers } = setup({ coinId: "", ibcTransfersIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(ibcTransfers.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -243,7 +260,8 @@ describe(JobsRunnerService.name, () => {
           "account-ranks",
           "active-accounts",
           "transaction-days",
-          "tokens"
+          "tokens",
+          "ibc-transfers"
         ]
       })
     );
@@ -276,6 +294,7 @@ describe(JobsRunnerService.name, () => {
           "active-accounts",
           "transaction-days",
           "tokens",
+          "ibc-transfers",
           "archive-compaction"
         ]
       })
@@ -308,6 +327,7 @@ describe(JobsRunnerService.name, () => {
     activeAccountsIntervalMs?: number;
     transactionDaysIntervalMs?: number;
     tokensIntervalMs?: number;
+    ibcTransfersIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -324,7 +344,8 @@ describe(JobsRunnerService.name, () => {
       ACCOUNT_RANKS_INTERVAL_MS: input.accountRanksIntervalMs,
       ACTIVE_ACCOUNTS_INTERVAL_MS: input.activeAccountsIntervalMs,
       TRANSACTION_DAYS_INTERVAL_MS: input.transactionDaysIntervalMs,
-      TOKENS_INTERVAL_MS: input.tokensIntervalMs
+      TOKENS_INTERVAL_MS: input.tokensIntervalMs,
+      IBC_TRANSFERS_INTERVAL_MS: input.ibcTransfersIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -358,6 +379,8 @@ describe(JobsRunnerService.name, () => {
     transactionDays.run.mockResolvedValue(undefined);
     const tokens = mock<TokensJob>();
     tokens.run.mockResolvedValue(undefined);
+    const ibcTransfers = mock<IbcTransfersJob>();
+    ibcTransfers.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -378,6 +401,7 @@ describe(JobsRunnerService.name, () => {
       activeAccounts,
       transactionDays,
       tokens,
+      ibcTransfers,
       archive,
       config,
       logger
@@ -399,6 +423,7 @@ describe(JobsRunnerService.name, () => {
       activeAccounts,
       transactionDays,
       tokens,
+      ibcTransfers,
       logger
     };
   }
