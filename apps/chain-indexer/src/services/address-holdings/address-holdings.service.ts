@@ -3,7 +3,7 @@ import { inject, singleton } from "tsyringe";
 
 import { AccountBalances, Accounts, Delegations, UnbondingDelegations, Validators } from "@src/db/schema";
 import type { AddressBalance, AddressDelegation, AddressUnbonding } from "@src/http-schemas/address-holdings.schema";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
 const STAKED_VALIDATOR_COLUMNS = {
@@ -25,8 +25,8 @@ export class AddressHoldingsService {
     this.#db = db;
   }
 
-  async listBalances(address: string): Promise<AddressBalance[]> {
-    return this.#db
+  async listBalances(address: string, executor: ChainDatabase | ChainTransaction = this.#db): Promise<AddressBalance[]> {
+    return executor
       .select({ denom: AccountBalances.denom, amount: sql<string>`${AccountBalances.amount}::text` })
       .from(AccountBalances)
       .innerJoin(Accounts, eq(Accounts.id, AccountBalances.accountId))
@@ -34,8 +34,8 @@ export class AddressHoldingsService {
       .orderBy(asc(AccountBalances.denom));
   }
 
-  async listDelegations(address: string): Promise<AddressDelegation[]> {
-    const rows = await this.#db
+  async listDelegations(address: string, executor: ChainDatabase | ChainTransaction = this.#db): Promise<AddressDelegation[]> {
+    const rows = await executor
       .select({
         operatorAddress: Delegations.validatorOperatorAddress,
         validator: STAKED_VALIDATOR_COLUMNS,
@@ -51,8 +51,8 @@ export class AddressHoldingsService {
     return rows.map(({ operatorAddress, validator, shares, amount }) => ({ validator: toStakedValidator(operatorAddress, validator), shares, amount }));
   }
 
-  async listUnbondings(address: string): Promise<AddressUnbonding[]> {
-    const rows = await this.#db
+  async listUnbondings(address: string, executor: ChainDatabase | ChainTransaction = this.#db): Promise<AddressUnbonding[]> {
+    const rows = await executor
       .select({
         operatorAddress: UnbondingDelegations.validatorOperatorAddress,
         validator: STAKED_VALIDATOR_COLUMNS,

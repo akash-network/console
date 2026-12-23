@@ -7,6 +7,7 @@ import type { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job"
 import type { ActiveAccountsJob } from "@src/jobs/active-accounts/active-accounts.job";
 import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
+import type { ExplorerCheckJob } from "@src/jobs/explorer-check/explorer-check.job";
 import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import type { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
 import type { IbcChannelsJob } from "@src/jobs/ibc-channels/ibc-channels.job";
@@ -55,13 +56,14 @@ describe(JobsRunnerService.name, () => {
       tokens,
       ibcTransfers,
       ibcChannels,
+      explorerCheck,
       recorder
     } = setup({
       coinId: "akash-network"
     });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(15));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(16));
     await runner.dispose();
     await started;
 
@@ -80,6 +82,7 @@ describe(JobsRunnerService.name, () => {
     expect(tokens.run).toHaveBeenCalledTimes(1);
     expect(ibcTransfers.run).toHaveBeenCalledTimes(1);
     expect(ibcChannels.run).toHaveBeenCalledTimes(1);
+    expect(explorerCheck.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -95,6 +98,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("tokens");
     expect(recorder.onStart).toHaveBeenCalledWith("ibc-transfers");
     expect(recorder.onStart).toHaveBeenCalledWith("ibc-channels");
+    expect(recorder.onStart).toHaveBeenCalledWith("explorer-check");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -227,6 +231,19 @@ describe(JobsRunnerService.name, () => {
     expect(ibcChannels.run).toHaveBeenCalledTimes(2);
   });
 
+  it("checks the explorer against the chain again after its own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, explorerCheck } = setup({ coinId: "", explorerCheckIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(explorerCheck.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -279,7 +296,8 @@ describe(JobsRunnerService.name, () => {
           "transaction-days",
           "tokens",
           "ibc-transfers",
-          "ibc-channels"
+          "ibc-channels",
+          "explorer-check"
         ]
       })
     );
@@ -314,6 +332,7 @@ describe(JobsRunnerService.name, () => {
           "tokens",
           "ibc-transfers",
           "ibc-channels",
+          "explorer-check",
           "archive-compaction"
         ]
       })
@@ -348,6 +367,7 @@ describe(JobsRunnerService.name, () => {
     tokensIntervalMs?: number;
     ibcTransfersIntervalMs?: number;
     ibcChannelsIntervalMs?: number;
+    explorerCheckIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -366,7 +386,8 @@ describe(JobsRunnerService.name, () => {
       TRANSACTION_DAYS_INTERVAL_MS: input.transactionDaysIntervalMs,
       TOKENS_INTERVAL_MS: input.tokensIntervalMs,
       IBC_TRANSFERS_INTERVAL_MS: input.ibcTransfersIntervalMs,
-      IBC_CHANNELS_INTERVAL_MS: input.ibcChannelsIntervalMs
+      IBC_CHANNELS_INTERVAL_MS: input.ibcChannelsIntervalMs,
+      EXPLORER_CHECK_INTERVAL_MS: input.explorerCheckIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -404,6 +425,8 @@ describe(JobsRunnerService.name, () => {
     ibcTransfers.run.mockResolvedValue(undefined);
     const ibcChannels = mock<IbcChannelsJob>();
     ibcChannels.run.mockResolvedValue(undefined);
+    const explorerCheck = mock<ExplorerCheckJob>();
+    explorerCheck.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -426,6 +449,7 @@ describe(JobsRunnerService.name, () => {
       tokens,
       ibcTransfers,
       ibcChannels,
+      explorerCheck,
       archive,
       config,
       logger
@@ -449,6 +473,7 @@ describe(JobsRunnerService.name, () => {
       tokens,
       ibcTransfers,
       ibcChannels,
+      explorerCheck,
       logger
     };
   }

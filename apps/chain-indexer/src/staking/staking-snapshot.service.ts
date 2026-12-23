@@ -5,7 +5,7 @@ import { inject, singleton } from "tsyringe";
 import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
 import { insertChunked } from "@src/db/insert-chunked";
 import type { FeeCoin } from "@src/db/schema";
-import { Delegations, UnbondingDelegations, Validators } from "@src/db/schema";
+import { Delegations, IndexerState, UnbondingDelegations, Validators } from "@src/db/schema";
 import { retryWithBackoff } from "@src/lib/retry-with-backoff/retry-with-backoff";
 import { AccountInterner } from "@src/pipeline/balance/account-interner.service";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
@@ -37,6 +37,9 @@ import {
 const SNAPSHOT_FETCH_CONCURRENCY = 2;
 const SNAPSHOT_QUERY_RETRIES = 5;
 const SNAPSHOT_QUERY_RETRY_BASE_MS = 1_000;
+
+/** The `indexer_state` stream that holds the height the stored stake was read at. */
+export const STAKING_SNAPSHOT_STREAM = "staking-snapshot";
 
 interface ValidatorRewards {
   outstandingRewards: FeeCoin[];
@@ -105,6 +108,7 @@ export class StakingSnapshotService {
       await this.#upsertValidators(tx, validators, rewards);
       await this.#replaceDelegations(tx, delegations, accountIds);
       await this.#replaceUnbonding(tx, unbonding, accountIds);
+      await this.#recordHeight(tx, height);
     });
 
     this.#logger.info({
@@ -114,6 +118,15 @@ export class StakingSnapshotService {
       delegations: delegations.length,
       unbonding: unbonding.length
     });
+  }
+
+  /** Overwrites rather than only moving forward, since the height has to be the one of the rows just written. */
+  async #recordHeight(tx: ChainTransaction, height: number): Promise<void> {
+    const state = { lastHeight: height, updatedAt: new Date() };
+    await tx
+      .insert(IndexerState)
+      .values({ stream: STAKING_SNAPSHOT_STREAM, ...state })
+      .onConflictDoUpdate({ target: IndexerState.stream, set: state });
   }
 
   /** A validator's delegations, unbonding entries and rewards fetched concurrently; all are read-only and pinned to `height`. */
