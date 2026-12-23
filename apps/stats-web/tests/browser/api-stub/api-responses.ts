@@ -1,3 +1,4 @@
+import { ACCOUNT_RESPONSES } from "./accounts";
 import { ADDRESS_RESPONSES } from "./addresses";
 import { PROPOSAL_RESPONSES } from "./proposals";
 import { EXPLORER_VALIDATOR_RESPONSES } from "./validators";
@@ -125,6 +126,7 @@ const DASHBOARD_DATA: DashboardData = {
 };
 
 export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchParams) => object)> = {
+  ...ACCOUNT_RESPONSES,
   ...ADDRESS_RESPONSES,
   ...PROPOSAL_RESPONSES,
   ...EXPLORER_VALIDATOR_RESPONSES,

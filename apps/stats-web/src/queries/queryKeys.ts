@@ -27,6 +27,10 @@ export class QueryKeys {
   static getAddressMarketplaceTotalsKey = (address: string) => ["EXPLORER_ADDRESSES", address, "MARKETPLACE_TOTALS"];
   static getAddressProposalVotesKey = (address: string) => ["EXPLORER_ADDRESSES", address, "PROPOSAL_VOTES"];
   static getAddressHoldingsKey = (address: string) => ["EXPLORER_ADDRESSES", address, "HOLDINGS"];
+  static getAccountsKey = () => ["EXPLORER_ACCOUNTS"];
+  static getAccountDistributionKey = () => ["EXPLORER_ACCOUNTS", "DISTRIBUTION"];
+  static getActiveAccountsKey = (days: number) => ["EXPLORER_ACTIVE_ACCOUNTS", days];
+  static getAddressNamesKey = () => ["EXPLORER_ADDRESS_NAMES"];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];
   static getProposalVotesKey = (id: number, option: string | undefined) => ["PROPOSALS", id, "VOTES", option];

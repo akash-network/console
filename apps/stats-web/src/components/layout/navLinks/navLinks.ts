@@ -11,7 +11,7 @@ export type NavLink = {
 const EXPLORER_NAV_LINK: NavLink = {
   title: "Explorer",
   href: "/explorer",
-  activePaths: ["/explorer", "/proposals", "/blocks", "/transactions", "/validators", "/addresses"],
+  activePaths: ["/explorer", "/proposals", "/blocks", "/transactions", "/validators", "/accounts", "/addresses"],
   featureFlag: "block_explorer"
 };
 
@@ -32,7 +32,8 @@ export const EXPLORER_SECTION_LINKS: NavLink[] = [
   { title: "Proposals", href: "/proposals", activePaths: ["/proposals"] },
   { title: "Blocks", href: "/blocks", activePaths: ["/blocks"] },
   { title: "Transactions", href: "/transactions", activePaths: ["/transactions"] },
-  { title: "Validators", href: "/validators", activePaths: ["/validators"] }
+  { title: "Validators", href: "/validators", activePaths: ["/validators"] },
+  { title: "Accounts", href: "/accounts", activePaths: ["/accounts", "/addresses"] }
 ];
 
 export function selectNavLinks(enabledFlags: Partial<Record<FeatureFlag, boolean>>) {
