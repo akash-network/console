@@ -24,7 +24,11 @@ export function ActivityEntryContent({ entry, actorName }: { entry: ActivityEntr
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="break-words text-sm font-medium leading-5">{entry.title}</span>
         {entry.detail && <span className="break-words text-xs text-muted-foreground">{entry.detail}</span>}
-        {entry.changeSummary && <span className="break-words text-[11px] leading-4 text-muted-foreground/80">{entry.changeSummary}</span>}
+        {entry.changeSummary && (
+          <span className="line-clamp-2 break-words text-[11px] leading-4 text-muted-foreground/80" title={entry.changeSummary}>
+            {entry.changeSummary}
+          </span>
+        )}
         <span className="text-xs text-muted-foreground">{formatDistanceToNowStrict(new Date(entry.createdAt), { addSuffix: true })}</span>
       </span>
     </>

@@ -75,16 +75,33 @@ function imageClauseOf(image: string, previousImage: string | undefined): string
     return `set the image to ${shortImageOf(image)}`;
   }
 
-  const nameOf = shortImageOf(previousImage) === shortImageOf(image) ? (reference: string) => reference : shortImageOf;
+  const [previousName, name] = shortImagePairOf(previousImage, image);
 
-  return `changed the image from ${nameOf(previousImage)} to ${nameOf(image)}`;
+  return previousName === name ? `changed the image from ${previousImage} to ${image}` : `changed the image from ${previousName} to ${name}`;
+}
+
+function shortImagePairOf(previousImage: string, image: string): [string, string] {
+  const repository = repositoryOf(image);
+  if (repositoryOf(previousImage) !== repository) return [shortImageOf(previousImage), shortImageOf(image)];
+
+  const repositoryPath = repository.slice(0, repository.lastIndexOf("/") + 1);
+
+  return [shortImageOf(previousImage).replace(repositoryPath, ""), shortImageOf(image).replace(repositoryPath, "")];
+}
+
+function repositoryOf(image: string): string {
+  return image.split("@")[0].replace(/:[^/]*$/, "");
 }
 
 /** A digest-pinned reference, as Git deployments write, runs past 100 characters, so it is named the way `docker images` names an image ID. */
 function shortImageOf(image: string): string {
   const digest = image.match(/@sha256:([0-9a-f]{12})[0-9a-f]{52}$/)?.[1];
 
-  return digest ? `sha256:${digest}` : image;
+  return digest ? `sha256:${digest}` : withShortTagCommitHash(image);
+}
+
+function withShortTagCommitHash(image: string): string {
+  return image.replace(/(:(?:[\w.-]*[_.-])?[0-9a-f]{7})[0-9a-f]{33}$/, "$1");
 }
 
 function joinedClauses(clauses: string[]): string {
