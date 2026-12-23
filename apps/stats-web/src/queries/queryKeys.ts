@@ -22,6 +22,8 @@ export class QueryKeys {
   static getValidatorStakeChangesKey = (operatorAddress: string, type: string | undefined) => ["EXPLORER_VALIDATORS", operatorAddress, "STAKE_CHANGES", type];
   static getValidatorPowerHistoryKey = (operatorAddress: string, days: number) => ["EXPLORER_VALIDATORS", operatorAddress, "POWER_HISTORY", days];
   static getPowerHistoryKey = (days: number) => ["VALIDATOR_POWER_HISTORY", days];
+  static getAddressBalanceDaysKey = (address: string, denom: string, days: number) => ["EXPLORER_ADDRESSES", address, "BALANCE_DAYS", denom, days];
+  static getAddressActivityKey = (address: string, query: object) => ["EXPLORER_ADDRESSES", address, "ACTIVITY", query];
   static getAddressHoldingsKey = (address: string) => ["EXPLORER_ADDRESSES", address, "HOLDINGS"];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];

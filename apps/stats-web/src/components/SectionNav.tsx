@@ -10,7 +10,7 @@ interface Section<T extends string> {
 /** Switches between the parts of a detail page, each of which has its own address. */
 export function SectionNav<T extends string>({ label, sections, current }: { label: string; sections: Array<Section<T>>; current: T }) {
   return (
-    <nav aria-label={label} className="flex gap-5 border-b text-[13px] font-medium">
+    <nav aria-label={label} className="flex gap-5 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b text-[13px] font-medium">
       {sections.map(({ section, label, href }) => (
         <Link
           key={section}

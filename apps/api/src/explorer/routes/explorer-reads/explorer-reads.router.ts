@@ -17,6 +17,8 @@ type ReadName = keyof typeof operations.v1;
 type Read = (input: Record<string, string>, options: { signal: AbortSignal }) => Promise<unknown>;
 
 const EXPLORER_READS = [
+  "listAddressBalanceDays",
+  "listAddressBalanceHistory",
   "listAddressHoldings",
   "listProposals",
   "getProposal",

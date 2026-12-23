@@ -6,6 +6,7 @@ import {
   formatAgo,
   formatAkt,
   formatAktChange,
+  formatAxisAmount,
   formatBytes,
   formatCompact,
   formatCountTick,
@@ -227,6 +228,15 @@ describe("statsFormat", () => {
   describe(formatMonth.name, () => {
     it("gives the month and year in UTC", () => {
       expect(formatMonth(Date.UTC(2026, 9, 1))).toBe("Oct 2026");
+    });
+  });
+
+  describe(formatAxisAmount.name, () => {
+    it("keeps small ticks apart and shortens large ones", () => {
+      expect(formatAxisAmount(0.012345)).toBe("0.0123");
+      expect(formatAxisAmount(99.94)).toBe("99.9");
+      expect(formatAxisAmount(100)).toBe("100");
+      expect(formatAxisAmount(-2_381_673)).toBe("-2.38M");
     });
   });
 

@@ -20,6 +20,11 @@ export function formatCoin({ denom, amount }: Coin) {
     : `${Number(amount).toLocaleString("en-US")} ${denom}`;
 }
 
+/** With its sign, for an amount that came or went. */
+export function formatCoinChange(coin: Coin) {
+  return `${coin.amount.startsWith("-") ? "" : "+"}${formatCoin(coin)}`;
+}
+
 export function formatCoins(coins: Coin[]) {
   return coins.map(formatCoin).join(", ");
 }

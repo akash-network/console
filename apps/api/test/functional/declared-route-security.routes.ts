@@ -9,6 +9,8 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /deployments/swagger",
   "GET /deployments/v1/addresses/:address/deployments/:skip/:limit",
   "GET /deployments/v1/deployment/:owner/:dseq",
+  "GET /explorer/v1/addresses/:address/balance-days",
+  "GET /explorer/v1/addresses/:address/balance-history",
   "GET /explorer/v1/addresses/:address/holdings",
   "GET /explorer/v1/proposals",
   "GET /explorer/v1/proposals/:id",
