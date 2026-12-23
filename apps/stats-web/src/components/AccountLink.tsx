@@ -11,7 +11,7 @@ export function AccountLink({ address }: { address: string }) {
   return (
     <Link href={UrlService.address(address)} title={address} className={known ? "font-sans" : "font-mono"}>
       {known?.name ?? formatAddress(address)}
-      {known?.kind === "validator" && <span className="ml-1.5 text-muted-foreground">(validator)</span>}
+      {known?.kind === "validator" && <span className="text-muted-foreground"> (validator)</span>}
     </Link>
   );
 }
