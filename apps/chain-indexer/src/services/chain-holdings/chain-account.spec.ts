@@ -62,6 +62,15 @@ describe(decodeAccount.name, () => {
     });
   });
 
+  it("rounds to the nearest whole amount and a tie to the even side, as the chain does", () => {
+    const unreleasedOf = (amount: string) => decodeAccount(continuous([{ denom: "uakt", amount }]), DURING)?.vesting?.unreleased;
+
+    expect(unreleasedOf("4")).toEqual([{ denom: "uakt", amount: "3" }]);
+    expect(unreleasedOf("6")).toEqual([{ denom: "uakt", amount: "4" }]);
+    expect(unreleasedOf("15")).toEqual([{ denom: "uakt", amount: "11" }]);
+    expect(unreleasedOf("25")).toEqual([{ denom: "uakt", amount: "17" }]);
+  });
+
   it("holds all of a continuous schedule back until it starts and nothing once it ends", () => {
     expect(decodeAccount(continuous(), new Date(START))?.vesting?.unreleased).toEqual(ORIGINAL);
     expect(decodeAccount(continuous(), new Date("2025-01-01T00:00:00Z"))?.vesting?.unreleased).toEqual(ORIGINAL);
@@ -146,10 +155,12 @@ describe(decodeAccount.name, () => {
     });
   });
 
-  function continuous() {
+  function continuous(originalVesting = ORIGINAL) {
     return answer(
       ContinuousVestingAccount.typeUrl,
-      ContinuousVestingAccount.encode(ContinuousVestingAccount.fromPartial({ baseVestingAccount: terms(), startTime: unixSeconds(START) })).finish()
+      ContinuousVestingAccount.encode(
+        ContinuousVestingAccount.fromPartial({ baseVestingAccount: { ...terms(), originalVesting }, startTime: unixSeconds(START) })
+      ).finish()
     );
   }
 

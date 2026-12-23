@@ -96,8 +96,13 @@ function continuouslyReleasedAmount({ startTime, endTime }: VestingSchedule, ori
   return roundedQuotient(original * roundedQuotient((now - start) * DEC_ONE, end - start), DEC_ONE);
 }
 
+/** Rounds a tie to the even side, as the chain does. */
 function roundedQuotient(dividend: bigint, divisor: bigint): bigint {
-  return (dividend * 2n + divisor) / (divisor * 2n);
+  const floor = dividend / divisor;
+  const twiceRemainder = (dividend % divisor) * 2n;
+  const isRoundedUp = twiceRemainder > divisor || (twiceRemainder === divisor && floor % 2n === 1n);
+
+  return isRoundedUp ? floor + 1n : floor;
 }
 
 function toUnixSeconds(time: string | null): bigint {

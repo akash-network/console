@@ -6,8 +6,8 @@ describe(toTokenHoldings.name, () => {
   it("adds up every part of every denom, by denom", () => {
     const tokens = toTokenHoldings({
       available: [
-        { denom: "uakt", amount: "100000000000000000001" },
-        { denom: "uact", amount: "7" }
+        { denom: "uact", amount: "7" },
+        { denom: "uakt", amount: "100000000000000000001" }
       ],
       vesting: [{ denom: "uakt", amount: "20" }],
       delegated: [

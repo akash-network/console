@@ -511,6 +511,12 @@ Migration `0041_address_balance_history_index` adds an index on `balance_changes
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "balance_changes_account_height_idx" ON "cosmos"."balance_changes" USING btree ("account_id","height","event_index");
 ```
 
+Migration `0046_validator_rewards` adds an index on `cosmos.blocks`, which has a row for every block. On mainnet, build it by hand before deploying it, so the migration finds it in place:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "blocks_proposer_address_height_idx" ON "cosmos"."blocks" USING btree ("proposer_address","height");
+```
+
 ## Schema changes
 
 Edit `src/db/schema.ts`, then:

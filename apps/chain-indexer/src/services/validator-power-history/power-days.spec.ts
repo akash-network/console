@@ -19,6 +19,12 @@ describe(toPowerDays.name, () => {
       ["2026-12-04", { AA: 0, BB: 7 }]
     ]);
   });
+
+  it("keeps the last known power on days after the last change", () => {
+    const days = toPowerDays([{ hexAddress: "AA", day: "2026-12-01", power: 5 }], ["2026-12-01", "2026-12-02"]);
+
+    expect(days.map(({ powerByHexAddress }) => powerByHexAddress.get("AA"))).toEqual([5, 5]);
+  });
 });
 
 describe(toValidatorPoint.name, () => {
