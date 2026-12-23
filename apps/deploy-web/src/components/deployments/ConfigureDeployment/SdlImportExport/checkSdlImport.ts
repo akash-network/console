@@ -1,7 +1,7 @@
 import type { SDLInput, ValidationError } from "@akashnetwork/chain-sdk/web";
-import { validateSDL } from "@akashnetwork/chain-sdk/web";
 import yaml from "js-yaml";
 
+import { validateSDL } from "@src/utils/sdl/manifest";
 import { formatSdlValidationError } from "@src/utils/sdl/validateGeneratedSdl";
 import { isKnownSdlParserError, NoVisibleServiceError } from "../importDeploymentState/importDeploymentState";
 
