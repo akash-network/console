@@ -91,6 +91,23 @@ function DailyUsageChart({ usage }: { usage: UsagePreview }) {
           />
         ))}
       </div>
+      <table className="sr-only">
+        <caption>Daily GPU hours</caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col">GPU-hours used</th>
+          </tr>
+        </thead>
+        <tbody>
+          {usage.days.map(day => (
+            <tr key={day.day}>
+              <td>{day.day}</td>
+              <td>{formatHours(day.usedGpuHours)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Card>
   );
 }

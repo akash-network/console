@@ -53,6 +53,15 @@ describe(ReservationUsageSection.name, () => {
     expect(screen.getByText(/The line is what you reserved: 384 GPU-hours a day\./)).toBeInTheDocument();
   });
 
+  it("lists every day's GPU hours in a table screen readers can read", () => {
+    setup({ reservations: [RESERVATION] });
+
+    const table = screen.getByRole("table", { name: "Daily GPU hours" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(31);
+    expect(rows[1]).toHaveTextContent("2026-11-19157");
+  });
+
   it("lists each provider with its GPUs, hours used and share of its reserved hours", () => {
     setup({ reservations: [RESERVATION, { ...RESERVATION, id: "reservation-2", providerAddress: "akash1other", gpuModel: "A100", gpuCount: 8 }] });
 
