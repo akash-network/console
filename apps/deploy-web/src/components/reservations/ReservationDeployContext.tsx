@@ -61,7 +61,8 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
   const current = retainedReservation(retained, requestedId, draftId);
   if (current !== retained) setRetained(current);
   const reservationId = current?.id;
-  const { isError: membershipsFailed } = d.useActiveOrganization();
+  const { isError: membershipsFailed, isLoading: isLoadingMemberships, activeOrganization } = d.useActiveOrganization();
+  const hasNoTeam = !isLoadingMemberships && !membershipsFailed && !activeOrganization;
   const { data: reservations, isError, isDeniedToRole } = d.useTeamReservationsQuery();
   const now = d.useNow();
   const [chosenAddress, setChosenAddress] = useState<string>();
@@ -69,7 +70,7 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
     isEnabled && reservationId ? reservations?.find(candidate => candidate.id === reservationId && isReservationActive(candidate, now)) : undefined;
 
   const value = reservation ? { reservation, providers: mockReservedProviders([reservation]), chosenAddress, chooseProvider: setChosenAddress } : null;
-  const unavailableReason = isDeniedToRole ? "denied" : isError || membershipsFailed ? "failed" : reservations ? "not-found" : undefined;
+  const unavailableReason = isDeniedToRole ? "denied" : isError || membershipsFailed ? "failed" : reservations || hasNoTeam ? "not-found" : undefined;
   const unavailable: UnavailableReservation | null =
     isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
   const requested: RequestedReservation | null = isEnabled && reservationId ? { id: reservationId, isPending: !reservation && !unavailableReason } : null;

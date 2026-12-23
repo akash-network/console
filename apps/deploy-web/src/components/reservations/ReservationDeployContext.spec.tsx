@@ -148,6 +148,13 @@ describe(ReservationDeployProvider.name, () => {
     expect(result.current.unavailable).toEqual({ reservationId: "r1", reason: "denied" });
   });
 
+  it("settles a requested reservation as not found for an account with no team, instead of waiting forever", () => {
+    const { result } = setup({ requestedId: "r1", reservations: undefined, hasNoTeam: true });
+
+    expect(result.current.unavailable).toEqual({ reservationId: "r1", reason: "not-found" });
+    expect(result.current.requested).toEqual({ id: "r1", isPending: false });
+  });
+
   it("names the requested reservation as unavailable when the team's memberships fail to load", () => {
     const { result } = setup({ requestedId: "r1", reservations: undefined, membershipsFailed: true });
 
@@ -193,11 +200,17 @@ describe(ReservationDeployProvider.name, () => {
     isDeniedToRole?: boolean;
     isError?: boolean;
     membershipsFailed?: boolean;
+    hasNoTeam?: boolean;
     gpu?: { units: number; model?: string; vendor?: string };
   }) {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
-      useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isError: !!input.membershipsFailed }),
+      useActiveOrganization: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+          isError: !!input.membershipsFailed,
+          isLoading: false,
+          activeOrganization: input.hasNoTeam ? undefined : mock<NonNullable<ReturnType<typeof DEPENDENCIES.useActiveOrganization>["activeOrganization"]>>({ type: "team" })
+        }),
       useRequestedReservationId: () => input.requestedId,
       useDraftId: () => input.draftId,
       useTeamReservationsQuery: () =>
