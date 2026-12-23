@@ -125,11 +125,14 @@ export function useReservedProviderPick(): ReservedProviderPick | null {
 
 export function gpuRequestOf(services: SdlBuilderFormValuesType["services"]): GpuRequest {
   const withGpu = services.filter(service => service.profile?.hasGpu && (service.profile.gpu ?? 0) > 0);
-  const serviceModels = withGpu.map(service => (service.profile.gpuModels ?? []).map(model => model.name).filter((name): name is string => !!name));
+  const choices = withGpu.map(service => service.profile.gpuModels ?? []);
+  const serviceModels = choices.map(models => models.map(model => model.name).filter((name): name is string => !!name));
+  const serviceVendors = choices.map(models => models.filter(model => !model.name && !!model.vendor).map(model => model.vendor));
   return {
     units: withGpu.reduce((sum, service) => sum + (service.profile.gpu ?? 0) * (service.count || 1), 0),
     models: serviceModels.flat(),
-    serviceModels
+    serviceModels,
+    serviceVendors
   };
 }
 

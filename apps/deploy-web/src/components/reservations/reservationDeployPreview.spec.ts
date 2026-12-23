@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReservedProvider } from "./reservationDeployPreview";
-import { isSameModel, mockReservedProviders, PROVIDER_FEATURES, providerFeatures, providerFits, templateFit } from "./reservationDeployPreview";
+import { isSameModel, mockReservedProviders, PROVIDER_FEATURES, providerFeatures, providerFits, templateFit, vendorOfModel } from "./reservationDeployPreview";
 
 describe("reservationDeployPreview", () => {
   describe(mockReservedProviders.name, () => {
@@ -47,6 +47,23 @@ describe("reservationDeployPreview", () => {
     });
   });
 
+  describe(vendorOfModel.name, () => {
+    it("reads the vendor from the name, or from the model family", () => {
+      expect(vendorOfModel("NVIDIA L40S")).toBe("nvidia");
+      expect(vendorOfModel("AMD Instinct")).toBe("amd");
+      expect(vendorOfModel("H100 SXM")).toBe("nvidia");
+      expect(vendorOfModel("GB200")).toBe("nvidia");
+      expect(vendorOfModel("RTX 4090")).toBe("nvidia");
+      expect(vendorOfModel("MI300X")).toBe("amd");
+      expect(vendorOfModel("rx7900xtx")).toBe("amd");
+    });
+
+    it("can't tell an unknown model's vendor", () => {
+      expect(vendorOfModel("")).toBeUndefined();
+      expect(vendorOfModel("gaudi2")).toBeUndefined();
+    });
+  });
+
   describe(providerFits.name, () => {
     it("fits anything when no GPU is asked for", () => {
       expect(providerFits(provider({ free: 0 }), request({ serviceModels: [["a100"]], units: 0 }))).toBe(true);
@@ -63,6 +80,18 @@ describe("reservationDeployPreview", () => {
       expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [["h100"]], units: 5 }))).toBe(false);
     });
 
+    it("fits a service that asks only for a vendor when the reserved model is that vendor's", () => {
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [[]], serviceVendors: [["nvidia"]], units: 2 }))).toBe(true);
+      expect(providerFits(provider({ gpuModel: "MI300X", free: 4 }), request({ serviceModels: [[]], serviceVendors: [["NVIDIA"]], units: 2 }))).toBe(false);
+      expect(providerFits(provider({ gpuModel: "MI300X", free: 4 }), request({ serviceModels: [[]], serviceVendors: [["amd"]], units: 2 }))).toBe(true);
+      expect(providerFits(provider({ gpuModel: "Gaudi2", free: 4 }), request({ serviceModels: [[]], serviceVendors: [["nvidia"]], units: 2 }))).toBe(false);
+    });
+
+    it("keeps a named model exact even when the service also accepts a vendor", () => {
+      expect(providerFits(provider({ gpuModel: "A100", free: 4 }), request({ serviceModels: [["h100"]], serviceVendors: [[]], units: 2 }))).toBe(false);
+      expect(providerFits(provider({ gpuModel: "A100", free: 4 }), request({ serviceModels: [["h100"]], serviceVendors: [["nvidia"]], units: 2 }))).toBe(true);
+    });
+
     it("doesn't fit when one GPU service asks for a model it doesn't hold", () => {
       expect(providerFits(provider({ gpuModel: "H100", free: 8 }), request({ serviceModels: [["h100"], ["a100"]], units: 2 }))).toBe(false);
       expect(providerFits(provider({ gpuModel: "H100", free: 8 }), request({ serviceModels: [["h100"], []], units: 2 }))).toBe(true);
@@ -72,8 +101,12 @@ describe("reservationDeployPreview", () => {
   describe(templateFit.name, () => {
     const capacity = [provider({ gpuModel: "H100", reserved: 16, free: 16 }), provider({ gpuModel: "A100", reserved: 2, free: 2 })];
 
+    it("says nothing about a template whose hardware is unknown", () => {
+      expect(templateFit(undefined, capacity)).toBeNull();
+    });
+
     it("says a template without GPUs runs anywhere", () => {
-      expect(templateFit(undefined, capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
+      expect(templateFit({ cpu: 4, memoryBytes: 1, storageBytes: 1 }, capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
       expect(templateFit(hardware({ units: 0, models: [] }), capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
     });
 
@@ -85,6 +118,13 @@ describe("reservationDeployPreview", () => {
       expect(templateFit(hardware({ units: 4, models: ["a100"] }), capacity)).toEqual({
         tone: "substitute",
         label: "Made for A100 · runs on your H100 instead"
+      });
+    });
+
+    it("claims no fit for a template that lists several models, since it can't tell which service needs which", () => {
+      expect(templateFit(hardware({ units: 2, models: ["h100", "a100"] }), capacity)).toEqual({
+        tone: "unknown",
+        label: "Asks for H100 / A100 · check the fit in the next step"
       });
     });
 
@@ -109,8 +149,8 @@ describe("reservationDeployPreview", () => {
     return { reservationId: "r1", address: "akash1a", gpuModel: "H100", reserved: 8, free: 8, features: [], ...overrides };
   }
 
-  function request(input: { serviceModels: string[][]; units: number }) {
-    return { models: input.serviceModels.flat(), ...input };
+  function request(input: { serviceModels: string[][]; serviceVendors?: string[][]; units: number }) {
+    return { models: input.serviceModels.flat(), serviceVendors: input.serviceModels.map(() => []), ...input };
   }
 
   function hardware(gpu: { units: number; models: string[] }) {

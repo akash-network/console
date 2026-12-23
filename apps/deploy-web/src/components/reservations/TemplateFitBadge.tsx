@@ -6,7 +6,8 @@ import type { TemplateFit } from "./reservationDeployPreview";
 const DOT_CLASSES: Record<TemplateFit["tone"], string> = {
   fits: "bg-green-600",
   substitute: "bg-amber-500",
-  short: "bg-muted-foreground"
+  short: "bg-muted-foreground",
+  unknown: "bg-muted-foreground"
 };
 
 export const TemplateFitBadge: FC<{ fit: TemplateFit }> = ({ fit }) => (

@@ -105,6 +105,13 @@ describe(ReservationDeployProvider.name, () => {
     expect(result.current.pick?.request.serviceModels).toEqual([["a100"]]);
   });
 
+  it("doesn't pick a reserved provider of another vendor for a service that asks only for a vendor", () => {
+    const { result } = setup({ requestedId: "r1", gpu: { units: 2, vendor: "amd" } });
+
+    expect(result.current.pick?.picked).toBeUndefined();
+    expect(result.current.pick?.request.serviceVendors).toEqual([["amd"]]);
+  });
+
   it("picks nothing when the reservation's provider can't run the GPUs asked for", () => {
     const { result } = setup({ requestedId: "r1", gpu: { units: 2, model: "a100" } });
 
@@ -168,7 +175,7 @@ describe(ReservationDeployProvider.name, () => {
     reservations?: TeamReservation[];
     isDeniedToRole?: boolean;
     isError?: boolean;
-    gpu?: { units: number; model: string };
+    gpu?: { units: number; model?: string; vendor?: string };
   }) {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
@@ -184,7 +191,7 @@ describe(ReservationDeployProvider.name, () => {
     };
     const service = defaultService("p1");
     const services = input.gpu
-      ? [{ ...service, profile: { ...service.profile, hasGpu: true, gpu: input.gpu.units, gpuModels: [{ vendor: "nvidia", name: input.gpu.model }] } }]
+      ? [{ ...service, profile: { ...service.profile, hasGpu: true, gpu: input.gpu.units, gpuModels: [{ vendor: input.gpu.vendor ?? "nvidia", name: input.gpu.model }] } }]
       : [service];
     const Wrapper = ({ children }: { children: ReactNode }) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: { services, placements: [], endpoints: [] } });
@@ -257,7 +264,8 @@ describe(gpuRequestOf.name, () => {
     ).toEqual({
       units: 7,
       models: ["h100"],
-      serviceModels: [["h100"], []]
+      serviceModels: [["h100"], []],
+      serviceVendors: [[], ["nvidia"]]
     });
   });
 
@@ -266,7 +274,8 @@ describe(gpuRequestOf.name, () => {
     expect(gpuRequestOf([{ ...base, count: 0, profile: { ...base.profile, hasGpu: true, gpu: 2, gpuModels: [] } }])).toEqual({
       units: 2,
       models: [],
-      serviceModels: [[]]
+      serviceModels: [[]],
+      serviceVendors: [[]]
     });
   });
 });

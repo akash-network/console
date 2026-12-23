@@ -9,10 +9,13 @@ export type ProviderFeature = (typeof PROVIDER_FEATURES)[number];
 
 export type ReservedProvider = { reservationId: string; address: string; gpuModel: string; reserved: number; free: number; features: ProviderFeature[] };
 
-/** `models` lists every model asked for; `serviceModels` holds each GPU service's own list, any one of which it can run on. */
-export type GpuRequest = { models: string[]; serviceModels: string[][]; units: number };
+/**
+ * `models` lists every model asked for; `serviceModels` holds each GPU service's own list, any one of which it can run on, and `serviceVendors`
+ * the vendors it accepts any model of.
+ */
+export type GpuRequest = { models: string[]; serviceModels: string[][]; serviceVendors: string[][]; units: number };
 
-export type TemplateFit = { tone: "fits" | "substitute" | "short"; label: string };
+export type TemplateFit = { tone: "fits" | "substitute" | "short" | "unknown"; label: string };
 
 type Reservation = Pick<TeamReservation, "id" | "providerAddress" | "gpuModel" | "gpuCount">;
 
@@ -40,17 +43,42 @@ export function isSameModel(reservedModel: string, requestedModel: string): bool
   return reserved !== "" && reserved === modelCore(requestedModel);
 }
 
+/**
+ * The vendor a model name belongs to, from the vendor in the name or the model family. Undefined when it can't tell, so a request for a vendor
+ * never matches a model of unknown make.
+ */
+export function vendorOfModel(model: string): "nvidia" | "amd" | undefined {
+  const tokens = model.toLowerCase().split(/[^a-z0-9]+/);
+  if (tokens.includes("nvidia")) return "nvidia";
+  if (tokens.includes("amd")) return "amd";
+  const core = modelCore(model);
+  if (AMD_FAMILY.test(core)) return "amd";
+  if (NVIDIA_FAMILY.test(core)) return "nvidia";
+  return undefined;
+}
+
 /** A provider fits when it can run every GPU service of the request and has enough GPUs free for all of them. */
 export function providerFits(provider: Pick<ReservedProvider, "gpuModel" | "free">, request: GpuRequest): boolean {
   if (request.units === 0) return true;
-  const isEveryServiceHeld = request.serviceModels.every(models => models.length === 0 || models.some(model => isSameModel(provider.gpuModel, model)));
+  const vendor = vendorOfModel(provider.gpuModel);
+  const isEveryServiceHeld = request.serviceModels.every((models, index) => {
+    const vendors = request.serviceVendors[index] ?? [];
+    if (models.length === 0 && vendors.length === 0) return true;
+    return models.some(model => isSameModel(provider.gpuModel, model)) || (!!vendor && vendors.some(asked => asked.toLowerCase() === vendor));
+  });
   return isEveryServiceHeld && provider.free >= request.units;
 }
 
-export function templateFit(hardware: TemplateHardware | undefined, providers: Pick<ReservedProvider, "gpuModel" | "free">[]): TemplateFit {
-  const gpu = hardware?.gpu;
+/**
+ * How a template fits the reservation, or null when its hardware is unknown. A template lists the models of all its services together, so
+ * with more than one it can't tell which service needs which, and says so instead of claiming a fit.
+ */
+export function templateFit(hardware: TemplateHardware | undefined, providers: Pick<ReservedProvider, "gpuModel" | "free">[]): TemplateFit | null {
+  if (!hardware) return null;
+  const gpu = hardware.gpu;
   if (!gpu || gpu.units === 0) return { tone: "fits", label: "No GPU needed · runs on any of your providers" };
-  const request = { models: gpu.models, serviceModels: [gpu.models], units: gpu.units };
+  if (gpu.models.length > 1) return { tone: "unknown", label: `Asks for ${gpu.models.join(" / ").toUpperCase()} · check the fit in the next step` };
+  const request = { models: gpu.models, serviceModels: [gpu.models], serviceVendors: [[]], units: gpu.units };
   const held = providers.find(provider => providerFits(provider, request));
   if (held) return { tone: "fits", label: `Fits your reservation · ${held.free} ${held.gpuModel} free` };
   const other = providers.find(provider => provider.free >= gpu.units);
@@ -59,6 +87,10 @@ export function templateFit(hardware: TemplateHardware | undefined, providers: P
 }
 
 const MODEL_QUALIFIER = /^(nvidia|amd|sxm\d*|pcie\d*|nvl|\d+gb)$/;
+
+const AMD_FAMILY = /^(mi\d|instinct|radeon|rx\d|w\d{4})/;
+
+const NVIDIA_FAMILY = /^((gb|gh|h|a|b|l|t|v|p|k)\d|rtx|gtx|quadro|tesla|titan)/;
 
 function modelCore(model: string): string {
   return model

@@ -352,6 +352,12 @@ describe(NewDeploymentPage.name, () => {
       expect(screen.getByText("Needs 10 GPUs · more than your reservation has free")).toBeInTheDocument();
     });
 
+    it("leaves a template unbadged when its hardware is unknown", () => {
+      const { TemplateCard } = setup({ reservationDeploy: aReservationDeploy(), templates: [template("llm")] });
+
+      expect(TemplateCard.mock.lastCall![0].badge).toBeFalsy();
+    });
+
     it("leaves templates unbadged and shows no reservation without one", () => {
       const { TemplateCard } = setup({ templates: [template("llm")] });
 

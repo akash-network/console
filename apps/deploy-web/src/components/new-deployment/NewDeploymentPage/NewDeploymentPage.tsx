@@ -228,15 +228,18 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             }
           >
             <div className={CARD_GRID_CLASSES}>
-              {popularTemplates.map(template => (
-                <d.TemplateCard
-                  key={template.id}
-                  template={template}
-                  isPopular={isPopularTemplate(template)}
-                  reservationId={reservationId}
-                  badge={reservedProviders && <TemplateFitBadge fit={templateFit(template.hardware, reservedProviders)} />}
-                />
-              ))}
+              {popularTemplates.map(template => {
+                const fit = reservedProviders && templateFit(template.hardware, reservedProviders);
+                return (
+                  <d.TemplateCard
+                    key={template.id}
+                    template={template}
+                    isPopular={isPopularTemplate(template)}
+                    reservationId={reservationId}
+                    badge={fit && <TemplateFitBadge fit={fit} />}
+                  />
+                );
+              })}
               {isLoadingTemplates &&
                 popularTemplates.length === 0 &&
                 Array.from({ length: POPULAR_TEMPLATE_COUNT }, (_, index) => <d.Skeleton key={index} className="h-[118px] rounded-[14px]" />)}

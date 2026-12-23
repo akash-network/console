@@ -11,7 +11,7 @@ import { accountActionGatesFor } from "@tests/unit/accountActionGates";
 
 describe(ReservationProvidersPane.name, () => {
   it("counts the reserved providers that can run the request and lists each with its free GPUs", () => {
-    setup({ providers: [FIRST, { ...SECOND, fits: false }], request: { units: 2, models: ["h100"], serviceModels: [["h100"]] } });
+    setup({ providers: [FIRST, { ...SECOND, fits: false }], request: { units: 2, models: ["h100"], serviceModels: [["h100"]], serviceVendors: [[]] } });
 
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("of your 2 reserved providers can run 2× H100")).toBeInTheDocument();
@@ -22,13 +22,13 @@ describe(ReservationProvidersPane.name, () => {
   });
 
   it("describes a request without GPUs and a single provider", () => {
-    setup({ providers: [FIRST], request: { units: 0, models: [], serviceModels: [] } });
+    setup({ providers: [FIRST], request: { units: 0, models: [], serviceModels: [], serviceVendors: [] } });
 
     expect(screen.getByText("of your 1 reserved provider can run this deployment")).toBeInTheDocument();
   });
 
   it("names any GPU when the request has no model", () => {
-    setup({ providers: [FIRST], request: { units: 3, models: [], serviceModels: [] } });
+    setup({ providers: [FIRST], request: { units: 3, models: [], serviceModels: [], serviceVendors: [] } });
 
     expect(screen.getByText("of your 1 reserved provider can run 3× GPU")).toBeInTheDocument();
   });
@@ -122,7 +122,7 @@ describe(ReservationProvidersPane.name, () => {
           providers: input.providers,
           picked: input.picked,
           isAutoPicked: input.isAutoPicked ?? false,
-          request: input.request ?? { units: 1, models: [], serviceModels: [] },
+          request: input.request ?? { units: 1, models: [], serviceModels: [], serviceVendors: [] },
           choose
         }}
         isReady={input.isReady ?? true}
