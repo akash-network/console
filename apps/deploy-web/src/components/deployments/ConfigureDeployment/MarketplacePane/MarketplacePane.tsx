@@ -1,10 +1,12 @@
 import type { FC, ReactNode } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { LoaderCircleIcon } from "lucide-react";
 
+import { useFlag } from "@src/hooks/useFlag";
 import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import { usePlacementOffers } from "@src/queries/usePlacementOffers";
+import { hasPlacementVerificationRequirement } from "@src/queries/useScreenedProviders";
 import { useDeploymentCpuArch, useDeploymentGpuCount } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
 import { InvalidSpecReasons } from "../InvalidSpecReasons/InvalidSpecReasons";
 import type { DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
@@ -24,7 +26,8 @@ export const DEPENDENCIES = {
   useDeploymentCpuArch,
   useIsOnboarded,
   useGpuModels,
-  InvalidSpecReasons
+  InvalidSpecReasons,
+  useFlag
 };
 
 interface Props {
@@ -69,8 +72,17 @@ export const MarketplacePane: FC<Props> = ({
   notice,
   dependencies: d = DEPENDENCIES
 }) => {
+  const isProviderVerificationEnabled = d.useFlag("provider_verification");
+  const verificationRequired = useMemo(() => hasPlacementVerificationRequirement(sdl, placementName), [placementName, sdl]);
   const isExpanded = variant === "expanded";
-  const { offers, isLoading, isError, isInvalid } = d.usePlacementOffers({ phase, dseq: dseq ?? undefined, sdl, placementName, regions });
+  const { offers, exclusions, isLoading, isError, isInvalid } = d.usePlacementOffers({
+    phase,
+    dseq: dseq ?? undefined,
+    sdl,
+    placementName,
+    regions,
+    verificationEnabled: isProviderVerificationEnabled
+  });
   const { query, setQuery, clear, filteredProviders, isSearchActive } = d.useProviderSearch(offers);
   const hasFailedWithoutData = isError && offers.length === 0;
   const isAwaitingFirstBid = offers.length > 0 && offers.every(offer => offer.offerState === "searching");
@@ -142,6 +154,9 @@ export const MarketplacePane: FC<Props> = ({
             )}
             <d.MarketplaceProvidersTable
               providers={filteredProviders}
+              exclusions={exclusions}
+              verificationEnabled={isProviderVerificationEnabled}
+              verificationRequired={isProviderVerificationEnabled && verificationRequired}
               isBusy={!!awaitingBids}
               isLoading={isLoading}
               isSearchActive={isSearchActive}

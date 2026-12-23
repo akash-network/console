@@ -885,6 +885,7 @@ describe(ConfigureWorkspace.name, () => {
       isLoading: false,
       isError: false,
       isInvalid: false,
+      exclusions: [],
       isRefreshing: false
     }));
     const useHasPlacementWithoutProviders = vi.fn<typeof DEPENDENCIES.useHasPlacementWithoutProviders>(() => input.hasPlacementWithoutProviders ?? false);

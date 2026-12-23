@@ -9,8 +9,10 @@ import Layout from "@src/components/layout/Layout";
 import { formatBytes, formatOptionalUptime, formatProviderLocation, getProviderName, totalOf } from "@src/components/providers/providerSummary/providerSummary";
 import { RegionPill } from "@src/components/providers/RegionPill/RegionPill";
 import { CustomNextSeo } from "@src/components/shared/CustomNextSeo";
+import { useFlag } from "@src/hooks/useFlag";
 import type { ApiProviderDetail } from "@src/types/provider";
 import { domainName, UrlService } from "@src/utils/urlUtils";
+import { ProviderVerificationDetails } from "../ProviderVerificationDetails";
 import { CopyChip } from "./CopyChip";
 import { CpuModelsCard } from "./CpuModelsCard";
 import { GpuInventoryCard } from "./GpuInventoryCard";
@@ -26,6 +28,8 @@ export const DEPENDENCIES = {
   Layout,
   CustomNextSeo,
   useProviderProfileModel,
+  useFlag,
+  ProviderVerificationDetails,
   GpuInventoryCard,
   CpuModelsCard,
   LeaseTrendCard,
@@ -45,6 +49,7 @@ type Props = {
 };
 
 export const ProviderProfile: FC<Props> = ({ owner, initialProvider, dependencies: d = DEPENDENCIES }) => {
+  const verificationEnabled = d.useFlag("provider_verification");
   const model = d.useProviderProfileModel(owner, initialProvider);
   const { provider } = model;
   const name = getProviderName(provider);
@@ -112,6 +117,8 @@ export const ProviderProfile: FC<Props> = ({ owner, initialProvider, dependencie
           />
           <ReclamationWindowCard reclamationWindow={provider.reclamationWindow} />
         </div>
+
+        {verificationEnabled && <d.ProviderVerificationDetails providerDeclaredTier={provider.tier} verification={provider.verification} />}
 
         <d.GpuInventoryCard
           models={model.gpuModels}

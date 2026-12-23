@@ -870,6 +870,7 @@ describe(useRequestQuotes.name, () => {
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTrialGpuAvailability>>(), { data: input.trialGpuAvailability })
     );
     const dependencies: typeof DEPENDENCIES = {
+      useVerificationProviderPreflight: () => vi.fn().mockResolvedValue([]),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar, closeSnackbar }),
       useAddCredits: () => openAddCredits,
       useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuCatalog }),
