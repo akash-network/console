@@ -12,6 +12,8 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /explorer/v1/addresses/:address/balance-days",
   "GET /explorer/v1/addresses/:address/balance-history",
   "GET /explorer/v1/addresses/:address/holdings",
+  "GET /explorer/v1/addresses/:address/marketplace-totals",
+  "GET /explorer/v1/addresses/:address/proposal-votes",
   "GET /explorer/v1/proposals",
   "GET /explorer/v1/proposals/:id",
   "GET /explorer/v1/proposals/:id/deposits",

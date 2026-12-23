@@ -1,9 +1,11 @@
 "use client";
+import { AddressMarketplacePanels } from "./AddressMarketplacePanels";
 import { AddressStakePanel } from "./AddressStakePanel";
 import { AddressTokensPanel } from "./AddressTokensPanel";
 import { AddressTotalPanel } from "./AddressTotalPanel";
 import { AddressUnbondingPanel } from "./AddressUnbondingPanel";
 import { AddressVestingPanel } from "./AddressVestingPanel";
+import { AddressVotesPanel } from "./AddressVotesPanel";
 import { LatestTransactions } from "./LatestTransactions";
 
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
@@ -43,6 +45,8 @@ export function AddressHoldingsView({ address, latestTransactions }: { address: 
         </div>
       )}
       {vesting && <AddressVestingPanel vesting={vesting} />}
+      <AddressMarketplacePanels address={address} />
+      <AddressVotesPanel address={address} />
 
       <Panel label="Latest transactions" className="flex flex-col gap-3 px-5 py-5 sm:px-6">
         <PanelTitle>Latest transactions</PanelTitle>

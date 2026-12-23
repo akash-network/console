@@ -6,7 +6,7 @@ export interface Coin {
   amount: string;
 }
 
-const SYMBOLS = new Map([[UAKT_DENOM, "AKT"], ["uact", "ACT"], ...Object.values(USDC_IBC_DENOMS).map(denom => [denom, "USDC"] as const)]);
+const SYMBOLS = new Map([[UAKT_DENOM, "AKT"], ["uact", "ACT"], ["uusdc", "USDC"], ...Object.values(USDC_IBC_DENOMS).map(denom => [denom, "USDC"] as const)]);
 
 export function coinSymbol(denom: string) {
   return SYMBOLS.get(denom);
