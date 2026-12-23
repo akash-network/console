@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 const IbcTrafficSchema = z.object({
   transfers: z.number().openapi({ description: "Transfers that started in the window, whatever became of them" }),
+  arrived: z.number().openapi({ description: "Those of them that arrived so far" }),
   failed: z.number().openapi({ description: "Those of them that were refused or timed out, whose tokens went back" }),
   valueUsd: z.number().openapi({ description: "What those that arrived are worth at the current price of each token" }),
   withoutPrice: z.number().openapi({ description: "Those that arrived but are not in the value, since no market quotes their token" })

@@ -61,6 +61,7 @@ function summarize(traffic: IbcTraffic[], tokenByDenom: Map<string, Token>) {
 
   return {
     transfers: sumBy(traffic, "transfers"),
+    arrived: sumBy(traffic, "received"),
     failed: sumBy(traffic, "failed"),
     valueUsd: sumBy(values, ({ valueUsd }) => valueUsd ?? 0),
     withoutPrice: sumBy(values, ({ received, valueUsd }) => (valueUsd === null ? received : 0))
