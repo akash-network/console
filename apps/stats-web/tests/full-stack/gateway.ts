@@ -24,14 +24,14 @@ export async function startGateway(port: number, indexerUrl: string) {
   return () => close(server);
 }
 
-async function answer({ pathname, search, searchParams }: URL, indexerUrl: string): Promise<{ status: number; body: string }> {
+async function answer({ pathname, searchParams }: URL, indexerUrl: string): Promise<{ status: number; body: string }> {
   if (pathname.startsWith(EXPLORER_PREFIX)) {
-    const response = await fetch(`${indexerUrl}/v1/${pathname.slice(EXPLORER_PREFIX.length)}${search}`);
+    const response = await fetch(`${indexerUrl}/v1/${encodeSegments(pathname.slice(EXPLORER_PREFIX.length))}?${searchParams}`);
     return { status: response.status, body: await response.text() };
   }
 
   if (pathname.startsWith(VALIDATOR_PREFIX)) {
-    const response = await fetch(`${indexerUrl}${pathname}`);
+    const response = await fetch(`${indexerUrl}/v1/validators/${encodeSegments(pathname.slice(VALIDATOR_PREFIX.length))}`);
     const body = await response.json();
     return { status: response.status, body: JSON.stringify(response.ok ? toConsoleApiValidator(body.data) : body) };
   }
@@ -39,4 +39,11 @@ async function answer({ pathname, search, searchParams }: URL, indexerUrl: strin
   const stub = API_RESPONSES[pathname];
   const body = typeof stub === "function" ? stub(searchParams) : stub;
   return { status: body === undefined ? 404 : 200, body: JSON.stringify(body ?? { message: "Not found" }) };
+}
+
+function encodeSegments(path: string): string {
+  return path
+    .split("/")
+    .map(segment => encodeURIComponent(decodeURIComponent(segment)))
+    .join("/");
 }
