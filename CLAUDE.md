@@ -141,7 +141,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-`npm run test:full-stack` runs the explorer pages over the real chain-indexer (sync, jobs and API) on recorded mainnet blocks, and needs Postgres on `localhost:5432` (`postgres`/`password`, or set `FULL_STACK_POSTGRES_URI`). When the indexer asks its node something new, the run fails with `Not recorded`: run it once with `RECORD_CHAIN_FROM=<public mainnet RPC>` and commit the updated recording. Public nodes drop old state after about three weeks; from then on, move the heights in `tests/full-stack/recorded-chain.ts` to recent blocks that hold a `cosmos.gov.v1beta1` Yes vote, a transfer to one of the chains `explorer.spec.ts` names and a failed transaction, point `PROPOSAL_HEIGHT` and `BROWSED_ACCOUNT` at that vote's proposal and voter, and record from scratch.
+`npm run test:full-stack` runs the explorer pages over the real chain-indexer (sync, jobs and API) on recorded mainnet blocks, and needs Postgres on `localhost:5432` (`postgres`/`password`, or set `FULL_STACK_POSTGRES_URI`). When the indexer asks its node something new, the run fails with `Not recorded`: run it once with `RECORD_CHAIN_FROM=<public mainnet RPC>` and commit the updated recording. Public nodes drop old state after about three weeks; from then on, move the heights in `tests/full-stack/recorded-chain.ts` to recent blocks that hold a `cosmos.gov.v1beta1` Yes vote, a transfer to one of the chains `explorer.spec.ts` names and a failed transaction, point `PROPOSAL_HEIGHT` and `BROWSED_ACCOUNT` at that vote's proposal and voter, and record twice: the first run fails with no tests found because they read the recording it has yet to write, and the second adds what the pages ask.
 
 #### Running All Tests
 
