@@ -1,12 +1,13 @@
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { Blocks, IbcTransfers, NetworkRollups, Transactions } from "@src/db/schema";
-import type { IbcRelayer, IbcTransferDay, IbcTransferPage, ListIbcTransfersQuery } from "@src/http-schemas/ibc-transfers.schema";
+import type { IbcRelayer, IbcTransferHistory, IbcTransferPage, ListIbcTransfersQuery } from "@src/http-schemas/ibc-transfers.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-or-after";
+import { toDayPoints } from "@src/services/ibc-transfers/day-points";
 import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
 
 const MILLISECONDS_PER_DAY = 86_400_000;
@@ -74,35 +75,38 @@ export class IbcTransfersService {
     };
   }
 
-  /** A day runs from the block after the close of the day before it to its own close. */
-  async listDays({ channel, days }: { channel?: number; days: number }): Promise<IbcTransferDay[]> {
-    const closes = await this.#db
-      .select({ day: NetworkRollups.date, height: NetworkRollups.closeHeight })
+  async listDays({ channel, days }: { channel?: number; days: number }): Promise<IbcTransferHistory> {
+    const closedDays = await this.#db
+      .select({ day: NetworkRollups.date, closeHeight: NetworkRollups.closeHeight })
       .from(NetworkRollups)
-      .orderBy(desc(NetworkRollups.date))
-      .limit(days + 1);
-    const counted = closes.slice(0, days).reverse();
-    if (counted.length === 0) return [];
+      .orderBy(asc(NetworkRollups.date));
+    const points = toDayPoints(closedDays, days);
+    if (points.length === 0) return { startsOn: null, points: [] };
 
-    const closeOfDayBefore = closes[days]?.height ?? 0;
-    const starts = [closeOfDayBefore, ...counted.slice(0, -1).map(({ height }) => height)].map(height => height + 1);
     const rows = await this.#db.execute<{ position: number; arrivals: number; departures: number; failed: number }>(sql`
       SELECT
-        width_bucket(${IbcTransfers.height}, ${sql.param(starts)}::bigint[]) AS position,
+        width_bucket(${IbcTransfers.height}, ${sql.param(points.map(({ fromHeight }) => fromHeight))}::bigint[]) AS position,
         (count(*) FILTER (WHERE ${IbcTransfers.direction} = 'in'))::integer AS arrivals,
         (count(*) FILTER (WHERE ${IbcTransfers.direction} = 'out'))::integer AS departures,
         (count(*) FILTER (WHERE ${FAILED}))::integer AS failed
       FROM ${IbcTransfers}
       WHERE ${and(
-        sql`${IbcTransfers.height} >= ${starts[0]}::bigint`,
-        sql`${IbcTransfers.height} <= ${counted[counted.length - 1].height}::bigint`,
+        sql`${IbcTransfers.height} >= ${points[0].fromHeight}::bigint`,
+        sql`${IbcTransfers.height} <= ${closedDays[closedDays.length - 1].closeHeight}::bigint`,
         onChannel(channel)
       )}
       GROUP BY 1
     `);
-    const rowByPosition = new Map(rows.map(({ position, ...counts }) => [position, counts]));
+    const countsByPosition = new Map(rows.map(({ position, ...counts }) => [position, counts]));
 
-    return counted.map(({ day }, index) => ({ day, ...(rowByPosition.get(index + 1) ?? { arrivals: 0, departures: 0, failed: 0 }) }));
+    return {
+      startsOn: closedDays[0].day,
+      points: points.map(({ day, dayCount }, index) => ({
+        day,
+        dayCount,
+        ...(countsByPosition.get(index + 1) ?? { arrivals: 0, departures: 0, failed: 0 })
+      }))
+    };
   }
 
   /** The height is read first, so that the planner knows how few rows the period holds. */

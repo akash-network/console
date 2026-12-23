@@ -3,7 +3,7 @@ import { z } from "@hono/zod-openapi";
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const DEFAULT_HISTORY_DAYS = 90;
-const MAX_HISTORY_DAYS = 366;
+const MAX_HISTORY_DAYS = 10_000;
 const DEFAULT_RELAYER_DAYS = 30;
 const MAX_RELAYER_DAYS = 90;
 const MAX_CHANNEL = 2_147_483_647;
@@ -58,7 +58,7 @@ export const ListIbcTransfersResponseSchema = z.object({
 export const ListIbcTransferDaysQuerySchema = z.object({
   channel: ChannelFilterSchema,
   days: z.coerce.number().int().min(1).max(MAX_HISTORY_DAYS).optional().default(DEFAULT_HISTORY_DAYS).openapi({
-    description: "How many closed days back to go",
+    description: "How many days back to go; a long period is folded into at most 366 points of several days each",
     example: DEFAULT_HISTORY_DAYS,
     default: DEFAULT_HISTORY_DAYS,
     maximum: MAX_HISTORY_DAYS
@@ -66,16 +66,20 @@ export const ListIbcTransferDaysQuerySchema = z.object({
 });
 
 export const ListIbcTransferDaysResponseSchema = z.object({
-  data: z
-    .array(
-      z.object({
-        day: z.string().openapi({ example: "2026-12-22" }),
-        arrivals: z.number(),
-        departures: z.number(),
-        failed: z.number().openapi({ description: "Those of both that were refused or timed out" })
-      })
-    )
-    .openapi({ description: "The closed UTC days, oldest first, quiet days included" })
+  data: z.object({
+    startsOn: z.string().nullable().openapi({ description: "The first day of the chain; null before any day is closed", example: "2021-03-08" }),
+    points: z
+      .array(
+        z.object({
+          day: z.string().openapi({ description: "The last day the point covers", example: "2026-12-22" }),
+          dayCount: z.number().openapi({ description: "How many days the point adds up; divide by it for a daily average" }),
+          arrivals: z.number(),
+          departures: z.number(),
+          failed: z.number().openapi({ description: "Those of both that were refused or timed out" })
+        })
+      )
+      .openapi({ description: "The closed UTC days, oldest first, quiet days included" })
+  })
 });
 
 export const ListIbcRelayersQuerySchema = z.object({
@@ -105,5 +109,5 @@ export const ListIbcRelayersResponseSchema = z.object({
 
 export type ListIbcTransfersQuery = z.infer<typeof ListIbcTransfersQuerySchema>;
 export type IbcTransferPage = z.infer<typeof ListIbcTransfersResponseSchema>;
-export type IbcTransferDay = z.infer<typeof ListIbcTransferDaysResponseSchema>["data"][number];
+export type IbcTransferHistory = z.infer<typeof ListIbcTransferDaysResponseSchema>["data"];
 export type IbcRelayer = z.infer<typeof ListIbcRelayersResponseSchema>["data"][number];

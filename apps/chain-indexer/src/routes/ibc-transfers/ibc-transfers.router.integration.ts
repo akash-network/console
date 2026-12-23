@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createApp } from "@src/app";
 import { Blocks, IbcTransfers, NetworkRollups, Transactions } from "@src/db/schema";
-import type { IbcRelayer, IbcTransferDay, IbcTransferPage } from "@src/http-schemas/ibc-transfers.schema";
+import type { IbcRelayer, IbcTransferHistory, IbcTransferPage } from "@src/http-schemas/ibc-transfers.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
@@ -113,24 +113,27 @@ describe("ibc transfers router", () => {
       ]
     });
 
-    expect(await listDays("days=3")).toEqual([
-      { day: "2026-12-02", arrivals: 1, departures: 1, failed: 1 },
-      { day: "2026-12-03", arrivals: 0, departures: 0, failed: 0 },
-      { day: "2026-12-04", arrivals: 0, departures: 1, failed: 1 }
-    ]);
-    expect((await listDays("days=30")).map(({ day, arrivals }) => [day, arrivals])).toEqual([
+    expect(await listDays("days=3")).toEqual({
+      startsOn: "2026-12-01",
+      points: [
+        { day: "2026-12-02", dayCount: 1, arrivals: 1, departures: 1, failed: 1 },
+        { day: "2026-12-03", dayCount: 1, arrivals: 0, departures: 0, failed: 0 },
+        { day: "2026-12-04", dayCount: 1, arrivals: 0, departures: 1, failed: 1 }
+      ]
+    });
+    expect((await listDays("days=30")).points.map(({ day, arrivals }) => [day, arrivals])).toEqual([
       ["2026-12-01", 1],
       ["2026-12-02", 1],
       ["2026-12-03", 0],
       ["2026-12-04", 0]
     ]);
-    expect((await listDays("days=3&channel=17")).map(({ departures }) => departures)).toEqual([0, 0, 1]);
+    expect((await listDays("days=3&channel=17")).points.map(({ departures }) => departures)).toEqual([0, 0, 1]);
   });
 
   it("has no days before one is closed", async () => {
     const { listDays } = await setup({ transfers: [{ direction: "in", sequence: 1, height: 1 }] });
 
-    expect(await listDays("")).toEqual([]);
+    expect(await listDays("")).toEqual({ startsOn: null, points: [] });
   });
 
   it("ranks the relayers by the transfers of the period they carried", async () => {
@@ -196,7 +199,7 @@ describe("ibc transfers router", () => {
       timeOf,
       get,
       list: async (query: string) => (await get(`/v1/ibc-transfers?${query}`)).body as IbcTransferPage,
-      listDays: async (query: string) => ((await get(`/v1/ibc-transfer-days?${query}`)).body as { data: IbcTransferDay[] }).data,
+      listDays: async (query: string) => ((await get(`/v1/ibc-transfer-days?${query}`)).body as { data: IbcTransferHistory }).data,
       listRelayers: async (query: string) => ((await get(`/v1/ibc-relayers?${query}`)).body as { data: IbcRelayer[] }).data
     };
   }

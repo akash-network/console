@@ -2872,7 +2872,7 @@ export interface operations {
       query?: {
         /** @description Only what moved over this channel, by its number on Akash */
         channel?: number | null;
-        /** @description How many closed days back to go */
+        /** @description How many days back to go; a long period is folded into at most 366 points of several days each */
         days?: number;
       };
       header?: never;
@@ -2888,15 +2888,27 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The closed UTC days, oldest first, quiet days included */
             data: {
-              /** @example 2026-12-22 */
-              day: string;
-              arrivals: number;
-              departures: number;
-              /** @description Those of both that were refused or timed out */
-              failed: number;
-            }[];
+              /**
+               * @description The first day of the chain; null before any day is closed
+               * @example 2021-03-08
+               */
+              startsOn: string | null;
+              /** @description The closed UTC days, oldest first, quiet days included */
+              points: {
+                /**
+                 * @description The last day the point covers
+                 * @example 2026-12-22
+                 */
+                day: string;
+                /** @description How many days the point adds up; divide by it for a daily average */
+                dayCount: number;
+                arrivals: number;
+                departures: number;
+                /** @description Those of both that were refused or timed out */
+                failed: number;
+              }[];
+            };
           };
         };
       };
