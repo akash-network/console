@@ -469,6 +469,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/marketplace-totals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Total what an address spends on deployments and earns as a provider */
+    get: operations["listAddressMarketplaceTotals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/proposal-votes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the votes an address cast on proposals */
+    get: operations["listAddressProposalVotes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/balance-history": {
     parameters: {
       query?: never;
@@ -2218,6 +2252,122 @@ export interface operations {
                 balance: string;
               }[];
             };
+          };
+        };
+      };
+    };
+  };
+  listAddressMarketplaceTotals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's deployments and lease costs, and the earnings of its provider, by hardware and token */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              deployments: {
+                total: number;
+                /** @description Open ones that did not lose all of their leases */
+                active: number;
+              };
+              /** @description One entry per hardware and denom, gpu first */
+              spending: {
+                /**
+                 * @description `gpu` when the leased resources include one
+                 * @enum {string}
+                 */
+                hardware: "gpu" | "cpu";
+                denom: string;
+                /** @description What the leases cost so far, in whole units, each from its creation to its close or to the latest block */
+                amount: string;
+                leases: number;
+                activeLeases: number;
+                /** @description What the active ones cost together with every block */
+                amountPerBlock: string;
+              }[];
+              /** @description Null for an address that never registered a provider */
+              provider: {
+                hostUri: string;
+                /** @description False once the provider was deleted */
+                isRegistered: boolean;
+                /** @description One entry per hardware and denom, gpu first */
+                earnings: {
+                  /**
+                   * @description `gpu` when the leased resources include one
+                   * @enum {string}
+                   */
+                  hardware: "gpu" | "cpu";
+                  denom: string;
+                  /** @description What the leases cost so far, in whole units, each from its creation to its close or to the latest block */
+                  amount: string;
+                  leases: number;
+                  activeLeases: number;
+                  /** @description What the active ones cost together with every block */
+                  amountPerBlock: string;
+                }[];
+              } | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressProposalVotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's vote on each proposal, empty for an address that never voted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The latest vote of the address on each proposal it voted on, newest proposal first */
+            data: {
+              id: number;
+              title: string | null;
+              /**
+               * @description What the first message of the proposal does; a proposal without messages is a text proposal, and one whose messages were not stored is `other`
+               * @enum {string}
+               */
+              kind: "text" | "community_spend" | "parameter_change" | "software_upgrade" | "ibc_client" | "contract" | "other";
+              /**
+               * @description `failed` passed the vote but could not be executed; `deposit_not_met` never reached voting, and the chain has since dropped it
+               * @enum {string}
+               */
+              status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed" | "deposit_not_met";
+              vote: {
+                options: {
+                  /** @enum {string} */
+                  option: "yes" | "abstain" | "no" | "no_with_veto";
+                  weight: string;
+                }[];
+                /** @description The block of the voter's latest vote */
+                height: number;
+                datetime: string | null;
+              };
+            }[];
           };
         };
       };

@@ -146,6 +146,22 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    listAddressMarketplaceTotals: {
+      path: "/v1/addresses/{address}/marketplace-totals",
+      method: "get",
+      operationId: "listAddressMarketplaceTotals",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
+    listAddressProposalVotes: {
+      path: "/v1/addresses/{address}/proposal-votes",
+      method: "get",
+      operationId: "listAddressProposalVotes",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
     listAddressBalanceHistory: {
       path: "/v1/addresses/{address}/balance-history",
       method: "get",

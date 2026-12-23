@@ -1,5 +1,6 @@
 import { addressBalanceLedgerRouter } from "@src/routes/address-balance-ledger/address-balance-ledger.router";
 import { addressHoldingsRouter } from "@src/routes/address-holdings/address-holdings.router";
+import { addressMarketplaceRouter } from "@src/routes/address-marketplace/address-marketplace.router";
 import { addressMessagesRouter } from "@src/routes/address-messages/address-messages.router";
 import { addressTransactionsRouter } from "@src/routes/address-transactions/address-transactions.router";
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
@@ -28,6 +29,7 @@ import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.r
 export {
   addressBalanceLedgerRouter,
   addressHoldingsRouter,
+  addressMarketplaceRouter,
   addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
@@ -73,6 +75,7 @@ export const apiHandlers = [
   networkInfoRouter,
   addressMessagesRouter,
   addressHoldingsRouter,
+  addressMarketplaceRouter,
   addressBalanceLedgerRouter,
   searchRouter,
   validatorsRouter,
