@@ -1,5 +1,6 @@
 import type { FeeCoin, proposalStatus, voteOption, WeightedVoteOption } from "@src/db/schema";
 import { sumFeeCoins } from "@src/gov/coin-total";
+import { parseCoins } from "@src/pipeline/balance/coin-amount";
 import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
 import type { ExecutedMessage } from "@src/pipeline/msg-exec";
 import { toExecutedMessages } from "@src/pipeline/msg-exec";
@@ -174,16 +175,21 @@ function addProposal(changes: GovChanges, message: SentMessage, tx: DecodedTrans
     return;
   }
 
-  const proposer = body ? asString(body.proposer) : tx.signerAddresses[0] ?? null;
-  const initialDeposit = body ? asCoins(body.initialDeposit) : [];
+  if (!body) {
+    addStubProposal(changes, id, tx, block, tx.signerAddresses[0] ?? null);
+    return;
+  }
+
+  const proposer = asString(body.proposer);
+  const initialDeposit = asCoins(body.initialDeposit);
 
   changes.proposals.push({
     id,
     proposerAddress: proposer,
-    title: body ? asString(body.title) : null,
-    summary: body ? asString(body.summary) : null,
-    messages: body ? body.messages ?? body.content ?? null : null,
-    metadata: body ? asString(body.metadata) : null,
+    title: asString(body.title),
+    summary: asString(body.summary),
+    messages: body.messages ?? body.content ?? null,
+    metadata: asString(body.metadata),
     submitTime: block.datetime,
     submitHeight: block.height,
     initialDeposit
@@ -192,6 +198,27 @@ function addProposal(changes: GovChanges, message: SentMessage, tx: DecodedTrans
   if (proposer && initialDeposit.length > 0) {
     addDeposit(changes, id, proposer, initialDeposit, block.height);
   }
+}
+
+/** The chain states the initial deposit in the first deposit event of the proposal, so it is not lost with a message that could not be decoded. */
+function addStubProposal(changes: GovChanges, id: number, tx: DecodedTransaction, block: DecodedBlock, signer: string | null): void {
+  const attributes = tx.events.find(event => event.type === "proposal_deposit" && asProposalId(event.attributes.proposal_id) === id)?.attributes;
+  const proposer = attributes?.depositor || signer;
+  const initialDeposit = parseCoins(attributes?.amount ?? "").map(({ denom, amount }) => ({ denom, amount: amount.toString() }));
+
+  changes.proposals.push({
+    id,
+    proposerAddress: proposer,
+    title: null,
+    summary: null,
+    messages: null,
+    metadata: null,
+    submitTime: block.datetime,
+    submitHeight: block.height,
+    initialDeposit
+  });
+
+  if (proposer) addDeposit(changes, id, proposer, initialDeposit, block.height);
 }
 
 /** Keeps a stub for a proposal submitted through authz whose message could not be told apart or decoded; the `gov-proposals` job fills in its content. */
@@ -204,17 +231,7 @@ function addUnclaimedProposals(changes: GovChanges, tx: DecodedTransaction, bloc
       continue;
     }
     knownIds.add(id);
-    changes.proposals.push({
-      id,
-      proposerAddress: null,
-      title: null,
-      summary: null,
-      messages: null,
-      metadata: null,
-      submitTime: block.datetime,
-      submitHeight: block.height,
-      initialDeposit: []
-    });
+    addStubProposal(changes, id, tx, block, null);
   }
 }
 

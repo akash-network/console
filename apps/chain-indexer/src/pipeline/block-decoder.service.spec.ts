@@ -278,6 +278,17 @@ describe(BlockDecoderService.name, () => {
     expect(tx.events[0].attributes).toEqual({ spender: "akash1from" });
   });
 
+  it("captures the events a proposal's submission and deposits are read from", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx();
+    const events = ["submit_proposal", "proposal_deposit", "proposal_vote"].map(type => event(type, { proposal_id: "335" }));
+    const txResult: RpcTxResult = { code: 0, gas_used: "0", gas_wanted: "0", events };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx.events.map(({ type }) => type)).toEqual(["submit_proposal", "proposal_deposit"]);
+  });
+
   it("keeps a failed transaction's fee coin events", () => {
     const { decoder } = setup();
     const rawTx = buildMsgSendTx();
