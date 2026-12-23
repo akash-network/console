@@ -137,6 +137,50 @@ describe(AuthInterceptor.name, () => {
     });
   });
 
+  describe("API key use beside the user's other activity", () => {
+    it("marks an api key as used right after its user was active in a session", async () => {
+      const user = createUser();
+      const apiKeyOutput = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "new-key": apiKeyOutput } });
+
+      await callInterceptor();
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(di.resolve(ApiKeyRepository).markAsUsed).toHaveBeenCalledExactlyOnceWith(apiKeyOutput.id, 30 * 60);
+    });
+
+    it("marks each of a user's api keys as used, once per 30 minutes per key", async () => {
+      const user = createUser();
+      const busyKey = createApiKey({ userId: user.id });
+      const newKey = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "busy-key": busyKey, "new-key": newKey } });
+
+      await callInterceptor({ apiKey: "busy-key" });
+      await callInterceptor({ apiKey: "new-key" });
+      await callInterceptor({ apiKey: "busy-key" });
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(vi.mocked(di.resolve(ApiKeyRepository).markAsUsed).mock.calls.map(([id]) => id)).toEqual([busyKey.id, newKey.id]);
+    });
+
+    it("keeps marking an api key while its user stays active in a session", async () => {
+      const user = createUser();
+      const apiKeyOutput = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "new-key": apiKeyOutput } });
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+
+      await callInterceptor({ apiKey: "new-key" });
+      vi.setSystemTime(new Date(Date.now() + 31 * 60 * 1000));
+      await callInterceptor();
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(di.resolve(ApiKeyRepository).markAsUsed).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("Auth method", () => {
     it("records bearer on the request context and the request span for a session request", async () => {
       const { callInterceptor, observedAuthMethods, requestSpan } = setup({ user: createUser() });
@@ -449,11 +493,11 @@ describe(AuthInterceptor.name, () => {
     di.registerInstance(
       ApiKeyAuthService,
       mock<ApiKeyAuthService>({
-        getAndValidateApiKeyFromHeader: vi.fn().mockImplementation(async () => {
+        getAndValidateApiKeyFromHeader: vi.fn().mockImplementation(async (apiKey: string) => {
           if (input?.apiKeyBehavior === "throw") {
             throw new Error("Invalid API key");
           }
-          return input?.apiKeyOutput ?? { id: "123", userId: input?.user?.id };
+          return input?.apiKeyOutputs?.[apiKey] ?? input?.apiKeyOutput ?? { id: "123", userId: input?.user?.id };
         })
       })
     );
@@ -516,7 +560,8 @@ describe(AuthInterceptor.name, () => {
       observedAuthMethods,
       observedUserIds,
       accountStatusService,
-      callInterceptor: (request: { method?: string; path?: string } = {}) => app.request(request.path ?? "/", { method: request.method ?? "GET", headers })
+      callInterceptor: (request: { method?: string; path?: string; apiKey?: string } = {}) =>
+        app.request(request.path ?? "/", { method: request.method ?? "GET", headers: request.apiKey ? { "x-api-key": request.apiKey } : headers })
     };
   }
 
@@ -528,6 +573,7 @@ describe(AuthInterceptor.name, () => {
     apiKeyBehavior?: "throw";
     withoutRequestSpan?: boolean;
     apiKeyOutput?: ApiKeyOutput;
+    apiKeyOutputs?: Record<string, ApiKeyOutput>;
     headers?: Record<string, string>;
     organizationContextRejection?: Error;
     userReason?: string;

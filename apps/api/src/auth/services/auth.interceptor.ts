@@ -25,9 +25,11 @@ import { ApiKeyAuthService } from "./api-key/api-key-auth.service";
 import { UserAuthTokenService } from "./user-auth-token/user-auth-token.service";
 
 const LAST_USER_ACTIVITY_THROTTLE_TIME_SECONDS = 30 * secondsInMinute;
+const API_KEY_USE_THROTTLE_TIME_SECONDS = 30 * secondsInMinute;
 const MAX_TRACKED_USERS = 1e5;
-/** A `Date` under a user id, so the registry ranks this cache far below the ones holding response payloads. */
-const LAST_USER_ACTIVITY_ENTRY_BYTES = 128;
+const MAX_TRACKED_API_KEYS = 1e5;
+/** A `Date` under a user or API key id, so the registry ranks this cache far below the ones holding response payloads. */
+const LAST_ACTIVITY_ENTRY_BYTES = 128;
 
 const READ_ONLY_METHODS = ["GET", "HEAD"];
 
@@ -54,7 +56,14 @@ export class AuthInterceptor implements HonoInterceptor {
     max: MAX_TRACKED_USERS,
     ttl: LAST_USER_ACTIVITY_THROTTLE_TIME_SECONDS * 1000,
     allowStale: true,
-    ...nominalEntrySizing(MAX_TRACKED_USERS, LAST_USER_ACTIVITY_ENTRY_BYTES)
+    ...nominalEntrySizing(MAX_TRACKED_USERS, LAST_ACTIVITY_ENTRY_BYTES)
+  });
+  /** Kept per key, since a user active in a session or through another key says nothing about this one. */
+  private readonly lastApiKeyUseCache = new LRUCache<string, Date>({
+    max: MAX_TRACKED_API_KEYS,
+    ttl: API_KEY_USE_THROTTLE_TIME_SECONDS * 1000,
+    allowStale: true,
+    ...nominalEntrySizing(MAX_TRACKED_API_KEYS, LAST_ACTIVITY_ENTRY_BYTES)
   });
 
   constructor(
@@ -69,6 +78,7 @@ export class AuthInterceptor implements HonoInterceptor {
     private readonly accountStatusGuard: AccountStatusGuard
   ) {
     cacheRegistry.register("AuthInterceptor#lastUserActivity", this.lastUserActivityCache);
+    cacheRegistry.register("AuthInterceptor#lastApiKeyUse", this.lastApiKeyUseCache);
   }
 
   intercept() {
@@ -183,14 +193,14 @@ export class AuthInterceptor implements HonoInterceptor {
     return user.trial === false ? "REGULAR_PAYING_USER" : "REGULAR_USER";
   }
 
-  private shouldMarkUserAsActive(userId: UserOutput["id"], now: Date): boolean {
-    const lastActiveAt = this.lastUserActivityCache.get(userId);
-    return !lastActiveAt || now.getTime() - lastActiveAt.getTime() > this.lastUserActivityCache.ttl;
+  private isDue(cache: LRUCache<string, Date>, id: string, now: Date): boolean {
+    const lastMarkedAt = cache.get(id);
+    return !lastMarkedAt || now.getTime() - lastMarkedAt.getTime() > cache.ttl;
   }
 
   private async markUserAsActive(userId: string) {
     const now = new Date();
-    if (this.shouldMarkUserAsActive(userId, now)) {
+    if (this.isDue(this.lastUserActivityCache, userId, now)) {
       this.lastUserActivityCache.set(userId, now);
       const httpContext = this.executionContextService.get("HTTP_CONTEXT");
       await this.userRepository.markAsActive(userId, {
@@ -202,8 +212,11 @@ export class AuthInterceptor implements HonoInterceptor {
     }
   }
 
-  private async markApiKeyAsUsed(apiKeyOutput?: ApiKeyOutput) {
-    if (!apiKeyOutput || !this.shouldMarkUserAsActive(apiKeyOutput.userId, new Date())) return;
-    await this.apiKeyRepository.markAsUsed(apiKeyOutput.id, LAST_USER_ACTIVITY_THROTTLE_TIME_SECONDS);
+  private async markApiKeyAsUsed({ id }: ApiKeyOutput) {
+    const now = new Date();
+    if (!this.isDue(this.lastApiKeyUseCache, id, now)) return;
+
+    this.lastApiKeyUseCache.set(id, now);
+    await this.apiKeyRepository.markAsUsed(id, API_KEY_USE_THROTTLE_TIME_SECONDS);
   }
 }
