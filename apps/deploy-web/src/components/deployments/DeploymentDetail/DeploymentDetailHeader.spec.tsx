@@ -39,6 +39,7 @@ describe(DeploymentDetailHeader.name, () => {
 
     expect(screen.getByText("HARDWARE · ON 32× H100")).toBeInTheDocument();
     expect(screen.getByText("Included in the reservation")).toBeInTheDocument();
+    expect(screen.getByText("Preview data")).toBeInTheDocument();
     expect(useDeploymentReservation).toHaveBeenCalledWith("1786440078202", leases);
   });
 
@@ -47,6 +48,7 @@ describe(DeploymentDetailHeader.name, () => {
 
     expect(screen.queryByText(/^HARDWARE/)).not.toBeInTheDocument();
     expect(screen.queryByText("Included in the reservation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
   });
 
   it("names who deployed it", () => {

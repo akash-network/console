@@ -1,7 +1,7 @@
 "use client";
 import type { FC, ReactNode } from "react";
 import { useMemo } from "react";
-import { Button, Card, CardContent, CustomTooltip, Skeleton } from "@akashnetwork/ui/components";
+import { Badge, Button, Card, CardContent, CustomTooltip, Skeleton } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { Info, Pencil } from "lucide-react";
 
@@ -202,7 +202,10 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
               }
             >
               {reservation ? (
-                "Included in the reservation"
+                <span className="inline-flex items-center gap-2">
+                  Included in the reservation
+                  <Badge variant="outline">Preview data</Badge>
+                </span>
               ) : costPerBlockUDenom ? (
                 <d.CostRate perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount} hideBreakdownTooltip />
               ) : (
