@@ -37,12 +37,14 @@ describe(toTransactionDayPoints.name, () => {
     const days = daysFrom("2021-03-08", MAX_POINTS * 2);
     days[0].fees = [{ denom: "uusdc", amount: "9007199254740993" }];
     days[1].fees = [
+      { denom: "uakt", amount: "2" },
       { denom: "uact", amount: "3" },
       { denom: "uusdc", amount: "1" }
     ];
 
     expect(toTransactionDayPoints(days, 10_000)[0].fees).toEqual([
       { denom: "uact", amount: "3" },
+      { denom: "uakt", amount: "2" },
       { denom: "uusdc", amount: "9007199254740994" }
     ]);
   });
