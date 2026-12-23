@@ -24,6 +24,15 @@ describe("reservedDeployments", () => {
       expect(isReservationActive({ startsAt: "2026-12-19", endsAt: "2027-12-31" }, NOW)).toBe(false);
       expect(isReservationActive({ startsAt: "2026-01-01", endsAt: "2026-12-17" }, NOW)).toBe(false);
     });
+
+    it("starts at the first millisecond of its first day and ends after the last millisecond of its last", () => {
+      const reservation = { startsAt: "2026-12-01T00:00:00.000Z", endsAt: "2026-12-18T00:00:00.000Z" };
+
+      expect(isReservationActive(reservation, new Date("2026-11-30T23:59:59.999Z"))).toBe(false);
+      expect(isReservationActive(reservation, new Date("2026-12-01T00:00:00.000Z"))).toBe(true);
+      expect(isReservationActive(reservation, new Date("2026-12-18T23:59:59.999Z"))).toBe(true);
+      expect(isReservationActive(reservation, new Date("2026-12-19T00:00:00.000Z"))).toBe(false);
+    });
   });
 
   describe(allocateReservations.name, () => {

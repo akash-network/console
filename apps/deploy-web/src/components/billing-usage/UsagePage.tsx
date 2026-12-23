@@ -6,6 +6,7 @@ import { UsageHeaderActions } from "@src/components/billing-usage/UsageHeaderAct
 import { UsageView } from "@src/components/billing-usage/UsageView/UsageView";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
+import { ReservationUsageSection } from "@src/components/reservations/ReservationUsageSection";
 
 export const UsagePage: FC = () => {
   return (
@@ -26,6 +27,7 @@ export const UsagePage: FC = () => {
               />
             }
           >
+            <ReservationUsageSection />
             <UsageView {...props} />
           </SettingsLayout>
         )}

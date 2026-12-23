@@ -4,10 +4,11 @@ import { Badge } from "@akashnetwork/ui/components";
 import { Server } from "lucide-react";
 import Link from "next/link";
 
+import { useActiveReservations } from "@src/hooks/useActiveReservations";
 import { UrlService } from "@src/utils/urlUtils";
 import { describeHardware } from "./reservationFormat";
 import { freeGpuCount } from "./reservedDeployments";
-import { useActiveReservations, useReservationAllocation } from "./useReservedDeployments";
+import { useReservationAllocation } from "./useReservedDeployments";
 
 export const DEPENDENCIES = { useActiveReservations, useReservationAllocation };
 
