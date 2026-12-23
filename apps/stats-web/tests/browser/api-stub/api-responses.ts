@@ -2,6 +2,7 @@ import { ACCOUNT_RESPONSES } from "./accounts";
 import { ADDRESS_RESPONSES } from "./addresses";
 import { BLOCK_RESPONSES } from "./blocks";
 import { LATEST_BLOCK_TIME, LATEST_HEIGHT, PROPOSER, SECONDS_PER_BLOCK, TRANSACTION_HASH } from "./chain";
+import { NETWORK_RESPONSES } from "./network";
 import { PROPOSAL_RESPONSES } from "./proposals";
 import { TOKEN_RESPONSES } from "./tokens";
 import { TRANSACTION_RESPONSES } from "./transactions";
@@ -121,6 +122,7 @@ const DASHBOARD_DATA: DashboardData = {
 export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchParams) => object)> = {
   ...ACCOUNT_RESPONSES,
   ...TOKEN_RESPONSES,
+  ...NETWORK_RESPONSES,
   ...ADDRESS_RESPONSES,
   ...BLOCK_RESPONSES,
   ...PROPOSAL_RESPONSES,

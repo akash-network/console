@@ -22,6 +22,7 @@
     "@akashnetwork/console-api-types": "*",
     "@akashnetwork/env-loader": "*",
     "@akashnetwork/logging": "*",
+    "@akashnetwork/net": "*",
     "@akashnetwork/network-store": "*",
     "@akashnetwork/openapi-sdk": "*",
     "@akashnetwork/ui": "*",

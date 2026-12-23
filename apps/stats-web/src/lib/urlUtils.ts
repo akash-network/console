@@ -14,6 +14,7 @@ export class UrlService {
   static transaction = (hash: string) => `/transactions/${hash}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static accounts = () => "/accounts";
   static activeAccounts = () => "/accounts/active";
+  static network = () => "/network";
   static tokens = () => "/tokens";
   static token = (denom: string) =>
     `/tokens/${denom.split("/").map(encodeURIComponent).join("/")}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
