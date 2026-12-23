@@ -28,6 +28,8 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /explorer/v1/proposals/:id/deposits",
   "GET /explorer/v1/proposals/:id/validator-votes",
   "GET /explorer/v1/proposals/:id/votes",
+  "GET /explorer/v1/token-holders",
+  "GET /explorer/v1/tokens",
   "GET /explorer/v1/transaction-days",
   "GET /explorer/v1/transactions",
   "GET /explorer/v1/transactions/:hash",

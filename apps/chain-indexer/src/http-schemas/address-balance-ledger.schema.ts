@@ -11,10 +11,9 @@ export const DEFAULT_BALANCE_SUMMARY_DAYS = 30;
 /** Bounds the ledger rows one summary adds up, so it answers within the api role's 9 s statement timeout. */
 export const MAX_BALANCE_SUMMARY_DAYS = 366;
 
-const DenomSchema = z
-  .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$/, "Invalid denom")
-  .openapi({ description: "Only this denom", example: "uakt" });
+export const DENOM_PATTERN = /^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$/;
+
+const DenomSchema = z.string().regex(DENOM_PATTERN, "Invalid denom").openapi({ description: "Only this denom", example: "uakt" });
 
 const WindowStartSchema = WindowTimeSchema.openapi({ description: "Block time the window starts at, inclusive", example: "2026-11-01T00:00:00.000Z" });
 const WindowEndSchema = WindowTimeSchema.openapi({ description: "Block time the window ends at, exclusive", example: "2026-12-01T00:00:00.000Z" });

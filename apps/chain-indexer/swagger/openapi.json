@@ -3698,6 +3698,197 @@
         }
       }
     },
+    "/v1/tokens": {
+      "get": {
+        "operationId": "listTokens",
+        "summary": "List the tokens on Akash with their origin, supply, holders and price",
+        "tags": [
+          "Tokens"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every token the chain knows, also those nobody holds any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block the supply was read at"
+                        },
+                        "time": {
+                          "type": "string"
+                        },
+                        "tokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string",
+                                "example": "ibc/2E5D0AC026AC1AFA65A23023BA4F24BB8DDF94F118EDC0BAD6F625BFC557CDED"
+                              },
+                              "path": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "For a token from another chain, the channels it came through followed by its name on its own chain; its hash is the denom",
+                                "example": "transfer/channel-17/uatom"
+                              },
+                              "symbol": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null for a token no public registry names by its exact path",
+                                "example": "ATOM"
+                              },
+                              "name": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "decimals": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "How many decimals the symbol's unit has over the denom's; null without a symbol"
+                              },
+                              "route": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "The chains it came through, the one it is from last; empty for a token of Akash and for one without a symbol",
+                                "example": [
+                                  "Cosmos Hub"
+                                ]
+                              },
+                              "supply": {
+                                "type": "string",
+                                "description": "What there is of it on Akash, in the denom's unit"
+                              },
+                              "communityPool": {
+                                "type": "string",
+                                "description": "The part of the supply in the community pool, whose account is not counted as a holder"
+                              },
+                              "holders": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Accounts with a balance; null until the jobs role has counted them"
+                              },
+                              "priceUsd": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Price of one unit of the symbol; null when no market quotes it"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "path",
+                              "symbol",
+                              "name",
+                              "decimals",
+                              "route",
+                              "supply",
+                              "communityPool",
+                              "holders",
+                              "priceUsd"
+                            ]
+                          },
+                          "description": "By denom"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "time",
+                        "tokens"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The jobs role has not read the supply yet"
+          }
+        }
+      }
+    },
+    "/v1/token-holders": {
+      "get": {
+        "operationId": "listTokenHolders",
+        "summary": "List the accounts that hold the most of a token other than AKT",
+        "tags": [
+          "Tokens"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$",
+              "example": "uact"
+            },
+            "required": true,
+            "name": "denom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Number of holders to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Number of holders to return",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The balances as of the latest indexed block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "amount"
+                        ]
+                      },
+                      "description": "Largest first; empty for a token nobody holds"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/address-names": {
       "get": {
         "operationId": "listAddressNames",
