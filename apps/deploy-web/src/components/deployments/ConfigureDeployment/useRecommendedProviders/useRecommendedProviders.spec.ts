@@ -49,6 +49,21 @@ describe(useRecommendedProviders.name, () => {
     expect(recommendProvider).not.toHaveBeenCalled();
   });
 
+  it("waits for the reservation the link asks for to load before selecting, then selects only its provider", () => {
+    const { recommendProvider, settle, update } = setup({
+      bids: [bid("akash1cheap", 100), bid("akash1reserved", 300)],
+      isReservationPending: true
+    });
+
+    settle();
+    expect(recommendProvider).not.toHaveBeenCalled();
+
+    update({ isReservationPending: false, reservedProvider: "akash1reserved" });
+    settle();
+    expect(recommendProvider).toHaveBeenCalledTimes(1);
+    expect(recommendProvider).toHaveBeenCalledWith("web", "akash1reserved/42/1/1");
+  });
+
   it("chooses nothing before then, so the first provider to answer is not taken by default", () => {
     const { recommendProvider, advance } = setup({ bids: [bid("akash1dear", 300)] });
 
@@ -280,6 +295,7 @@ describe(useRecommendedProviders.name, () => {
     isLoadingProviders?: boolean;
     cachedAnswer?: string;
     reservedProvider?: string;
+    isReservationPending?: boolean;
   };
 
   function setup(input: SetupInput) {
@@ -306,6 +322,7 @@ describe(useRecommendedProviders.name, () => {
       useFirstReachableProviders,
       useReservationDeploy: () =>
         current.reservedProvider ? mock<ReservationDeploy>({ reservation: mock<TeamReservation>({ providerAddress: current.reservedProvider }) }) : null,
+      useRequestedReservation: () => (current.isReservationPending ? { id: "r1", isPending: true } : null),
       getPlacementGseq: (_sdl, name) => placementNames.indexOf(name) + 1
     };
 

@@ -10,7 +10,7 @@ import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteReques
 import Layout from "@src/components/layout/Layout";
 import { DeployTargetChip } from "@src/components/projects/DeployTargetChip/DeployTargetChip";
 import { ReservationCapacityCard } from "@src/components/reservations/ReservationCapacityCard";
-import { useReservationDeploy, useUnavailableReservation } from "@src/components/reservations/ReservationDeployContext";
+import { useRequestedReservation, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { templateFit } from "@src/components/reservations/reservationDeployPreview";
 import { describeHardware } from "@src/components/reservations/reservationFormat";
 import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
@@ -64,7 +64,7 @@ export const DEPENDENCIES = {
   GpuQuoteRequestFlow,
   useFlag,
   useReservationDeploy,
-  useUnavailableReservation
+  useRequestedReservation
 };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
@@ -81,13 +81,12 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const isGitDeploymentsEnabled = d.useFlag("git_deployments");
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
   const reservationDeploy = d.useReservationDeploy();
-  const unavailableReservation = d.useUnavailableReservation();
-  const reservationId = reservationDeploy?.reservation.id ?? unavailableReservation?.reservationId;
+  const reservationId = d.useRequestedReservation()?.id;
   const reservedProviders = reservationDeploy?.providers;
 
   const chooseDeployTarget = (projectId: string) => {
     deployTarget.chooseProject(projectId);
-    router.replace(UrlService.newDeployment({ projectId }));
+    router.replace(UrlService.newDeployment({ projectId, reservation: reservationId }));
   };
 
   const startFromOwnContainer = () => {
@@ -155,7 +154,9 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
               <h1 className="text-2xl font-bold leading-9 tracking-[-0.02em] sm:text-[28px]">What do you want to deploy?</h1>
               <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
                 {lastConfiguration ? "Redeploy a previous configuration, start from scratch, or pick a template." : "Start from scratch or pick a template."}{" "}
-                {reservationDeploy ? "Everything runs on your reserved GPUs." : "Everything is editable in the next step."}
+                {reservationDeploy
+                  ? "Deploy asks your reservation's provider for a bid, and pays as usual until reservation billing is live."
+                  : "Everything is editable in the next step."}
               </p>
               {reservationDeploy && (
                 <p className="mt-2 text-[13px] text-muted-foreground">
@@ -164,7 +165,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
               )}
               <d.DeployTargetChip target={deployTarget} onChoose={chooseDeployTarget} />
             </div>
-            <d.ImportSdlButton />
+            <d.ImportSdlButton configureUrl={reservationId ? draftId => UrlService.configureDeployment({ draftId, reservation: reservationId }) : undefined} />
           </header>
 
           <d.ReservationUnavailableNotice className="mb-6" />
@@ -216,7 +217,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             className="mt-14"
             actions={
               <>
-                <Link href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code })} className={SECTION_LINK_CLASSES}>
+                <Link href={UrlService.configureDeployment({ templateId: helloWorldTemplate.code, reservation: reservationId })} className={SECTION_LINK_CLASSES}>
                   Try hello world
                 </Link>
                 <Link href={UrlService.templates()} className={SECTION_LINK_CLASSES}>
@@ -232,6 +233,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
                   key={template.id}
                   template={template}
                   isPopular={isPopularTemplate(template)}
+                  reservationId={reservationId}
                   badge={reservedProviders && <TemplateFitBadge fit={templateFit(template.hardware, reservedProviders)} />}
                 />
               ))}

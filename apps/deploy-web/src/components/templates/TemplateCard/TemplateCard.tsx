@@ -14,11 +14,13 @@ export interface TemplateCardProps {
   template: TemplateOutputSummaryWithCategory;
   isPopular: boolean;
   badge?: ReactNode;
+  /** The reservation the deploy asks for, carried on to the template's Deploy. */
+  reservationId?: string;
 }
 
-export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular, badge }) => (
+export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular, badge, reservationId }) => (
   <Link
-    href={UrlService.templateDetails(template.id)}
+    href={UrlService.templateDetails(template.id, { reservation: reservationId })}
     prefetch={false}
     className="group flex flex-col rounded-[14px] border border-border bg-card px-[18px] pb-3.5 pt-4 text-card-foreground !no-underline shadow-sm transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-blue-600/45 hover:shadow-[0_4px_12px_-6px_rgba(0,0,0,0.12),0_0_0_1px_rgba(37,99,235,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >

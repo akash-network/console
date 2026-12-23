@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES as RESERVATION_DEPENDENCIES, ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
-import { ReservationDeployProvider, useReservationDeploy, useUnavailableReservation } from "@src/components/reservations/ReservationDeployContext";
+import { ReservationDeployProvider, useRequestedReservation, useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -260,12 +260,13 @@ describe(NewDeploymentPage.name, () => {
   });
 
   describe("on a reservation", () => {
-    it("says which reservation it deploys to and that everything runs on reserved GPUs", () => {
+    it("says which reservation it deploys to and that Deploy asks its provider for a bid, paid as usual for now", () => {
       setup({ reservationDeploy: aReservationDeploy() });
 
       expect(screen.getByText("8× H100 reservation").parentElement).toHaveTextContent("On your 8× H100 reservation");
       expect(screen.queryByText(/Deploying to/)).not.toBeInTheDocument();
-      expect(screen.getByText(/Everything runs on your reserved GPUs\./)).toBeInTheDocument();
+      expect(screen.getByText(/Deploy asks your reservation's provider for a bid, and pays as usual until reservation billing is live\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Everything runs on your reserved GPUs/)).not.toBeInTheDocument();
       expect(screen.queryByText(/Everything is editable in the next step\./)).not.toBeInTheDocument();
     });
 
@@ -297,6 +298,37 @@ describe(NewDeploymentPage.name, () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Spin up a Linux machine" }));
       expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ vm: true, reservation: "r1" }));
+    });
+
+    it("carries the reservation into configure while it is still loading", async () => {
+      const { push } = setup({ requestedReservation: { id: "r1", isPending: true } });
+
+      await userEvent.click(screen.getByRole("button", { name: "Bring your own container" }));
+      expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ reservation: "r1" }));
+
+      await userEvent.click(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+      expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ vm: true, reservation: "r1" }));
+    });
+
+    it("carries the reservation through hello world, the templates, Import SDL and a project change", async () => {
+      const { TemplateCard, ImportSdlButton, replace } = setup({ reservationDeploy: aReservationDeploy(), templates: [template("llm")] });
+
+      expect(screen.getByRole("link", { name: "Try hello world" })).toHaveAttribute(
+        "href",
+        UrlService.configureDeployment({ templateId: "hello-world", reservation: "r1" })
+      );
+      expect(TemplateCard.mock.lastCall![0].reservationId).toBe("r1");
+      expect(ImportSdlButton.mock.lastCall![0].configureUrl?.("draft-1")).toBe(UrlService.configureDeployment({ draftId: "draft-1", reservation: "r1" }));
+
+      await userEvent.click(screen.getByRole("button", { name: "choose project-2" }));
+      expect(replace).toHaveBeenCalledWith(UrlService.newDeployment({ projectId: "project-2", reservation: "r1" }));
+    });
+
+    it("leaves every link as it is without a reservation", () => {
+      const { TemplateCard, ImportSdlButton } = setup({ templates: [template("llm")] });
+
+      expect(TemplateCard.mock.lastCall![0].reservationId).toBeUndefined();
+      expect(ImportSdlButton.mock.lastCall![0].configureUrl).toBeUndefined();
     });
 
     it("badges each template with how it fits the reservation", () => {
@@ -409,6 +441,7 @@ describe(NewDeploymentPage.name, () => {
     lastConfiguration?: LastConfiguration | null;
     isGitDeploymentsEnabled?: boolean;
     reservationDeploy?: ReservationDeploy;
+    requestedReservation?: { id: string; isPending: boolean };
     reservationsProvider?: { isFlagOn: boolean; isDeniedToRole?: boolean };
   }) {
     const push = vi.fn();
@@ -430,7 +463,7 @@ describe(NewDeploymentPage.name, () => {
     const Layout = vi.fn(({ children }: PropsWithChildren) => <div>{children}</div>);
     const LegacyBuilderRedirect = vi.fn(({ children }: PropsWithChildren) => <>{children}</>);
     const AgentModePanel = vi.fn(() => null);
-    const ImportSdlButton = vi.fn(() => null);
+    const ImportSdlButton = vi.fn<typeof DEPENDENCIES.ImportSdlButton>(() => null);
     const LastConfigurationCard = vi.fn<typeof DEPENDENCIES.LastConfigurationCard>(() => null);
     const TemplateCard = vi.fn<typeof DEPENDENCIES.TemplateCard>(() => null);
     const Skeleton = vi.fn<typeof DEPENDENCIES.Skeleton>(() => <div />);
@@ -457,7 +490,9 @@ describe(NewDeploymentPage.name, () => {
       ReservationCapacityCard,
       ReservationUnavailableNotice: DEPENDENCIES.ReservationUnavailableNotice,
       useReservationDeploy: input.reservationsProvider ? useReservationDeploy : () => input.reservationDeploy ?? null,
-      useUnavailableReservation: input.reservationsProvider ? useUnavailableReservation : () => null,
+      useRequestedReservation: input.reservationsProvider
+        ? useRequestedReservation
+        : () => input.requestedReservation ?? (input.reservationDeploy ? { id: input.reservationDeploy.reservation.id, isPending: false } : null),
       useFlag: flag => flag === "git_deployments" && !!input.isGitDeploymentsEnabled
     });
 

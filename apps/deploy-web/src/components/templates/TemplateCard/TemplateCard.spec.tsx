@@ -17,6 +17,12 @@ describe(TemplateCard.name, () => {
     expect(screen.getByRole("link", { name: /Llama 3/ })).toHaveAttribute("href", "/templates/akash-network-awesome-akash-llama-3");
   });
 
+  it("carries the reservation on to the detail page", () => {
+    setup({ isPopular: false, reservationId: "r1" });
+
+    expect(screen.getByRole("link", { name: /Llama 3/ })).toHaveAttribute("href", "/templates/akash-network-awesome-akash-llama-3?reservation=r1");
+  });
+
   it("shows a badge under the summary when given one", () => {
     setup({ isPopular: false, badge: <span>Fits your reservation</span> });
 
@@ -89,7 +95,7 @@ describe(TemplateCard.name, () => {
     expect(findActiveContent(container)).toEqual([]);
   });
 
-  function setup(input: { isPopular: boolean; hardware?: TemplateHardware; name?: string; summary?: string; badge?: React.ReactNode }) {
+  function setup(input: { isPopular: boolean; hardware?: TemplateHardware; name?: string; summary?: string; badge?: React.ReactNode; reservationId?: string }) {
     const template: TemplateOutputSummaryWithCategory = {
       id: "akash-network-awesome-akash-llama-3",
       name: input.name ?? "Llama 3",
@@ -99,6 +105,6 @@ describe(TemplateCard.name, () => {
       category: "AI - GPU",
       hardware: input.hardware
     };
-    return render(<TemplateCard template={template} isPopular={input.isPopular} badge={input.badge} />);
+    return render(<TemplateCard template={template} isPopular={input.isPopular} badge={input.badge} reservationId={input.reservationId} />);
   }
 });

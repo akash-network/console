@@ -94,7 +94,7 @@ export const UrlService = {
   deploymentDetails: (dseq: string, tab?: string, logsMode?: string) => `/deployments/${dseq}${appendSearchParams({ tab, logsMode })}`,
   templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort } = {}) =>
     `/templates${appendSearchParams({ category, search, source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
-  templateDetails: (templateId: string) => `/templates/${templateId}`,
+  templateDetails: (templateId: string, { reservation }: { reservation?: string } = {}) => `/templates/${templateId}${appendSearchParams({ reservation })}`,
   myTemplates: () => "/templates/mine",
   templatePublisher: (handle: string, view: { search?: string; sort?: GallerySort } = {}) =>
     `/template-publishers/${encodeURIComponent(handle)}${appendSearchParams({ search: view.search, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
