@@ -23,7 +23,14 @@ export const operations = {
       queryParams: ["from", "to"],
       hasBody: false
     },
-    listTransactions: { path: "/v1/transactions", method: "get", operationId: "listTransactions", pathParams: [], queryParams: ["limit"], hasBody: false },
+    listTransactions: {
+      path: "/v1/transactions",
+      method: "get",
+      operationId: "listTransactions",
+      pathParams: [],
+      queryParams: ["limit", "before", "type", "result", "from", "to"],
+      hasBody: false
+    },
     getTransaction: { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
     listMessages: {
       path: "/v1/messages",

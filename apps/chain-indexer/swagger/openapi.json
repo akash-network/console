@@ -887,7 +887,7 @@
     "/v1/transactions": {
       "get": {
         "operationId": "listTransactions",
-        "summary": "List the most recent transactions",
+        "summary": "List transactions, newest first",
         "tags": [
           "Transactions"
         ],
@@ -898,18 +898,81 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20,
-              "description": "Number of most recent transactions to return",
+              "description": "Number of transactions to return",
               "example": 20
             },
             "required": false,
-            "description": "Number of most recent transactions to return",
+            "description": "Number of transactions to return",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page: lists the transactions that follow it",
+              "example": "1234567-0"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page: lists the transactions that follow it",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "^[\\w./]+(,[\\w./]+)*$",
+              "description": "Only transactions with a message of this type: a type URL, or a message name for every version of it. Separate several with commas",
+              "example": "MsgCreateDeployment,/cosmos.bank.v1beta1.MsgSend"
+            },
+            "required": false,
+            "description": "Only transactions with a message of this type: a type URL, or a message name for every version of it. Separate several with commas",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failed"
+              ],
+              "description": "Only transactions that succeeded, or only those that failed"
+            },
+            "required": false,
+            "description": "Only transactions that succeeded, or only those that failed",
+            "name": "result",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive",
+              "example": "2026-11-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window starts at, inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": false,
+            "description": "Block time the window ends at, exclusive",
+            "name": "to",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "The most recent transactions, newest block first and in block order within a block",
+            "description": "A page of the transactions that match the filters, newest block first and in block order within a block",
             "content": {
               "application/json": {
                 "schema": {
@@ -1025,10 +1088,16 @@
                           "codespace"
                         ]
                       }
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass as `before` to read the next page; null once no older transaction follows. A page filtered by both `type` and `result` can hold fewer transactions than asked for, or none, and still have one"
                     }
                   },
                   "required": [
-                    "data"
+                    "data",
+                    "nextCursor"
                   ]
                 }
               }

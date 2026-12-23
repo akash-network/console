@@ -4,7 +4,7 @@ import { inject, singleton } from "tsyringe";
 import { BlockEvents, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import { decodeEventLog } from "@src/events/event-log-codec";
 import type { ExplorerEvent } from "@src/events/explorer-events";
-import type { TransactionDetail, TransactionSummary } from "@src/http-schemas/transactions.schema";
+import type { ListTransactionsQuery, TransactionDetail, TransactionPage, TransactionSummary } from "@src/http-schemas/transactions.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
@@ -18,11 +18,13 @@ import { findRelatedDeployment } from "@src/services/transaction-mapping/related
 import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
 import { toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
 import { RawTransactionMessagesService } from "@src/services/transaction-query/raw-transaction-messages.service";
+import type { TransactionKey } from "@src/services/transaction-query/transaction-keys.service";
+import { TransactionKeysService } from "@src/services/transaction-query/transaction-keys.service";
 
 type TransactionRow = typeof Transactions.$inferSelect;
 
 /**
- * Read side of `cosmos.transactions`: the latest transactions walk the primary key backwards, and a transaction by hash is one
+ * Read side of `cosmos.transactions`: a page of transactions is found as keys first and then read by them, and a transaction by hash is one
  * hash-index lookup; messages follow by key prefix. The list reads only the two body fields an amount can come from, not whole bodies.
  */
 @singleton()
@@ -30,38 +32,48 @@ export class TransactionQueryService {
   readonly #db: ChainDatabase;
   readonly #registry: Registry;
   readonly #rawMessages: RawTransactionMessagesService;
+  readonly #keys: TransactionKeysService;
 
   constructor(
     @inject(CHAIN_DB) db: ChainDatabase,
     @inject(TYPE_REGISTRY) registry: Registry,
-    @inject(RawTransactionMessagesService) rawMessages: RawTransactionMessagesService
+    @inject(RawTransactionMessagesService) rawMessages: RawTransactionMessagesService,
+    @inject(TransactionKeysService) keys: TransactionKeysService
   ) {
     this.#db = db;
     this.#registry = registry;
     this.#rawMessages = rawMessages;
+    this.#keys = keys;
   }
 
-  async listLatest(limit: number): Promise<TransactionSummary[]> {
-    const rows = await this.#db
-      .select({ transaction: Transactions, datetime: Blocks.datetime })
-      .from(Transactions)
-      .innerJoin(Blocks, eq(Blocks.height, Transactions.height))
-      .orderBy(desc(Transactions.height), asc(Transactions.index))
-      .limit(limit);
-    if (rows.length === 0) {
+  async list(query: ListTransactionsQuery): Promise<TransactionPage> {
+    const { keys, nextCursor } = await this.#keys.find(query);
+    return { data: await this.#readSummaries(keys), nextCursor };
+  }
+
+  async #readSummaries(keys: TransactionKey[]): Promise<TransactionSummary[]> {
+    if (keys.length === 0) {
       return [];
     }
 
     const pairs = sql.join(
-      rows.map(row => sql`(${row.transaction.height}, ${row.transaction.index})`),
+      keys.map(key => sql`(${key.height}, ${key.index})`),
       sql`, `
     );
-    const messages = await this.#db
-      .select(MESSAGE_LIST_COLUMNS)
-      .from(Messages)
-      .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
-      .where(sql`(${Messages.height}, ${Messages.txIndex}) IN (${pairs})`)
-      .orderBy(asc(Messages.index));
+    const [rows, messages] = await Promise.all([
+      this.#db
+        .select({ transaction: Transactions, datetime: Blocks.datetime })
+        .from(Transactions)
+        .innerJoin(Blocks, eq(Blocks.height, Transactions.height))
+        .where(sql`(${Transactions.height}, ${Transactions.index}) IN (${pairs})`)
+        .orderBy(desc(Transactions.height), asc(Transactions.index)),
+      this.#db
+        .select(MESSAGE_LIST_COLUMNS)
+        .from(Messages)
+        .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
+        .where(sql`(${Messages.height}, ${Messages.txIndex}) IN (${pairs})`)
+        .orderBy(asc(Messages.index))
+    ]);
 
     return rows.map(({ transaction, datetime }) =>
       toSummary(

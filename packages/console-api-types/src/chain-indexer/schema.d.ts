@@ -170,7 +170,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List the most recent transactions */
+    /** List transactions, newest first */
     get: operations["listTransactions"];
     put?: never;
     post?: never;
@@ -1354,8 +1354,18 @@ export interface operations {
   listTransactions: {
     parameters: {
       query?: {
-        /** @description Number of most recent transactions to return */
+        /** @description Number of transactions to return */
         limit?: number;
+        /** @description The `nextCursor` of the previous page: lists the transactions that follow it */
+        before?: string;
+        /** @description Only transactions with a message of this type: a type URL, or a message name for every version of it. Separate several with commas */
+        type?: string;
+        /** @description Only transactions that succeeded, or only those that failed */
+        result?: "success" | "failed";
+        /** @description Block time the window starts at, inclusive */
+        from?: string;
+        /** @description Block time the window ends at, exclusive */
+        to?: string;
       };
       header?: never;
       path?: never;
@@ -1363,7 +1373,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The most recent transactions, newest block first and in block order within a block */
+      /** @description A page of the transactions that match the filters, newest block first and in block order within a block */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1397,6 +1407,8 @@ export interface operations {
               datetime: string;
               codespace: string | null;
             }[];
+            /** @description Pass as `before` to read the next page; null once no older transaction follows. A page filtered by both `type` and `result` can hold fewer transactions than asked for, or none, and still have one */
+            nextCursor: string | null;
           };
         };
       };

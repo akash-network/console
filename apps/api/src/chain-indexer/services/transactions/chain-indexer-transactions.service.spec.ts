@@ -187,7 +187,7 @@ describe(ChainIndexerTransactionsService.name, () => {
 
   function setup(input: { transactions?: ListedTransaction[]; transaction?: Transaction; failure?: Error; timeoutMs?: number }) {
     const api = mockDeep<ChainIndexerApiClient>();
-    api.v1.listTransactions.mockResolvedValue({ data: input.transactions ?? [] });
+    api.v1.listTransactions.mockResolvedValue({ data: input.transactions ?? [], nextCursor: null });
     if (input.failure) {
       api.v1.getTransaction.mockRejectedValue(input.failure);
     } else if (input.transaction) {

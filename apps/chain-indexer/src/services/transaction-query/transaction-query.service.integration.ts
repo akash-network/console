@@ -10,19 +10,29 @@ import { CHAIN_DB } from "@src/providers/db.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import type { RawMessage } from "@src/services/transaction-mapping/raw-message-proto-json";
 import type { RawTransactionMessagesService } from "@src/services/transaction-query/raw-transaction-messages.service";
+import { TransactionKeysService } from "@src/services/transaction-query/transaction-keys.service";
 import { TransactionQueryService } from "@src/services/transaction-query/transaction-query.service";
 
 const CONTRACT_CALL_TYPE = "/cosmwasm.wasm.v1.MsgExecuteContract";
-const SEND_EVENT = { index: 3, type: "transfer", msgIndex: 0, attributes: [["recipient", "akash1to"], ["amount", "25uakt"]] as [string, string][] };
+const SEND_EVENT = {
+  index: 3,
+  type: "transfer",
+  msgIndex: 0,
+  attributes: [
+    ["recipient", "akash1to"],
+    ["amount", "25uakt"]
+  ] as [string, string][]
+};
 const FAILED_EVENT = { index: 0, type: "tx", msgIndex: null, attributes: [["fee", ""]] as [string, string][] };
 
 describe(TransactionQueryService.name, () => {
   it("lists the most recent transactions newest block first and in block order, with each message's amount", async () => {
     const { service } = await setup();
 
-    const transactions = await service.listLatest(3);
+    const page = await service.list({ limit: 3 });
 
-    expect(transactions).toEqual([
+    expect(page.nextCursor).toBe("2-1");
+    expect(page.data).toEqual([
       {
         height: 3,
         index: 0,
@@ -74,12 +84,12 @@ describe(TransactionQueryService.name, () => {
   it("stops at the requested number of transactions and returns none from an empty chain", async () => {
     const { service, db } = await setup();
 
-    expect((await service.listLatest(1)).map(transaction => transaction.height)).toEqual([3]);
+    expect((await service.list({ limit: 1 })).data.map(transaction => transaction.height)).toEqual([3]);
 
     await db.delete(Messages);
     await db.delete(Transactions);
 
-    expect(await service.listLatest(5)).toEqual([]);
+    expect(await service.list({ limit: 5 })).toEqual({ data: [], nextCursor: null });
   });
 
   it("returns a transaction by hash in either letter case with its signers and its messages in proto JSON", async () => {
@@ -248,7 +258,17 @@ describe(TransactionQueryService.name, () => {
       { height: 1, index: 0, hash: Buffer.from("ee".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] }
     ]);
     await db.insert(BlockEvents).values([
-      { height: 2, typeIds: [], events: encodeEventLog({ block: [], transactions: [{ index: 1, events: [FAILED_EVENT] }, { index: 0, events: [SEND_EVENT] }] }) },
+      {
+        height: 2,
+        typeIds: [],
+        events: encodeEventLog({
+          block: [],
+          transactions: [
+            { index: 1, events: [FAILED_EVENT] },
+            { index: 0, events: [SEND_EVENT] }
+          ]
+        })
+      },
       { height: 3, typeIds: [], events: encodeEventLog({ block: [{ index: 0, type: "active_validator", msgIndex: null, attributes: [] }], transactions: [] }) }
     ]);
     const [send, deposit, contractCall] = await db
@@ -270,7 +290,7 @@ describe(TransactionQueryService.name, () => {
       { height: 1, txIndex: 0, index: 1, typeId: send.id, body: { amount: [{ denom: "uakt", amount: "1" }] } }
     ]);
 
-    const service = new TransactionQueryService(db, container.resolve(TYPE_REGISTRY), rawMessages);
+    const service = new TransactionQueryService(db, container.resolve(TYPE_REGISTRY), rawMessages, container.resolve(TransactionKeysService));
     return { service, db, rawMessages };
   }
 });

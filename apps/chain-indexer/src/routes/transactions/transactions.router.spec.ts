@@ -12,26 +12,48 @@ describe("transactionsRouter", () => {
   it("lists the latest transactions with the requested limit", async () => {
     const { app, transactionQuery } = setup();
     const transaction = buildSummary();
-    transactionQuery.listLatest.mockResolvedValue([transaction]);
+    transactionQuery.list.mockResolvedValue({ data: [transaction], nextCursor: "42-0" });
 
     const response = await app.request("/v1/transactions?limit=5");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [transaction] });
-    expect(transactionQuery.listLatest).toHaveBeenCalledWith(5);
+    expect(await response.json()).toEqual({ data: [transaction], nextCursor: "42-0" });
+    expect(transactionQuery.list).toHaveBeenCalledWith({ limit: 5 });
   });
 
   it("defaults the limit to 20 and rejects one outside 1 to 100", async () => {
     const { app, transactionQuery } = setup();
-    transactionQuery.listLatest.mockResolvedValue([]);
+    transactionQuery.list.mockResolvedValue({ data: [], nextCursor: null });
 
     await app.request("/v1/transactions");
 
-    expect(transactionQuery.listLatest).toHaveBeenCalledWith(20);
+    expect(transactionQuery.list).toHaveBeenCalledWith({ limit: 20 });
     expect((await app.request("/v1/transactions?limit=100")).status).toBe(200);
     expect((await app.request("/v1/transactions?limit=101")).status).toBe(400);
     expect((await app.request("/v1/transactions?limit=0")).status).toBe(400);
     expect((await app.request("/v1/transactions?limit=1.5")).status).toBe(400);
+  });
+
+  it("passes the filters on", async () => {
+    const { app, transactionQuery } = setup();
+    transactionQuery.list.mockResolvedValue({ data: [], nextCursor: null });
+    const filters = {
+      before: "42-1",
+      type: "MsgSend,/cosmos.gov.v1.MsgVote",
+      result: "failed",
+      from: "2026-11-01T00:00:00.000Z",
+      to: "2026-12-01T00:00:00.000Z"
+    };
+
+    await app.request(`/v1/transactions?${new URLSearchParams(filters)}`);
+
+    expect(transactionQuery.list).toHaveBeenCalledWith({ limit: 20, ...filters });
+  });
+
+  it.each(["before=42", "type=", "type=MsgSend,", "type=Msg%25", "result=pending", "from=yesterday", "to=2026-12-01"])("rejects %s", async query => {
+    const { app } = setup();
+
+    expect((await app.request(`/v1/transactions?${query}`)).status).toBe(400);
   });
 
   it("returns a transaction by hash and 404 for a hash that is not indexed", async () => {
