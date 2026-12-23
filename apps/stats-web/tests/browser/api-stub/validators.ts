@@ -1,3 +1,5 @@
+import { historyDays } from "./history-days";
+
 import type {
   BlockSignature,
   NetworkPowerPoint,
@@ -132,15 +134,6 @@ function listDelegators(searchParams: URLSearchParams): { data: ValidatorDelegat
   }));
 
   return { data: { delegators: delegators.slice(start, end), nextCursor: delegators.length > end ? `1.000000000000000000-${end}` : null } };
-}
-
-function historyDays(searchParams: URLSearchParams) {
-  const count = Math.min(Number(searchParams.get("days")), 40);
-
-  return Array.from({ length: count }, (_, index) => ({
-    day: new Date(Date.UTC(2026, 11, 22 - count + 1 + index)).toISOString().slice(0, 10),
-    daysAgo: count - 1 - index
-  }));
 }
 
 function listValidatorPowerHistory(searchParams: URLSearchParams): { data: { startsOn: string; points: ValidatorPowerPoint[] } } {

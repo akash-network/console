@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 const CHART_HEIGHT = 240;
 
-export interface PowerMetric<Point> {
+export interface HistoryMetric<Point> {
   key: string;
   label: string;
   valueOf: (point: Point) => number | null;
@@ -21,16 +21,18 @@ export interface PowerMetric<Point> {
   formatAxis?: (value: number) => string;
 }
 
-interface PowerHistoryPanelProps<Point> {
+interface HistoryPanelProps<Point> {
   title: string;
-  metrics: Array<PowerMetric<Point>>;
+  /** Completes "Couldn't load" and "Loading". */
+  subject: string;
+  metrics: Array<HistoryMetric<Point>>;
   range: RangeKey;
   onRangeChange: (range: RangeKey) => void;
   history: { data?: { startsOn: string | null; points: Point[] }; isError: boolean; isPlaceholderData: boolean; refetch: () => unknown };
   children?: ReactNode;
 }
 
-export function PowerHistoryPanel<Point extends { day: string }>({ title, metrics, range, onRangeChange, history, children }: PowerHistoryPanelProps<Point>) {
+export function HistoryPanel<Point extends { day: string }>({ title, subject, metrics, range, onRangeChange, history, children }: HistoryPanelProps<Point>) {
   const [metricKey, setMetricKey] = useState(metrics[0].key);
   const metric = metrics.find(({ key }) => key === metricKey) ?? metrics[0];
   const { data, isError, isPlaceholderData, refetch } = history;
@@ -49,8 +51,8 @@ export function PowerHistoryPanel<Point extends { day: string }>({ title, metric
         <SegmentedTabs label="Figure" options={metrics.map(({ key, label }) => ({ value: key, label }))} value={metricKey} onChange={setMetricKey} />
       </div>
 
-      {!data && isError && <LoadError subject="the voting power history" onRetry={() => refetch()} />}
-      {!data && !isError && <div aria-busy aria-label="Loading the voting power history" className="h-60 animate-pulse rounded bg-nested" />}
+      {!data && isError && <LoadError subject={subject} onRetry={() => refetch()} />}
+      {!data && !isError && <div aria-busy aria-label={`Loading ${subject}`} className="h-60 animate-pulse rounded bg-nested" />}
       {series && series.length < 2 && <p className="py-10 text-center text-sm text-muted-foreground">There is no history to show for this period yet.</p>}
       {series && series.length > 1 && (
         <div aria-busy={isPlaceholderData} className={cn(isPlaceholderData && "opacity-60")}>

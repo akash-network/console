@@ -9,6 +9,8 @@ export class UrlService {
   static block = (height: number) => `/blocks/${height}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static transactions = () => `/transactions`;
   static transaction = (hash: string) => `/transactions/${hash}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
+  static accounts = () => "/accounts";
+  static activeAccounts = () => "/accounts/active";
   static address = (address: string) => `/addresses/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static addressActivity = (address: string) => `/addresses/${address}/activity${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static addressTransactions = (address: string) => `/addresses/${address}/transactions${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
