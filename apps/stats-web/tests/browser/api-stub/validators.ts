@@ -207,7 +207,7 @@ function detailOf(
   };
 }
 
-function toConsoleApiValidator({ operatorAddress, moniker, tokens }: ValidatorDetail): ConsoleApiValidatorDetail {
+export function toConsoleApiValidator({ operatorAddress, moniker, tokens }: ValidatorDetail): ConsoleApiValidatorDetail {
   return {
     rank: 1,
     operatorAddress,
