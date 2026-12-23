@@ -27,6 +27,11 @@ export function formatCompact(value: number | undefined) {
   return formatNumber(value);
 }
 
+/** Keeps the ticks of a small amount apart, where whole numbers would repeat. */
+export function formatAxisAmount(value: number) {
+  return Math.abs(value) >= 100 ? formatCompact(value) : value.toLocaleString("en-US", { maximumSignificantDigits: 3 });
+}
+
 const UAKT_PER_AKT = 1_000_000;
 
 export function formatAkt(uakt: number | string) {

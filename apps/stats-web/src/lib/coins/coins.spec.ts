@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCoin, formatCoins } from "./coins";
+import { formatCoin, formatCoinChange, formatCoins } from "./coins";
 
 describe(formatCoin.name, () => {
   it.each([
@@ -11,6 +11,13 @@ describe(formatCoin.name, () => {
     [{ denom: "ibc/UNKNOWN", amount: "1500" }, "1,500 ibc/UNKNOWN"]
   ])("formats %j as %s", (coin, expected) => {
     expect(formatCoin(coin)).toBe(expected);
+  });
+});
+
+describe(formatCoinChange.name, () => {
+  it("shows whether the amount came or went", () => {
+    expect(formatCoinChange({ denom: "uakt", amount: "2500000" })).toBe("+2.5 AKT");
+    expect(formatCoinChange({ denom: "uakt", amount: "-2500000" })).toBe("-2.5 AKT");
   });
 });
 

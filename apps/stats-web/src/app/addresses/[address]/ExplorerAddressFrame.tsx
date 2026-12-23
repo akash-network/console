@@ -12,7 +12,7 @@ import { UrlService } from "@/lib/urlUtils";
 import { useAddressHoldings, useExplorerValidators } from "@/queries";
 import type { AddressHoldings } from "@/services/explorer-api/explorer-api.service";
 
-export type AddressTab = "address" | "transactions" | "deployments";
+export type AddressTab = "address" | "activity" | "transactions" | "deployments";
 
 export function ExplorerAddressFrame({ address, page, children }: { address: string; page: AddressTab; children: ReactNode }) {
   const { data: holdings } = useAddressHoldings(address);
@@ -49,6 +49,7 @@ export function ExplorerAddressFrame({ address, page, children }: { address: str
         current={page}
         sections={[
           { section: "address", label: "Holdings", href: UrlService.address(address) },
+          { section: "activity", label: "Activity", href: UrlService.addressActivity(address) },
           { section: "transactions", label: "Transactions", href: UrlService.addressTransactions(address) },
           { section: "deployments", label: "Deployments", href: UrlService.addressDeployments(address) }
         ]}
