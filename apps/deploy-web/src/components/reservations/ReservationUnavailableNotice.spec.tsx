@@ -29,6 +29,12 @@ describe(ReservationUnavailableNotice.name, () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The reservation in the link wasn't found among the team's active reservations.");
   });
 
+  it("says when the reservation in the link starts, if it hasn't yet", () => {
+    setup({ reservations: [{ ...ACTIVE, startsAt: "2027-07-01" }] });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The reservation in the link starts Jul 1, 2027; until then, deployments run on the open market.");
+  });
+
   it("shows nothing while the deploy runs on the reservation", () => {
     const { container } = setup({ reservations: [ACTIVE] });
 

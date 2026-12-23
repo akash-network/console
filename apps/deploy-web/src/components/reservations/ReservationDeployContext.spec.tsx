@@ -167,9 +167,12 @@ describe(ReservationDeployProvider.name, () => {
 
   it("names the requested reservation as not found when the team has no running reservation with that id", () => {
     expect(setup({ requestedId: "r3", reservations: [ENDED] }).result.current.unavailable).toEqual({ reservationId: "r3", reason: "not-found" });
-    expect(setup({ requestedId: "r4" }).result.current.unavailable).toEqual({ reservationId: "r4", reason: "not-found" });
     expect(setup({ requestedId: "missing" }).result.current.unavailable).toEqual({ reservationId: "missing", reason: "not-found" });
     expect(setup({ requestedId: "r1", reservations: [] }).result.current.unavailable).toEqual({ reservationId: "r1", reason: "not-found" });
+  });
+
+  it("says when a requested reservation that hasn't started yet starts", () => {
+    expect(setup({ requestedId: "r4" }).result.current.unavailable).toEqual({ reservationId: "r4", reason: "upcoming", startsAt: "2027-07-01" });
   });
 
   it("keeps the unavailable reservation once the URL drops the param", () => {
@@ -209,7 +212,9 @@ describe(ReservationDeployProvider.name, () => {
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
           isError: !!input.membershipsFailed,
           isLoading: false,
-          activeOrganization: input.hasNoTeam ? undefined : mock<NonNullable<ReturnType<typeof DEPENDENCIES.useActiveOrganization>["activeOrganization"]>>({ type: "team" })
+          activeOrganization: input.hasNoTeam
+            ? undefined
+            : mock<NonNullable<ReturnType<typeof DEPENDENCIES.useActiveOrganization>["activeOrganization"]>>({ type: "team" })
         }),
       useRequestedReservationId: () => input.requestedId,
       useDraftId: () => input.draftId,
@@ -313,7 +318,18 @@ describe(gpuRequestOf.name, () => {
 
   it("keeps a vendor as any-model only when the service names none of its models, as the SDL does", () => {
     const base = defaultService("p1");
-    const service = { ...base, profile: { ...base.profile, hasGpu: true, gpu: 1, gpuModels: [{ vendor: "nvidia", name: "h100" }, { vendor: "nvidia", name: "" }] } };
+    const service = {
+      ...base,
+      profile: {
+        ...base.profile,
+        hasGpu: true,
+        gpu: 1,
+        gpuModels: [
+          { vendor: "nvidia", name: "h100" },
+          { vendor: "nvidia", name: "" }
+        ]
+      }
+    };
 
     expect(gpuRequestOf([service]).serviceVendors).toEqual([[]]);
   });

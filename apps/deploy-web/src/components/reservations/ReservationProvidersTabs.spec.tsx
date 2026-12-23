@@ -81,7 +81,7 @@ describe(ReservationProvidersTabs.name, () => {
   it("names a provider by its host when it has no name", () => {
     setup({ reservations: [RESERVATION], providers: [mock<ApiProviderList>({ owner: "akash1provider", name: null, hostUri: "https://host.example.com" })] });
 
-    expect(screen.getByRole("link", { name: "https://host.example.com" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "host.example.com" })).toBeInTheDocument();
   });
 
   it("shows only the reserved providers on their tab", async () => {

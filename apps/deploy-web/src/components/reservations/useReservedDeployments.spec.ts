@@ -4,7 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
 import type { DEPENDENCIES } from "./useReservedDeployments";
-import { useDeploymentReservation, useReservationAllocation } from "./useReservedDeployments";
+import { useDeploymentReservation, useReservationAllocation, useReservationRuns } from "./useReservedDeployments";
 
 import { renderHook } from "@testing-library/react";
 
@@ -80,6 +80,34 @@ describe("useReservedDeployments", () => {
     });
   });
 
+  describe(useReservationRuns.name, () => {
+    it("lists the deployments on the reservation with their name and GPUs, and leaves out the rest", () => {
+      const deployments = [
+        mock<ListedDeploymentDto>({ dseq: "5", name: "train-run", leases: [gpuLease(8)] }),
+        mock<ListedDeploymentDto>({ dseq: "6", name: null, leases: [gpuLease(2)] }),
+        mock<ListedDeploymentDto>({ dseq: "7", name: "cpu-only", leases: [] })
+      ];
+      const { result } = setup({
+        reservations: [RESERVATION, { ...RESERVATION, id: "other", providerAddress: "akash1other" }],
+        activeDeployments: deployments
+      });
+
+      expect(result.current.runs).toEqual([
+        { dseq: "5", name: "train-run", gpuCount: 8 },
+        { dseq: "6", name: null, gpuCount: 2 }
+      ]);
+    });
+
+    it("is undefined until the deployments load, without an active reservation, or while a reserved GPU isn't recorded", () => {
+      expect(setup({ reservations: [RESERVATION], activeDeployments: null }).result.current.runs).toBeUndefined();
+      expect(setup({ reservations: [], activeDeployments: [] }).result.current.runs).toBeUndefined();
+      expect(
+        setup({ reservations: [RESERVATION], activeDeployments: [mock<ListedDeploymentDto>({ dseq: "5", leases: [unrecordedLease(1)] })] }).result.current.runs
+      ).toBeUndefined();
+      expect(setup({ reservations: [RESERVATION], activeDeployments: [] }).result.current.runs).toEqual([]);
+    });
+  });
+
   function setup(input: {
     reservations?: TeamReservation[];
     leases?: LeaseDto[] | null;
@@ -105,7 +133,8 @@ describe("useReservedDeployments", () => {
 
     const rendered = renderHook(() => ({
       ofDeployment: useDeploymentReservation(DSEQ, input.leases, dependencies),
-      allocation: useReservationAllocation(dependencies)
+      allocation: useReservationAllocation(dependencies),
+      runs: useReservationRuns(RESERVATION.id, dependencies)
     }));
     return { ...rendered, useDeploymentsListQuery };
   }

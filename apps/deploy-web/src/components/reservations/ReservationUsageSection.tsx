@@ -8,8 +8,10 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { formatDay, timeLeft, useNow } from "./reservationFormat";
 import type { UsagePreview } from "./reservationPreview";
 import { PREVIEW_DAYS, useReservationUsagePreview } from "./reservationPreview";
+import type { ReservedProviderLookup } from "./useReservedProviderNames";
+import { useReservedProviderNames } from "./useReservedProviderNames";
 
-export const DEPENDENCIES = { useActiveReservations, useReservationUsagePreview, useNow };
+export const DEPENDENCIES = { useActiveReservations, useReservationUsagePreview, useNow, useReservedProviderNames };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
@@ -18,6 +20,7 @@ export const ReservationUsageSection: FC<Props> = ({ dependencies: d = DEPENDENC
   const reservations = d.useActiveReservations();
   const now = d.useNow();
   const { data: usage, isPreview } = d.useReservationUsagePreview(reservations, now);
+  const names = d.useReservedProviderNames(reservations.map(reservation => reservation.providerAddress));
 
   if (!reservations.length) return null;
 
@@ -29,7 +32,7 @@ export const ReservationUsageSection: FC<Props> = ({ dependencies: d = DEPENDENC
         {isPreview && <p className="text-xs text-muted-foreground">Sample numbers built from your reservation, not your team&apos;s real usage yet.</p>}
         <UsageTiles usage={usage} lastEnd={lastEnd} now={now} />
         <DailyUsageChart usage={usage} />
-        <ProviderUsageList usage={usage} />
+        <ProviderUsageList usage={usage} names={names} />
       </div>
     </SettingsSection>
   );
@@ -112,7 +115,7 @@ function DailyUsageChart({ usage }: { usage: UsagePreview }) {
   );
 }
 
-function ProviderUsageList({ usage }: { usage: UsagePreview }) {
+function ProviderUsageList({ usage, names }: { usage: UsagePreview; names: ReservedProviderLookup }) {
   return (
     <Card className="overflow-hidden rounded-xl shadow-none">
       <ul aria-label="Usage by provider">
@@ -124,7 +127,7 @@ function ProviderUsageList({ usage }: { usage: UsagePreview }) {
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-t px-4 py-3 first:border-t-0 sm:grid-cols-[220px_minmax(0,1fr)_110px_60px]"
             >
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate font-mono text-[13px] font-medium">{provider.providerAddress}</span>
+                <span className="truncate text-[13px] font-medium">{names.name(provider.providerAddress)}</span>
                 <span className="font-mono text-xs text-muted-foreground">{`${provider.gpuCount}× ${provider.gpuModel}`}</span>
               </span>
               <span className="hidden h-2 overflow-hidden rounded-full bg-muted sm:block">
