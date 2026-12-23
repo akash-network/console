@@ -456,7 +456,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     setReviewOpen(true);
   }
 
-  function closeReview(fundingState: FundingImpactState | null) {
+  function closeReview(fundingState: FundingImpactState | null, { needsCreditsForGpu }: { needsCreditsForGpu: boolean }) {
     analyticsService.track("review_deploy_dismissed", {
       category: "deployments",
       dseq: flow.dseq,
@@ -464,6 +464,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
       isTrialing,
       fundingState,
       fitsAvailableCredit: fundingState === null ? null : fundingState !== "not-enough-available",
+      needsCreditsForGpu,
       secondsOpen: reviewOpenedAt.current === null ? null : Math.round((Date.now() - reviewOpenedAt.current) / 1000)
     });
     setReviewOpen(false);
