@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Accounts, ActiveAccountCounts, ActiveAccountDays, NetworkRollups, Transactions } from "@src/db/schema";
+import { Accounts, ActiveAccountCounts, ActiveAccountDays, Blocks, NetworkRollups, Transactions } from "@src/db/schema";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -11,7 +11,7 @@ export const FOLD_BATCH_DAYS = 30;
 
 interface ClosedDay extends Record<string, unknown> {
   day: string;
-  previous_close_height: string;
+  first_height: string;
   close_height: string;
 }
 
@@ -41,12 +41,14 @@ export class ActiveAccountsJob {
     }
   }
 
+  /** The first rollup need not be the chain's first day, since a replay can start the table later, so its first height comes from the block times. */
   async #nextDays(batchDays: number): Promise<ClosedDay[]> {
     return await this.#db.execute<ClosedDay>(sql`
-      SELECT day::text, previous_close_height, close_height
+      SELECT day::text, close_height,
+             COALESCE(previous_close_height + 1, (SELECT ${Blocks.height} FROM ${Blocks} WHERE ${Blocks.datetime} >= day::timestamp AT TIME ZONE 'UTC' ORDER BY ${Blocks.datetime} LIMIT 1)) AS first_height
       FROM (
         SELECT ${NetworkRollups.date} AS day, ${NetworkRollups.closeHeight} AS close_height,
-               COALESCE(lag(${NetworkRollups.closeHeight}) OVER (ORDER BY ${NetworkRollups.date}), 0) AS previous_close_height
+               lag(${NetworkRollups.closeHeight}) OVER (ORDER BY ${NetworkRollups.date}) AS previous_close_height
         FROM ${NetworkRollups}
       ) days
       WHERE day > COALESCE((SELECT max(${ActiveAccountCounts.day}) FROM ${ActiveAccountCounts}), '-infinity')
@@ -57,7 +59,7 @@ export class ActiveAccountsJob {
 }
 
 /** One day per statement, its heights given as values: joined to the days instead, the planner cannot tell how few blocks a day has and reads every transaction. */
-async function foldSigners(tx: ChainTransaction, { day, previous_close_height: previousCloseHeight, close_height: closeHeight }: ClosedDay): Promise<void> {
+async function foldSigners(tx: ChainTransaction, { day, first_height: firstHeight, close_height: closeHeight }: ClosedDay): Promise<void> {
   await tx.execute(sql`
     INSERT INTO ${ActiveAccountDays} (account_id, day)
     SELECT ${Accounts.id}, ${day}::date
@@ -65,7 +67,7 @@ async function foldSigners(tx: ChainTransaction, { day, previous_close_height: p
     WHERE ${Accounts.address} = ANY (ARRAY(
       SELECT DISTINCT signer->>'address'
       FROM ${Transactions} CROSS JOIN LATERAL jsonb_array_elements(${Transactions.signers}) AS signer
-      WHERE ${Transactions.height} > ${previousCloseHeight} AND ${Transactions.height} <= ${closeHeight}
+      WHERE ${Transactions.height} >= ${firstHeight} AND ${Transactions.height} <= ${closeHeight}
     ))
     ON CONFLICT DO NOTHING
   `);

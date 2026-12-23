@@ -1,8 +1,9 @@
+import { lt } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { Accounts, ActiveAccountCounts, ActiveAccountDays, NetworkRollups, Transactions } from "@src/db/schema";
+import { Accounts, ActiveAccountCounts, ActiveAccountDays, Blocks, NetworkRollups, Transactions } from "@src/db/schema";
 import { ActiveAccountsJob } from "@src/jobs/active-accounts/active-accounts.job";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -61,6 +62,18 @@ describe(ActiveAccountsJob.name, () => {
     ]);
   });
 
+  it("gives the first rollup only its own day's signers when the chain is older than it", async () => {
+    const { run, readCounts, db } = await setup({ days: 3, signers: { 1: [["alice"]], 2: [["alice", "bob"]], 3: [["carol"]] } });
+    await db.delete(NetworkRollups).where(lt(NetworkRollups.date, "2026-10-02"));
+
+    await run();
+
+    expect(await readCounts()).toEqual([
+      { day: "2026-10-02", daily: 2, weekly: 2, monthly: 2, firstSeen: 2 },
+      { day: "2026-10-03", daily: 1, weekly: 3, monthly: 3, firstSeen: 1 }
+    ]);
+  });
+
   it("does nothing once every closed day is folded", async () => {
     const { run, db } = await setup({ days: 1, signers: { 1: [["alice"]] } });
     await run();
@@ -83,12 +96,13 @@ describe(ActiveAccountsJob.name, () => {
 
   async function setup(input: { days: number; signers: Record<number, string[][]> }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
-    for (const table of [ActiveAccountDays, ActiveAccountCounts, NetworkRollups, Transactions, Accounts]) {
+    for (const table of [ActiveAccountDays, ActiveAccountCounts, NetworkRollups, Transactions, Accounts, Blocks]) {
       await db.delete(table);
     }
 
     const closeDay = async (day: number) => {
       await db.insert(NetworkRollups).values(buildRollup(day));
+      await db.insert(Blocks).values([buildBlock((day - 1) * BLOCKS_PER_DAY + 1, day, 0), buildBlock(day * BLOCKS_PER_DAY, day, 23)]);
     };
     for (let day = 1; day <= input.days; day++) await closeDay(day);
 
@@ -121,6 +135,10 @@ describe(ActiveAccountsJob.name, () => {
       fee: [],
       signers: addresses.map(address => ({ address, sequence: "1" }))
     };
+  }
+
+  function buildBlock(height: number, day: number, hour: number) {
+    return { height, datetime: new Date(Date.UTC(2026, 9, day, hour)), hash: Buffer.from([height]), proposerAddress: "AA", txCount: 0 };
   }
 
   function buildRollup(day: number) {
