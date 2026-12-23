@@ -465,6 +465,7 @@ describe(NewDeploymentPage.name, () => {
     const reservationDependencies: typeof RESERVATION_DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && !!input.reservationsProvider?.isFlagOn,
       useRequestedReservationId: () => ACTIVE_RESERVATION.id,
+      useDraftId: () => undefined,
       useTeamReservationsQuery: () =>
         mock<ReturnType<typeof RESERVATION_DEPENDENCIES.useTeamReservationsQuery>>({
           data: input.reservationsProvider?.isDeniedToRole ? undefined : [ACTIVE_RESERVATION],

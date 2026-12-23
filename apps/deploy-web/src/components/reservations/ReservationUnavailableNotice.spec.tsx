@@ -45,6 +45,7 @@ describe(ReservationUnavailableNotice.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
       useRequestedReservationId: () => ACTIVE.id,
+      useDraftId: () => undefined,
       useTeamReservationsQuery: () =>
         mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({
           data: input.reservations,

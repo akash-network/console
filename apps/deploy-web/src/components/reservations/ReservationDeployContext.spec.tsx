@@ -11,6 +11,8 @@ import {
   gpuRequestOf,
   requestedReservationIdOf,
   ReservationDeployProvider,
+  retainedReservation,
+  useRequestedReservation,
   useReservationDeploy,
   useReservedProviderPick,
   useUnavailableReservation
@@ -52,6 +54,39 @@ describe(ReservationDeployProvider.name, () => {
     rerender();
 
     expect(result.current.deploy?.reservation.id).toBe("r1");
+  });
+
+  it("keeps the reservation once a later URL of the same draft drops the param, and adopts the draft the URL gains", () => {
+    const { result, rerender, input } = setup({ requestedId: "r1" });
+    input.requestedId = undefined;
+    input.draftId = "draft-a";
+    rerender();
+    expect(result.current.deploy?.reservation.id).toBe("r1");
+
+    rerender();
+    expect(result.current.deploy?.reservation.id).toBe("r1");
+  });
+
+  it("drops the reservation when the page moves on to another draft that names none", () => {
+    const { result, rerender, input } = setup({ requestedId: "r1", draftId: "draft-a" });
+    input.requestedId = undefined;
+    input.draftId = "draft-b";
+    rerender();
+
+    expect(result.current.deploy).toBeNull();
+    expect(result.current.requested).toBeNull();
+  });
+
+  it("says which reservation is asked for while the team's reservations load, then once they have", () => {
+    expect(setup({ requestedId: "r1", reservations: undefined }).result.current.requested).toEqual({ id: "r1", isPending: true });
+    expect(setup({ requestedId: "r1" }).result.current.requested).toEqual({ id: "r1", isPending: false });
+    expect(setup({ requestedId: "missing" }).result.current.requested).toEqual({ id: "missing", isPending: false });
+    expect(setup({ requestedId: "r1", reservations: undefined, isError: true }).result.current.requested).toEqual({ id: "r1", isPending: false });
+  });
+
+  it("asks for no reservation without an id or with the flag off", () => {
+    expect(setup({ requestedId: undefined }).result.current.requested).toBeNull();
+    expect(setup({ requestedId: "r1", isEnabled: false }).result.current.requested).toBeNull();
   });
 
   it("follows the URL when it names another reservation", () => {
@@ -128,6 +163,7 @@ describe(ReservationDeployProvider.name, () => {
 
   function setup(input: {
     requestedId: string | undefined;
+    draftId?: string;
     isEnabled?: boolean;
     reservations?: TeamReservation[];
     isDeniedToRole?: boolean;
@@ -137,6 +173,7 @@ describe(ReservationDeployProvider.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: () => input.isEnabled ?? true,
       useRequestedReservationId: () => input.requestedId,
+      useDraftId: () => input.draftId,
       useTeamReservationsQuery: () =>
         mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({
           data: "reservations" in input ? input.reservations : [FIRST, SECOND, ENDED, UPCOMING],
@@ -157,11 +194,36 @@ describe(ReservationDeployProvider.name, () => {
         </FormProvider>
       );
     };
-    const rendered = renderHook(() => ({ deploy: useReservationDeploy(), pick: useReservedProviderPick(), unavailable: useUnavailableReservation() }), {
-      wrapper: Wrapper
-    });
+    const rendered = renderHook(
+      () => ({ deploy: useReservationDeploy(), pick: useReservedProviderPick(), unavailable: useUnavailableReservation(), requested: useRequestedReservation() }),
+      { wrapper: Wrapper }
+    );
     return { ...rendered, input };
   }
+});
+
+describe(retainedReservation.name, () => {
+  it("takes the id the URL names, with its draft", () => {
+    expect(retainedReservation(undefined, "r1", "draft-a")).toEqual({ id: "r1", draftId: "draft-a" });
+    expect(retainedReservation({ id: "r1", draftId: "draft-a" }, "r2", "draft-a")).toEqual({ id: "r2", draftId: "draft-a" });
+    expect(retainedReservation({ id: "r1", draftId: "draft-a" }, "r1", "draft-b")).toEqual({ id: "r1", draftId: "draft-b" });
+  });
+
+  it("returns the same record while nothing changes", () => {
+    const retained = { id: "r1", draftId: "draft-a" };
+    expect(retainedReservation(retained, "r1", "draft-a")).toBe(retained);
+    expect(retainedReservation(retained, undefined, "draft-a")).toBe(retained);
+  });
+
+  it("keeps none when none was named", () => {
+    expect(retainedReservation(undefined, undefined, "draft-a")).toBeUndefined();
+  });
+
+  it("binds an id named before any draft to the draft the URL gains, and drops it for another draft", () => {
+    expect(retainedReservation({ id: "r1", draftId: undefined }, undefined, "draft-a")).toEqual({ id: "r1", draftId: "draft-a" });
+    expect(retainedReservation({ id: "r1", draftId: "draft-a" }, undefined, "draft-b")).toBeUndefined();
+    expect(retainedReservation({ id: "r1", draftId: "draft-a" }, undefined, undefined)).toBeUndefined();
+  });
 });
 
 describe(requestedReservationIdOf.name, () => {
