@@ -2,7 +2,10 @@ import { inject, singleton } from "tsyringe";
 
 import { BalancesCheck } from "@src/jobs/explorer-check/balances.check";
 import type { CheckDifference, ExplorerCheck } from "@src/jobs/explorer-check/explorer-check";
+import { ProposalsCheck } from "@src/jobs/explorer-check/proposals.check";
 import { StakeCheck } from "@src/jobs/explorer-check/stake.check";
+import { ValidatorPowerCheck } from "@src/jobs/explorer-check/validator-power.check";
+import { VotesCheck } from "@src/jobs/explorer-check/votes.check";
 import { LoggerService } from "@src/providers/logging.provider";
 
 const MAX_DIFFERENCES_LOGGED_PER_CHECK = 20;
@@ -16,8 +19,15 @@ export class ExplorerCheckJob {
   readonly #checks: ExplorerCheck[];
   readonly #logger: LoggerService;
 
-  constructor(@inject(BalancesCheck) balances: BalancesCheck, @inject(StakeCheck) stake: StakeCheck, @inject(LoggerService) logger: LoggerService) {
-    this.#checks = [balances, stake];
+  constructor(
+    @inject(BalancesCheck) balances: BalancesCheck,
+    @inject(StakeCheck) stake: StakeCheck,
+    @inject(ProposalsCheck) proposals: ProposalsCheck,
+    @inject(VotesCheck) votes: VotesCheck,
+    @inject(ValidatorPowerCheck) validatorPower: ValidatorPowerCheck,
+    @inject(LoggerService) logger: LoggerService
+  ) {
+    this.#checks = [balances, stake, proposals, votes, validatorPower];
     this.#logger = logger;
     this.#logger.setContext("EXPLORER_CHECK");
   }

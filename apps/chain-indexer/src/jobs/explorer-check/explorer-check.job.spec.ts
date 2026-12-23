@@ -4,7 +4,10 @@ import { mock } from "vitest-mock-extended";
 import type { BalancesCheck } from "@src/jobs/explorer-check/balances.check";
 import type { CheckOutcome } from "@src/jobs/explorer-check/explorer-check";
 import { ExplorerCheckJob } from "@src/jobs/explorer-check/explorer-check.job";
+import type { ProposalsCheck } from "@src/jobs/explorer-check/proposals.check";
 import type { StakeCheck } from "@src/jobs/explorer-check/stake.check";
+import type { ValidatorPowerCheck } from "@src/jobs/explorer-check/validator-power.check";
+import type { VotesCheck } from "@src/jobs/explorer-check/votes.check";
 import type { LoggerService } from "@src/providers/logging.provider";
 
 const MATCHING: CheckOutcome = { status: "compared", height: 77, compared: 10, differences: [] };
@@ -17,6 +20,9 @@ describe(ExplorerCheckJob.name, () => {
 
     expect(logger.info).toHaveBeenCalledWith({ event: "EXPLORER_CHECK_COMPARED", check: "balances", height: 77, compared: 10, differences: 0 });
     expect(logger.info).toHaveBeenCalledWith({ event: "EXPLORER_CHECK_COMPARED", check: "stake", height: 70, compared: 10, differences: 0 });
+    for (const check of ["proposals", "votes", "validator-power"]) {
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "EXPLORER_CHECK_COMPARED", check }));
+    }
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -96,8 +102,17 @@ describe(ExplorerCheckJob.name, () => {
     const stake = mock<StakeCheck>({ name: "stake" });
     balances.run.mockImplementation(async () => resultOf(input.balances));
     stake.run.mockImplementation(async () => resultOf(input.stake));
+    const proposals = mock<ProposalsCheck>({ name: "proposals", run: async () => MATCHING });
+    const votes = mock<VotesCheck>({ name: "votes", run: async () => MATCHING });
+    const validatorPower = mock<ValidatorPowerCheck>({ name: "validator-power", run: async () => MATCHING });
     const logger = mock<LoggerService>();
-    return { job: new ExplorerCheckJob(balances, stake, logger), balances, stake, logger, signal: new AbortController().signal };
+    return {
+      job: new ExplorerCheckJob(balances, stake, proposals, votes, validatorPower, logger),
+      balances,
+      stake,
+      logger,
+      signal: new AbortController().signal
+    };
   }
 
   function resultOf(outcome: CheckOutcome | Error = MATCHING): CheckOutcome {
