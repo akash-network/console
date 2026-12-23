@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { countDistinct, desc, eq, sum } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { AccountBalances, Accounts, IndexerState } from "@src/db/schema";
@@ -32,6 +32,13 @@ interface AccountBalance {
   coins: CoinAmount[];
 }
 
+interface Ledger {
+  accounts: number;
+  totals: CoinAmount[];
+  /** The highest-balance accounts, which carry the most reconciliation signal. */
+  sampled: AccountBalance[];
+}
+
 /**
  * Proves the ledger matches the chain. At the indexer's `sync` checkpoint height it compares each sampled
  * account's current balance against the node's bank balance, and the ledger's total per denom, plus the
@@ -57,7 +64,7 @@ export class ReconcileService {
       return false;
     }
 
-    const snapshot = await this.#readSnapshot();
+    const snapshot = await this.#readSnapshot(sampleSize);
     if (snapshot === undefined) {
       this.#logger.warn({ event: "RECONCILE_NO_CHECKPOINT" });
       return false;
@@ -67,11 +74,10 @@ export class ReconcileService {
       return false;
     }
 
-    const { height, balances } = snapshot;
-    const sampled = this.#sample(balances, sampleSize);
-    this.#logger.info({ event: "RECONCILE_START", height, accounts: balances.length, sampled: sampled.length });
+    const { height, ledger } = snapshot;
+    this.#logger.info({ event: "RECONCILE_START", height, accounts: ledger.accounts, sampled: ledger.sampled.length });
 
-    const accountMatches = await mapWithConcurrency(sampled, RECONCILE_CONCURRENCY, async account => {
+    const accountMatches = await mapWithConcurrency(ledger.sampled, RECONCILE_CONCURRENCY, async account => {
       const chain = await this.#chainBalance(account.address, height);
       const diffs = diffCoins(chain, account.coins);
       if (diffs.length === 0) return true;
@@ -82,8 +88,8 @@ export class ReconcileService {
     let mismatches = accountMatches.filter(matched => !matched).length;
 
     const chainSupply = decodeTotalSupply((await this.#rpc.abciQuery(TOTAL_SUPPLY_PATH, encodeTotalSupplyRequest(), height)).value);
-    const untracked = await Promise.all([...UNTRACKED_ACCOUNT_ADDRESSES].map(async address => ({ address, coins: await this.#chainBalance(address, height) })));
-    const supplyDiffs = diffCoins(chainSupply, totals([...balances, ...untracked]));
+    const untracked = await Promise.all([...UNTRACKED_ACCOUNT_ADDRESSES].map(address => this.#chainBalance(address, height)));
+    const supplyDiffs = diffCoins(chainSupply, sumByDenom([...ledger.totals, ...untracked.flat()]));
     if (supplyDiffs.length > 0) {
       mismatches++;
       this.#logger.error({ event: "RECONCILE_SUPPLY_MISMATCH", diffs: format(supplyDiffs) });
@@ -100,13 +106,13 @@ export class ReconcileService {
    * against post-commit balances — and flag spurious mismatches on any account touched by that block.
    */
   /** While a balance replay owns the ledger, the sync checkpoint no longer means the balances are complete to that height, so there is nothing to compare yet. */
-  async #readSnapshot(): Promise<{ height: number; underReplay: true } | { height: number; underReplay: false; balances: AccountBalance[] } | undefined> {
+  async #readSnapshot(sampleSize: number): Promise<{ height: number; underReplay: true } | { height: number; underReplay: false; ledger: Ledger } | undefined> {
     return this.#db.transaction(
       async tx => {
         const height = await this.#readCheckpointHeight(tx);
         if (height === undefined) return undefined;
         if ((await readModulesUnderReplay(tx)).includes("balance")) return { height, underReplay: true as const };
-        return { height, underReplay: false as const, balances: await this.#readLedgerBalances(tx) };
+        return { height, underReplay: false as const, ledger: await this.#readLedger(tx, sampleSize) };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" }
     );
@@ -117,48 +123,50 @@ export class ReconcileService {
     return row?.lastHeight;
   }
 
-  async #readLedgerBalances(tx: ChainTransaction): Promise<AccountBalance[]> {
+  /** Adds the balances up in the database, because mainnet's million accounts do not fit in the memory of the parity job. */
+  async #readLedger(tx: ChainTransaction, sampleSize: number): Promise<Ledger> {
+    const [{ accounts }] = await tx.select({ accounts: countDistinct(AccountBalances.accountId) }).from(AccountBalances);
+    const totals = await tx
+      .select({ denom: AccountBalances.denom, amount: sum(AccountBalances.amount).mapWith(BigInt) })
+      .from(AccountBalances)
+      .groupBy(AccountBalances.denom);
+
+    return { accounts, totals: totals.map(({ denom, amount }) => ({ denom, amount: amount ?? 0n })), sampled: await this.#readLargestAccounts(tx, sampleSize) };
+  }
+
+  async #readLargestAccounts(tx: ChainTransaction, limit: number): Promise<AccountBalance[]> {
+    const largest = tx
+      .select({ accountId: AccountBalances.accountId })
+      .from(AccountBalances)
+      .groupBy(AccountBalances.accountId)
+      .orderBy(desc(sum(AccountBalances.amount)))
+      .limit(limit)
+      .as("largest");
     const rows = await tx
       .select({ address: Accounts.address, denom: AccountBalances.denom, amount: AccountBalances.amount })
       .from(AccountBalances)
+      .innerJoin(largest, eq(AccountBalances.accountId, largest.accountId))
       .innerJoin(Accounts, eq(AccountBalances.accountId, Accounts.id));
 
-    const byAddress = new Map<string, CoinAmount[]>();
-    for (const row of rows) {
-      const coins = byAddress.get(row.address) ?? [];
-      coins.push({ denom: row.denom, amount: BigInt(row.amount) });
-      byAddress.set(row.address, coins);
+    const coinsByAddress = new Map<string, CoinAmount[]>();
+    for (const { address, denom, amount } of rows) {
+      coinsByAddress.set(address, [...(coinsByAddress.get(address) ?? []), { denom, amount: BigInt(amount) }]);
     }
 
-    return [...byAddress.entries()].map(([address, coins]) => ({ address, coins }));
+    return [...coinsByAddress].map(([address, coins]) => ({ address, coins }));
   }
 
   async #chainBalance(address: string, height: number): Promise<CoinAmount[]> {
     return decodeAllBalances((await this.#rpc.abciQuery(ALL_BALANCES_PATH, encodeAllBalancesRequest(address), height)).value);
   }
-
-  /** Samples the highest-balance accounts, which carry the most reconciliation signal, capping RPC round-trips at `sampleSize`. */
-  #sample(balances: AccountBalance[], sampleSize: number): AccountBalance[] {
-    return balances
-      .map(account => ({ account, total: sumCoins(account.coins) }))
-      .sort((a, b) => (b.total < a.total ? -1 : 1))
-      .slice(0, sampleSize)
-      .map(entry => entry.account);
-  }
 }
 
-function totals(balances: AccountBalance[]): CoinAmount[] {
+function sumByDenom(coins: CoinAmount[]): CoinAmount[] {
   const byDenom = new Map<string, bigint>();
-  for (const account of balances) {
-    for (const coin of account.coins) {
-      byDenom.set(coin.denom, (byDenom.get(coin.denom) ?? 0n) + coin.amount);
-    }
+  for (const { denom, amount } of coins) {
+    byDenom.set(denom, (byDenom.get(denom) ?? 0n) + amount);
   }
-  return [...byDenom.entries()].map(([denom, amount]) => ({ denom, amount }));
-}
-
-function sumCoins(coins: CoinAmount[]): bigint {
-  return coins.reduce((sum, coin) => sum + coin.amount, 0n);
+  return [...byDenom].map(([denom, amount]) => ({ denom, amount }));
 }
 
 function format(diffs: CoinDiff[]): { denom: string; expected: string; actual: string }[] {
