@@ -22,6 +22,52 @@ describe("deploymentChanges", () => {
       expect(detail).toBe("Changed the image from nginx:1.26 to nginx:1.27 in web.");
     });
 
+    it("leaves out the repository path both images share and shortens the commit hashes in their tags", () => {
+      const detail = describeDeploymentChanges({
+        services: [
+          {
+            service: "web",
+            image: "ghcr.io/acme/ring-web:sha-f7fdaf936bf26e9502f4b19730e4e1987f8fdbef",
+            previousImage: "ghcr.io/acme/ring-web:sha-e8b364967dc90d8ae12b820f50785c24e5f119cf",
+            settings: ["credentials"]
+          }
+        ]
+      });
+
+      expect(detail).toBe("Changed the image from ring-web:sha-e8b3649 to ring-web:sha-f7fdaf9 and changed the registry credentials in web.");
+    });
+
+    it("reads a registry port as part of the repository path", () => {
+      const detail = describeDeploymentChanges({
+        services: [{ service: "web", image: "localhost:5000/acme/web", previousImage: "localhost:5000/acme/web:1.26" }]
+      });
+
+      expect(detail).toBe("Changed the image from web:1.26 to web in web.");
+    });
+
+    it("keeps the repository path of images from different repositories", () => {
+      const detail = describeDeploymentChanges({
+        services: [{ service: "web", image: "ghcr.io/other/web:f7fdaf936bf26e9502f4b19730e4e1987f8fdbef", previousImage: "ghcr.io/acme/web:1" }]
+      });
+
+      expect(detail).toBe("Changed the image from ghcr.io/acme/web:1 to ghcr.io/other/web:f7fdaf9 in web.");
+    });
+
+    it("names both images in full when their commit hashes shorten to the same text", () => {
+      const previousImage = "ghcr.io/acme/web:e8b364967dc90d8ae12b820f50785c24e5f119cf";
+      const image = "ghcr.io/acme/web:e8b3649aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+      const detail = describeDeploymentChanges({ services: [{ service: "web", image, previousImage }] });
+
+      expect(detail).toBe(`Changed the image from ${previousImage} to ${image} in web.`);
+    });
+
+    it("shortens the commit hash of an image set without a previous one", () => {
+      expect(describeDeploymentChanges({ services: [{ service: "web", image: "ghcr.io/acme/web:e8b364967dc90d8ae12b820f50785c24e5f119cf" }] })).toBe(
+        "Set the image to ghcr.io/acme/web:e8b3649 in web."
+      );
+    });
+
     it("names both images of a digest-pinned change by their short digests", () => {
       const detail = describeDeploymentChanges({
         services: [

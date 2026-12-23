@@ -37,6 +37,20 @@ describe(RecentActivity.name, () => {
     expect(useDeploymentNames).toHaveBeenCalledWith(["1", "2"]);
   });
 
+  it("keeps the whole change summary of an update within reach when the entry cuts it short", () => {
+    setup({
+      activities: [
+        buildActivity({
+          type: "deployment_update",
+          status: "succeeded",
+          meta: { dseq: "1", changes: { services: [{ service: "web", changedEnv: ["API_URL"] }] } }
+        })
+      ]
+    });
+
+    expect(within(entryLinks()[0]).getByText("Changed API_URL in web.")).toHaveAttribute("title", "Changed API_URL in web.");
+  });
+
   it("shows a spinner on an entry still running and none on a finished one", () => {
     setup({ activities: [buildActivity({ status: "pending" }), buildActivity({ status: "succeeded" })] });
 
