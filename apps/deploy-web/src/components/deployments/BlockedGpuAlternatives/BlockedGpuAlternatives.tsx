@@ -83,7 +83,7 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
             description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION,
             context: "trial_gpu_locked",
             suggestFirstDeployment: false,
-            trialGpu: { hourlyPriceUsd }
+            trialGpu: { hourlyPriceUsd, isGpuOnlyPrice: true }
           }
         : { initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false }
     );

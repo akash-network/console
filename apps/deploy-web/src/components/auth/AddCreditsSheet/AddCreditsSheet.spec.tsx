@@ -46,9 +46,9 @@ describe(AddCreditsSheet.name, () => {
   });
 
   it("prices the locked GPU it was opened over and offers the way back to the trial", () => {
-    const { dependencies } = setup({ open: true, trialGpu: { hourlyPriceUsd: 1.5 } });
+    const { dependencies } = setup({ open: true, trialGpu: { hourlyPriceUsd: 1.5, isGpuOnlyPrice: true } });
 
-    expect(dependencies.TrialGpuOffer.mock.lastCall?.[0]).toMatchObject({ hourlyPriceUsd: 1.5, offersWayBack: true });
+    expect(dependencies.TrialGpuOffer.mock.lastCall?.[0]).toMatchObject({ hourlyPriceUsd: 1.5, isGpuOnlyPrice: true, offersWayBack: true });
   });
 
   it("says nothing about GPUs when it was not opened over one", () => {
@@ -507,7 +507,7 @@ describe(AddCreditsSheet.name, () => {
     leaseExistence?: { data?: boolean; isSuccess?: boolean; isError?: boolean };
     apiKeys?: { data?: ApiKeyResponse[]; isSuccess?: boolean; isError?: boolean };
     canManageBilling?: boolean;
-    trialGpu?: { hourlyPriceUsd?: number };
+    trialGpu?: { hourlyPriceUsd?: number; isGpuOnlyPrice?: boolean };
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const analyticsService = mock<AnalyticsService>();

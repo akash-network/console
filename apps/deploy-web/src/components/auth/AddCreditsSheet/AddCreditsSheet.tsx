@@ -172,6 +172,7 @@ export function AddCreditsSheet({
         {open && trialGpu && !purchase && canManageBilling && (
           <d.TrialGpuOffer
             hourlyPriceUsd={trialGpu.hourlyPriceUsd}
+            isGpuOnlyPrice={trialGpu.isGpuOnlyPrice}
             deploymentUrl={DEPLOY_HELLO_WORLD_URL}
             offersWayBack={!isProcessing}
             onBackToTrial={leaveForTheFreeTrial}

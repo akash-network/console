@@ -14,6 +14,7 @@ const MAX_HOURS_SHOWN_AS_HOURS = 48;
 type Props = {
   /** Unknown until the GPU is one we have a price for, e.g. when none was picked. */
   hourlyPriceUsd?: number;
+  isGpuOnlyPrice?: boolean;
   /** A deployment without a GPU that the trial can start. */
   deploymentUrl: string;
   offersWayBack: boolean;
@@ -21,7 +22,7 @@ type Props = {
   dependencies?: typeof DEPENDENCIES;
 };
 
-export function TrialGpuOffer({ hourlyPriceUsd, deploymentUrl, offersWayBack, onBackToTrial, dependencies: d = DEPENDENCIES }: Props) {
+export function TrialGpuOffer({ hourlyPriceUsd, isGpuOnlyPrice = false, deploymentUrl, offersWayBack, onBackToTrial, dependencies: d = DEPENDENCIES }: Props) {
   const { topUpMinAmountUsd } = d.useWallet();
   const canDeployOnTrial = d.useCoversOpeningDeposit();
 
@@ -30,10 +31,12 @@ export function TrialGpuOffer({ hourlyPriceUsd, deploymentUrl, offersWayBack, on
       {hourlyPriceUsd ? (
         <div className="space-y-1">
           <p className="font-medium">
-            This GPU deployment costs about {formatUsd(hourlyPriceUsd)} an hour ({formatUsd(hourlyPriceUsd * HOURS_PER_DAY)} a day).
+            {isGpuOnlyPrice ? "The GPUs for this deployment cost" : "This GPU deployment costs"} about {formatUsd(hourlyPriceUsd)} an hour (
+            {formatUsd(hourlyPriceUsd * HOURS_PER_DAY)} a day).{isGpuOnlyPrice && " CPU, memory and storage are extra."}
           </p>
           <p className="text-muted-foreground">
-            The smallest top-up, {formatUsd(topUpMinAmountUsd)}, runs it for {describeRuntime(topUpMinAmountUsd / hourlyPriceUsd)}.
+            The smallest top-up, {formatUsd(topUpMinAmountUsd)}, {isGpuOnlyPrice ? "covers the GPUs alone for" : "runs it for"}{" "}
+            {describeRuntime(topUpMinAmountUsd / hourlyPriceUsd)}.
           </p>
         </div>
       ) : (

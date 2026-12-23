@@ -152,7 +152,7 @@ describe(BlockedGpuAlternatives.name, () => {
       description: "GPUs aren't included in your free trial. Add credits to rent any GPU, along with longer runtimes and the full Console.",
       context: "trial_gpu_locked",
       suggestFirstDeployment: false,
-      trialGpu: { hourlyPriceUsd: undefined }
+      trialGpu: { hourlyPriceUsd: undefined, isGpuOnlyPrice: true }
     });
   });
 
@@ -163,7 +163,7 @@ describe(BlockedGpuAlternatives.name, () => {
     fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
 
     expect(useGpuHourlyPriceEstimate).toHaveBeenCalledWith(services);
-    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd: 1.5 } }));
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd: 1.5, isGpuOnlyPrice: true } }));
   });
 
   it("asks for no price while only high-end gpus are blocked for the trial", () => {

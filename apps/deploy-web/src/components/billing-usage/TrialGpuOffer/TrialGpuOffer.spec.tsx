@@ -15,6 +15,14 @@ describe(TrialGpuOffer.name, () => {
     );
   });
 
+  it("says a GPU-only price leaves out the rest of the deployment", () => {
+    setup({ hourlyPriceUsd: 0.56, isGpuOnlyPrice: true, topUpMinAmountUsd: 20 });
+
+    expect(screen.getByRole("region", { name: "What this GPU costs" })).toHaveTextContent(
+      "The GPUs for this deployment cost about $0.56 an hour ($13.44 a day). CPU, memory and storage are extra.The smallest top-up, $20.00, covers the GPUs alone for about 35 hours."
+    );
+  });
+
   it.each([
     { hourlyPriceUsd: 40, runtime: "less than an hour" },
     { hourlyPriceUsd: 20, runtime: "about 1 hour." },
@@ -54,7 +62,13 @@ describe(TrialGpuOffer.name, () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  function setup(input: { hourlyPriceUsd?: number; topUpMinAmountUsd?: number; coversOpeningDeposit?: boolean; offersWayBack?: boolean }) {
+  function setup(input: {
+    hourlyPriceUsd?: number;
+    isGpuOnlyPrice?: boolean;
+    topUpMinAmountUsd?: number;
+    coversOpeningDeposit?: boolean;
+    offersWayBack?: boolean;
+  }) {
     const onBackToTrial = vi.fn();
     const useWallet: typeof DEPENDENCIES.useWallet = () =>
       mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ topUpMinAmountUsd: input.topUpMinAmountUsd ?? 20 });
@@ -62,6 +76,7 @@ describe(TrialGpuOffer.name, () => {
     render(
       <TrialGpuOffer
         hourlyPriceUsd={input.hourlyPriceUsd}
+        isGpuOnlyPrice={input.isGpuOnlyPrice}
         deploymentUrl="/new-deployment/configure?templateId=hello-world&bid-strategy=auto"
         offersWayBack={input.offersWayBack ?? true}
         onBackToTrial={onBackToTrial}
