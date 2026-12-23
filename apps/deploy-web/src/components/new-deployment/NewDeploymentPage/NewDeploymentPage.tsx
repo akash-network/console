@@ -105,7 +105,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
 
   const startFromScratchCards = (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      {isGitDeploymentsEnabled && (
+      {isGitDeploymentsEnabled && !reservationId && (
         <d.StartFromScratchCard
           title="Deploy a Git repository"
           description="Connect a GitHub repository. Console builds it, deploys it, and redeploys on every push."
