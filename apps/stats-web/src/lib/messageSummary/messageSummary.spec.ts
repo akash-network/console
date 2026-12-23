@@ -124,11 +124,8 @@ describe(describeMessage.name, () => {
       "@akash1a calls `update_price_feed` of the contract @akash1contract"
     ],
     ["MsgExecuteContract", { sender: A, contract: CONTRACT, msg: "" }, "@akash1a calls the contract @akash1contract"],
-    [
-      "MsgTransfer",
-      { sender: A, receiver: "osmo1b", token: COIN, sourceChannel: "channel-9" },
-      "@akash1a sends 25uakt to `osmo1b` on another chain through channel-9"
-    ],
+    ["MsgTransfer", { sender: A, receiver: "osmo1b", token: COIN, sourceChannel: "channel-9" }, "@akash1a sends 25uakt to `osmo1b` on chain#9"],
+    ["MsgTransfer", { sender: A, receiver: "osmo1b", token: COIN, sourceChannel: "08-wasm-1" }, "@akash1a sends 25uakt to `osmo1b` on another chain"],
     ["MsgCreateClient", { signer: A }, "@akash1a starts to keep track of another chain"],
     ["MsgUpdateClient", { signer: A, clientId: "07-tendermint-95" }, "@akash1a brings what Akash knows of another chain up to date, through 07-tendermint-95"],
     ["MsgUpgradeClient", { signer: A, clientId: "07-tendermint-95" }, "@akash1a follows the upgrade of another chain, through 07-tendermint-95"],
@@ -173,11 +170,11 @@ describe(describeMessage.name, () => {
     const expired = [event("timeout_packet", "packet_sequence", "1"), event("timeout", "module", "transfer")];
 
     it("says how it ended", () => {
-      expect(receive(ARRIVED, delivered)).toBe("@akash1b delivers 25uakt from `osmo1b` on another chain to @akash1a");
-      expect(receive(ARRIVED, refused)).toBe("@akash1b brings 25uakt from `osmo1b` on another chain to @akash1a, but Akash refused it");
-      expect(confirm(SENT, { result: "AQ==" }, confirmed)).toBe("@akash1b confirms that another chain received 25uakt from @akash1a to `osmo1b`");
-      expect(confirm(SENT, { error: "no" }, confirmed)).toBe("@akash1b confirms that another chain refused 25uakt from @akash1a to `osmo1b`");
-      expect(timeOut(SENT, expired)).toBe("@akash1b returns 25uakt to @akash1a, as the transfer to `osmo1b` on another chain took too long");
+      expect(receive(ARRIVED, delivered)).toBe("@akash1b delivers 25uakt from `osmo1b` on chain#9 to @akash1a");
+      expect(receive(ARRIVED, refused)).toBe("@akash1b brings 25uakt from `osmo1b` on chain#9 to @akash1a, but Akash refused it");
+      expect(confirm(SENT, { result: "AQ==" }, confirmed)).toBe("@akash1b confirms that chain#9 received 25uakt from @akash1a to `osmo1b`");
+      expect(confirm(SENT, { error: "no" }, confirmed)).toBe("@akash1b confirms that chain#9 refused 25uakt from @akash1a to `osmo1b`");
+      expect(timeOut(SENT, expired)).toBe("@akash1b returns 25uakt to @akash1a, as the transfer to `osmo1b` on chain#9 took too long");
     });
 
     it("repeats nothing a packet says that the chain did not act on", () => {
@@ -208,7 +205,7 @@ describe(describeMessage.name, () => {
     it("does not pass another chain's token off as one of Akash's", () => {
       const receivedAs = (denom: string) => receive({ ...ARRIVED, denom }, delivered);
 
-      expect(receivedAs("uakt")).toBe("@akash1b delivers 25 of token `transfer/channel-9/uakt` from `osmo1b` on another chain to @akash1a");
+      expect(receivedAs("uakt")).toBe("@akash1b delivers 25 of token `transfer/channel-9/uakt` from `osmo1b` on chain#9 to @akash1a");
       expect(receivedAs("transfer/channel-7/uakt")).toContain("25 of token `transfer/channel-9/transfer/channel-7/uakt`");
       expect(confirm({ ...SENT, denom: "transfer/channel-9/uakt" }, {}, confirmed)).toContain("25 of token `transfer/channel-9/uakt`");
     });
@@ -219,8 +216,8 @@ describe(describeMessage.name, () => {
       expect(receive({ ...ARRIVED, denom }, delivered)).toContain("25 of token `transfer/channel-3/uosmo`");
     });
 
-    it("does not pass an address on another chain off as an account on Akash", () => {
-      expect(receive({ ...ARRIVED, sender: A }, delivered)).toContain("from `akash1a` on another chain");
+    it("does not pass an address on chain#9 off as an account on Akash", () => {
+      expect(receive({ ...ARRIVED, sender: A }, delivered)).toContain("from `akash1a` on chain#9");
       expect(confirm({ ...SENT, receiver: A }, {}, confirmed)).toContain("to `akash1a`");
       expect(timeOut({ ...SENT, receiver: A }, expired)).toContain("the transfer to `akash1a`");
       expect(receive({ ...ARRIVED, receiver: "pfm" }, delivered)).toContain("to `pfm`");
@@ -232,12 +229,14 @@ describe(describeMessage.name, () => {
     }
 
     function confirm(transfer: object, acknowledgement: object, events: ReturnType<typeof event>[], sourcePort = "transfer") {
-      const data = { signer: B, packet: { sourcePort, data: base64(transfer) }, acknowledgement: base64(acknowledgement) };
+      const data = { signer: B, packet: { sourcePort, sourceChannel: "channel-9", data: base64(transfer) }, acknowledgement: base64(acknowledgement) };
       return write(describeMessage({ type: "/x.MsgAcknowledgement", data }, events));
     }
 
     function timeOut(transfer: object, events: ReturnType<typeof event>[], sourcePort = "transfer") {
-      return write(describeMessage({ type: "/x.MsgTimeout", data: { signer: B, packet: { sourcePort, data: base64(transfer) } } }, events));
+      return write(
+        describeMessage({ type: "/x.MsgTimeout", data: { signer: B, packet: { sourcePort, sourceChannel: "channel-9", data: base64(transfer) } } }, events)
+      );
     }
   });
 
@@ -341,6 +340,8 @@ function writePart(part: SummaryPart) {
       return `proposal#${part.id}`;
     case "coins":
       return part.coins.map(({ denom, amount }) => `${amount}${denom}`).join("+");
+    case "chain":
+      return `chain#${part.channel}`;
     case "arrivedToken":
       return `${part.amount} of token \`${part.path}\``;
     case "code":

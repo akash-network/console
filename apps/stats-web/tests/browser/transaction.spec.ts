@@ -48,8 +48,20 @@ test.describe("Transaction", () => {
   test("names a token from another chain only when it came a known way", async ({ page }) => {
     await page.goto(`/transactions/${ARRIVAL_TRANSACTION_HASH}`);
 
-    await expect(messages(page).nth(0)).toContainText("delivers 2.5 ATOM (via Osmosis) from osmo1sender on another chain to akash1qvsus5…gv6gj6");
+    await expect(messages(page).nth(0)).toContainText("delivers 2.5 ATOM (via Osmosis) from osmo1sender on Osmosis to akash1qvsus5…gv6gj6");
     await expect(messages(page).nth(1)).toContainText("delivers 2500000 of another chain's token transfer/channel-9/uakt from osmo1sender");
+  });
+
+  test("leads to the route a transfer took, by its channel when the chain is not known", async ({ page }) => {
+    let areChainsKnown = false;
+    await page.route("**/explorer/v1/ibc-channels", route => (areChainsKnown ? route.fallback() : route.fulfill({ status: 404, json: {} })));
+    await page.goto(`/transactions/${ARRIVAL_TRANSACTION_HASH}`);
+    await expect(messages(page).nth(0)).toContainText("from osmo1sender on another chain over channel-9 to");
+
+    areChainsKnown = true;
+    await page.reload();
+    await messages(page).nth(0).getByRole("link", { name: "Osmosis", exact: true }).click();
+    await expect(page).toHaveURL(/\/chains\/9/);
   });
 
   test("opens the details of a message and its raw data", async ({ page }) => {
