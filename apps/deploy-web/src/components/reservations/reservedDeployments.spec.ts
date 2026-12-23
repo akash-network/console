@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
+import type { AllocatedDeployment } from "./reservedDeployments";
 import { allocateReservations, freeGpuCount, isReservationActive, reservationProviderName, reservedGpuCount } from "./reservedDeployments";
 
 describe("reservedDeployments", () => {
@@ -45,6 +46,27 @@ describe("reservedDeployments", () => {
     it("keeps a deployment on the reservation when its lease on another provider is closed", () => {
       const leases = [lease({ provider: "akash1provider", gpuAmount: 4 }), lease({ provider: "akash1other", state: "closed" })];
       expect(allocateReservations([RESERVATION], [deployment("1", leases)]).get("1")?.gpuCount).toBe(4);
+    });
+
+    it("leaves out a deployment whose GPUs on the reserved provider are another model, or not recorded", () => {
+      expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 4, model: "a100" })])]).size).toBe(0);
+      const unrecorded = { ...lease({ provider: "akash1provider", gpuAmount: 4 }), offeredGpus: undefined };
+      expect(allocateReservations([RESERVATION], [deployment("1", [unrecorded])]).size).toBe(0);
+    });
+
+    it("leaves out a deployment that holds a GPU of another model beside the reserved ones on the provider", () => {
+      const mixed = { ...lease({ provider: "akash1provider", gpuAmount: 6 }), offeredGpus: { gpus: [gpu("h100", 4), gpu("a100", 2)], recordedAt: "2026-12-01T00:00:00.000Z" } };
+      expect(allocateReservations([RESERVATION], [deployment("1", [mixed])]).size).toBe(0);
+      expect(reservedGpuCount(RESERVATION, [mixed])).toBe(4);
+    });
+
+    it("matches the model by its key or its label, whatever the case, and prefers what the probe saw when it accounts for every GPU", () => {
+      const detected = {
+        ...lease({ provider: "akash1provider", gpuAmount: 2, model: "a100" }),
+        detectedGpus: { services: [{ service: "web", gpus: [{ vendor: "nvidia", model: null, displayName: "h100", memoryMb: 81920, interface: null, count: 2 }] }], driverVersion: null, detectedAt: "2026-12-01" }
+      };
+      expect(reservedGpuCount({ ...RESERVATION, gpuModel: " H100 " }, [detected])).toBe(2);
+      expect(reservedGpuCount({ ...RESERVATION, gpuModel: "h100" }, [lease({ provider: "akash1provider", gpuAmount: 3 })])).toBe(3);
     });
 
     it("leaves out a deployment whose live lease on the reserved provider runs no GPU", () => {
@@ -145,10 +167,17 @@ const RESERVATION: TeamReservation = {
   monthlyFeeCents: 100
 };
 
-function deployment(dseq: string, leases: ReturnType<typeof lease>[]) {
+function gpu(model: string, count: number) {
+  return { vendor: "nvidia", model, displayName: model.toUpperCase(), ram: null, interface: null, count };
+}
+
+function deployment(dseq: string, leases: AllocatedDeployment["leases"]) {
   return { dseq, leases };
 }
 
-function lease(input: { provider: string; state?: string; gpuAmount?: number }) {
-  return { state: "active", gpuAmount: 1, ...input };
+function lease(input: { provider: string; state?: string; gpuAmount?: number; model?: string }) {
+  const gpuAmount = "gpuAmount" in input ? input.gpuAmount : 1;
+  const model = input.model ?? "h100";
+  const gpus = gpuAmount ? [{ vendor: "nvidia", model, displayName: model.toUpperCase(), ram: null, interface: null, count: gpuAmount }] : [];
+  return { provider: input.provider, state: input.state ?? "active", gpuAmount, offeredGpus: { gpus, recordedAt: "2026-12-01T00:00:00.000Z" } };
 }

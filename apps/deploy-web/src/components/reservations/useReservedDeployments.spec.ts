@@ -114,5 +114,5 @@ const UPCOMING: TeamReservation = { ...RESERVATION, id: "reservation-2", startsA
 const DSEQ = "10";
 
 function gpuLease(gpuAmount: number) {
-  return mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount });
+  return mock<LeaseDto>({ provider: "akash1provider", state: "active", gpuAmount, offeredGpus: { gpus: [{ vendor: "nvidia", model: "h100", displayName: "H100", ram: null, interface: null, count: gpuAmount }], recordedAt: "2026-12-01T00:00:00.000Z" } });
 }

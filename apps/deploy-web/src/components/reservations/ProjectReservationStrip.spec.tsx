@@ -80,7 +80,7 @@ const RESERVATION: TeamReservation = {
 };
 
 function lease(input: { provider: string; gpuAmount: number }) {
-  return mock<LeaseDto>({ state: "active", ...input });
+  return mock<LeaseDto>({ state: "active", ...input, offeredGpus: { gpus: [{ vendor: "nvidia", model: "h100", displayName: "H100", ram: null, interface: null, count: input.gpuAmount }], recordedAt: "2026-12-01T00:00:00.000Z" } });
 }
 
 function deployment(dseq: string, leases: LeaseDto[]): AllocatedDeployment {
