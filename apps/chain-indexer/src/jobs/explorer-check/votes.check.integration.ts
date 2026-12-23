@@ -94,6 +94,23 @@ describe(VotesCheck.name, () => {
     expect(rpc.abciQuery.mock.calls.map(([, , height]) => height)).toEqual([6, 14]);
   });
 
+  it("leaves out who voted, or voted again, in the block that counted the votes", async () => {
+    const { check, signal } = await setup({
+      proposals: [
+        {
+          id: 353,
+          status: "passed",
+          votingEndTime: day(15),
+          votes: { [ALICE]: [{ option: "no", weight: FULL }], [BOB]: [{ option: "yes", weight: FULL }] },
+          votedAt: 15
+        }
+      ],
+      chain: { 353: { [ALICE]: [{ option: VOTE_OPTION_YES, weight: FULL }] } }
+    });
+
+    expect(await check.run(signal)).toMatchObject({ compared: 0, differences: [] });
+  });
+
   it("waits while a replay rebuilds the votes", async () => {
     const { check, db, signal } = await setup({ proposals: [], chain: {} });
     await db.insert(IndexerState).values({ stream: "replay:gov", lastHeight: 10, updatedAt: new Date() });
@@ -105,7 +122,7 @@ describe(VotesCheck.name, () => {
     return new Date(Date.UTC(2026, 11, dayOfMonth));
   }
 
-  async function setup(input: { proposals: Array<typeof Proposals.$inferInsert & { votes: IndexVotes }>; chain: ChainVotes }) {
+  async function setup(input: { proposals: Array<typeof Proposals.$inferInsert & { votes: IndexVotes; votedAt?: number }>; chain: ChainVotes }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(IndexerState);
     await db.delete(ProposalVotes);
@@ -127,14 +144,14 @@ describe(VotesCheck.name, () => {
       .insert(Accounts)
       .values([{ address: ALICE }, { address: BOB }])
       .returning();
-    for (const { votes, ...proposal } of input.proposals) {
+    for (const { votes, votedAt, ...proposal } of input.proposals) {
       await db.insert(Proposals).values(proposal);
       await db.insert(ProposalVotes).values(
         Object.entries(votes).map(([voter, options]) => ({
           proposalId: proposal.id,
           voterAccountId: accounts.find(({ address }) => address === voter)!.id,
           options,
-          height: 5
+          height: votedAt ?? 5
         }))
       );
     }

@@ -20,6 +20,8 @@ interface VotedProposal {
   /** The last height at which the chain still holds the proposal's votes. */
   votedUntil: number;
   votes: Array<{ voter: string; options: WeightedVoteOption[] }>;
+  /** Those whose last vote came in the very block that counted the votes, so that no height of the chain still shows it. */
+  votersInLastBlock: Set<string>;
 }
 
 /** Every vote on the proposals in voting now, and on those whose vote ended lately as they stood just before the count. */
@@ -39,9 +41,10 @@ export class VotesCheck implements ExplorerCheck {
     if (index.status === "skipped") return index;
 
     const differences: CheckDifference[] = [];
-    for (const { id, votedUntil, votes } of index.rows) {
+    for (const { id, votedUntil, votes, votersInLastBlock } of index.rows) {
       const onChain = await this.#chain.readAll(VOTES_PATH, pageKey => encodeVotesRequest(id, pageKey), decodeVotes, { height: votedUntil, signal });
-      differences.push(...diffValues(`proposal ${id}`, voteValues(onChain), voteValues(votes)));
+      const comparable = onChain.filter(({ voter }) => !votersInLastBlock.has(voter));
+      differences.push(...diffValues(`proposal ${id}`, voteValues(comparable), voteValues(votes)));
     }
 
     return { status: "compared", height: index.height, compared: index.rows.reduce((total, { votes }) => total + votes.length, 0), differences };
@@ -67,11 +70,17 @@ export class VotesCheck implements ExplorerCheck {
     const voted: VotedProposal[] = [];
     for (const { id, voted_until: votedUntil } of proposals) {
       const votes = await tx
-        .select({ voter: Accounts.address, options: ProposalVotes.options })
+        .select({ voter: Accounts.address, options: ProposalVotes.options, height: ProposalVotes.height })
         .from(ProposalVotes)
         .innerJoin(Accounts, sql`${Accounts.id} = ${ProposalVotes.voterAccountId}`)
         .where(sql`${ProposalVotes.proposalId} = ${id}`);
-      voted.push({ id: Number(id), votedUntil: Number(votedUntil), votes });
+      const isInLastBlock = ({ height }: { height: number }) => height > Number(votedUntil);
+      voted.push({
+        id: Number(id),
+        votedUntil: Number(votedUntil),
+        votes: votes.filter(vote => !isInLastBlock(vote)),
+        votersInLastBlock: new Set(votes.filter(isInLastBlock).map(({ voter }) => voter))
+      });
     }
     return voted;
   }
