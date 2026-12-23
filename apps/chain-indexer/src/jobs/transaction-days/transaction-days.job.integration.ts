@@ -16,6 +16,7 @@ interface TransactionInput {
   code?: number;
   fee?: { denom: string; amount: string }[];
   types?: string[];
+  gasWanted?: number;
 }
 
 describe(TransactionDaysJob.name, () => {
@@ -49,6 +50,22 @@ describe(TransactionDaysJob.name, () => {
         ]
       },
       { day: "2026-10-02", transactionCount: 1, failedCount: 0, gasUsed: 10, gasWanted: 20, fees: [] }
+    ]);
+  });
+
+  it("leaves out a fee that is not a number and keeps huge gas limits within what a number holds", async () => {
+    const { run, readDays } = await setup({
+      1: [
+        { fee: [{ denom: "uakt", amount: "5" }], gasWanted: Number.MAX_SAFE_INTEGER },
+        { fee: [{ denom: "uakt", amount: "NaN" }], gasWanted: Number.MAX_SAFE_INTEGER },
+        { fee: [{ denom: "uact", amount: "-3 or so" }] }
+      ]
+    });
+
+    await run();
+
+    expect(await readDays()).toEqual([
+      expect.objectContaining({ transactionCount: 3, gasWanted: Number.MAX_SAFE_INTEGER, fees: [{ denom: "uakt", amount: "5" }] })
     ]);
   });
 
@@ -137,13 +154,13 @@ describe(TransactionDaysJob.name, () => {
       if (transactions.length === 0) return;
 
       await db.insert(Transactions).values(
-        transactions.map(({ code = 0, fee = [] }, index) => ({
+        transactions.map(({ code = 0, fee = [], gasWanted = 20 }, index) => ({
           height: heightOf(index),
           index,
           hash: Buffer.from(`${day}-${index}`),
           code,
           gasUsed: 10,
-          gasWanted: 20,
+          gasWanted,
           fee
         }))
       );

@@ -13,6 +13,9 @@ import { LoggerService } from "@src/providers/logging.provider";
 /** A first run folds the whole chain, so it commits in steps that each stay far under the writer statement timeout. */
 export const FOLD_BATCH_DAYS = 30;
 
+/** A block can carry a transaction whose fee is not a number, which must not stop the days after it from being counted. */
+const PLAIN_AMOUNT = "^[0-9]{1,78}$";
+
 /** Folds the transactions of every closed UTC day, oldest first: how many there were, how many failed, their gas and fees, and how many held each message type. */
 @singleton()
 export class TransactionDaysJob {
@@ -44,6 +47,11 @@ export class TransactionDaysJob {
   }
 }
 
+/** A sender names any gas limit, so a day's total could pass what the column can hold. */
+function safeTotal(gas: PgColumn): SQL {
+  return sql`LEAST(COALESCE(sum(${gas}), 0), ${Number.MAX_SAFE_INTEGER})`;
+}
+
 /** One day per statement, its heights given as values: joined to the days instead, the planner cannot tell how few blocks a day has and reads every transaction. */
 function withinDay(height: PgColumn, { first_height: firstHeight, close_height: closeHeight }: ClosedDay): SQL {
   return sql`${height} >= ${firstHeight} AND ${height} <= ${closeHeight}`;
@@ -53,15 +61,16 @@ async function foldTransactions(tx: ChainTransaction, closedDay: ClosedDay): Pro
   await tx.execute(sql`
     INSERT INTO ${TransactionDays} (day, transaction_count, failed_count, gas_used, gas_wanted, fees)
     SELECT ${closedDay.day}::date, count(*), count(*) FILTER (WHERE ${Transactions.code} <> 0),
-           COALESCE(sum(${Transactions.gasUsed}), 0), COALESCE(sum(${Transactions.gasWanted}), 0),
+           ${safeTotal(Transactions.gasUsed)}, ${safeTotal(Transactions.gasWanted)},
            (
              SELECT COALESCE(jsonb_agg(jsonb_build_object('denom', paid.denom, 'amount', paid.amount::text) ORDER BY paid.denom), '[]')
              FROM (
-               SELECT coin->>'denom' AS denom, sum((coin->>'amount')::numeric) AS amount
+               SELECT coin->>'denom' AS denom, sum(CASE WHEN coin->>'amount' ~ ${PLAIN_AMOUNT} THEN (coin->>'amount')::numeric END) AS amount
                FROM ${Transactions} CROSS JOIN LATERAL jsonb_array_elements(${Transactions.fee}) AS coin
                WHERE ${withinDay(Transactions.height, closedDay)}
                GROUP BY coin->>'denom'
              ) paid
+             WHERE paid.amount IS NOT NULL
            )
     FROM ${Transactions}
     WHERE ${withinDay(Transactions.height, closedDay)}
