@@ -17,6 +17,7 @@ import { rawMessageToProtoJson } from "@src/services/transaction-mapping/raw-mes
 import { findRelatedDeployment } from "@src/services/transaction-mapping/related-deployment";
 import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
 import { toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
+import { withDecodedWrappedMessages } from "@src/services/transaction-mapping/wrapped-messages";
 import { RawTransactionMessagesService } from "@src/services/transaction-query/raw-transaction-messages.service";
 import type { TransactionKey } from "@src/services/transaction-query/transaction-keys.service";
 import { TransactionKeysService } from "@src/services/transaction-query/transaction-keys.service";
@@ -119,7 +120,7 @@ export class TransactionQueryService {
           index: message.index,
           type: message.type,
           amount: deriveMessageAmount(message.type, amountFieldsOf(message.body), transaction.code === 0),
-          data,
+          data: withDecodedWrappedMessages(this.#registry, data),
           relatedDeployment: findRelatedDeployment(message.type, data) ?? findRelatedDeployment(message.type, message.body)
         };
       }),
