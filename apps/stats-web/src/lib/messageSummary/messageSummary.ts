@@ -1,3 +1,4 @@
+import { parseChannel } from "@/lib/chainRoutes/chainRoutes";
 import type { Coin } from "@/lib/coins/coins";
 import { coinSymbol, parseCoins } from "@/lib/coins/coins";
 import type { MessageData, WrappedMessage } from "@/lib/messageData/messageData";
@@ -17,6 +18,7 @@ export type SummaryPart =
   | { kind: "deployment"; owner: string; dseq: string }
   | { kind: "proposal"; id: number }
   | { kind: "coins"; coins: Coin[] }
+  | { kind: "chain"; channel: number }
   | { kind: "arrivedToken"; amount: string; path: string }
   | { kind: "code"; text: string };
 
@@ -108,29 +110,28 @@ const DESCRIPTIONS = new Map<string, Describe>(
     MsgExecuteContract: data =>
       say`${account(data, "sender")} calls ${optional(say`${code(contractMethod(data))} of `)}the contract ${account(data, "contract")}`,
 
-    MsgTransfer: data =>
-      say`${account(data, "sender")} sends ${coins(data, "token")} to ${code(data.receiver)} on another chain through ${text(data.sourceChannel)}`,
+    MsgTransfer: data => say`${account(data, "sender")} sends ${coins(data, "token")} to ${code(data.receiver)} on ${chainOver(data.sourceChannel)}`,
     MsgRecvPacket: (data, events) => {
-      const { tokens, sender, receiver } = packetTransfer(data, "arriving");
+      const { tokens, sender, receiver, chain } = packetTransfer(data, "arriving");
       const wasAccepted = eventAttribute(events, "fungible_token_packet", "success");
       if (!tokens || !hasEvent(events, "recv_packet") || !wasAccepted) return describeRelay(data);
 
       return wasAccepted === "true"
-        ? say`${account(data, "signer")} delivers ${tokens} from ${code(sender)} on another chain to ${accountOrText(receiver)}`
-        : say`${account(data, "signer")} brings ${tokens} from ${code(sender)} on another chain to ${accountOrText(receiver)}, but Akash refused it`;
+        ? say`${account(data, "signer")} delivers ${tokens} from ${code(sender)} on ${chain} to ${accountOrText(receiver)}`
+        : say`${account(data, "signer")} brings ${tokens} from ${code(sender)} on ${chain} to ${accountOrText(receiver)}, but Akash refused it`;
     },
     MsgAcknowledgement: (data, events) => {
-      const { tokens, sender, receiver } = packetTransfer(data, "sent");
+      const { tokens, sender, receiver, chain } = packetTransfer(data, "sent");
       if (!tokens || !hasEvent(events, "acknowledge_packet") || !hasEvent(events, "fungible_token_packet")) return describeRelay(data);
 
       const wasRefused = readPath(parseBase64Json(data.acknowledgement), "error") !== undefined;
-      return say`${account(data, "signer")} confirms that another chain ${wasRefused ? "refused" : "received"} ${tokens} from ${accountOrText(sender)} to ${code(receiver)}`;
+      return say`${account(data, "signer")} confirms that ${chain} ${wasRefused ? "refused" : "received"} ${tokens} from ${accountOrText(sender)} to ${code(receiver)}`;
     },
     MsgTimeout: (data, events) => {
-      const { tokens, sender, receiver } = packetTransfer(data, "sent");
+      const { tokens, sender, receiver, chain } = packetTransfer(data, "sent");
       if (!tokens || !hasEvent(events, "timeout_packet") || !hasEvent(events, "timeout")) return describeRelay(data);
 
-      return say`${account(data, "signer")} returns ${tokens} to ${accountOrText(sender)}, as the transfer to ${code(receiver)} on another chain took too long`;
+      return say`${account(data, "signer")} returns ${tokens} to ${accountOrText(sender)}, as the transfer to ${code(receiver)} on ${chain} took too long`;
     },
     MsgCreateClient: data => say`${account(data, "signer")} starts to keep track of another chain`,
     MsgUpdateClient: data => say`${account(data, "signer")} brings what Akash knows of another chain up to date, through ${text(data.clientId)}`,
@@ -282,7 +283,17 @@ function packetTransfer(data: MessageData, direction: "arriving" | "sent") {
   const denom = text(readPath(transfer, "denom"));
   const path = direction === "sent" ? denom : denom && pathOnAkash(denom, data);
 
-  return { tokens: transferredTokens(path, readPath(transfer, "amount")), sender: readPath(transfer, "sender"), receiver: readPath(transfer, "receiver") };
+  return {
+    tokens: transferredTokens(path, readPath(transfer, "amount")),
+    sender: readPath(transfer, "sender"),
+    receiver: readPath(transfer, "receiver"),
+    chain: chainOver(readPath(data, direction === "sent" ? "packet.sourceChannel" : "packet.destinationChannel"))
+  };
+}
+
+function chainOver(channelName: unknown): SummaryPart {
+  const channel = parseChannel(text(channelName) ?? "");
+  return channel === undefined ? "another chain" : { kind: "chain", channel };
 }
 
 /** A token that goes back the way it came loses that step of its path, and any other gains one, so nothing else can end up as plain `uakt`. */

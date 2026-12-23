@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 
 import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
+import { channelName } from "@/lib/chainRoutes/chainRoutes";
 import type { Coin } from "@/lib/coins/coins";
 import { formatCoins } from "@/lib/coins/coins";
 import type { SummaryPart } from "@/lib/messageSummary/messageSummary";
 import { shorten } from "@/lib/messageSummary/messageSummary";
 import { formatAddress } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
-import { useExplorerValidators, useTokens, useTokenUnits } from "@/queries";
+import { useChainRoutes, useExplorerValidators, useTokens, useTokenUnits } from "@/queries";
 
 export function SummaryPartView({ part }: { part: SummaryPart }) {
   if (typeof part === "string") return part;
@@ -28,6 +29,8 @@ export function SummaryPartView({ part }: { part: SummaryPart }) {
       return <Link href={UrlService.proposal(part.id)}>proposal {part.id}</Link>;
     case "coins":
       return <CoinAmounts coins={part.coins} />;
+    case "chain":
+      return <ChainLink channel={part.channel} />;
     case "arrivedToken":
       return <ArrivedTokenAmount amount={part.amount} path={part.path} />;
     case "code":
@@ -52,6 +55,17 @@ function ArrivedTokenAmount({ amount, path }: { amount: string; path: string }) 
     <>
       {amount} of another chain&apos;s token <CodeText>{shorten(path)}</CodeText>
     </>
+  );
+}
+
+function ChainLink({ channel }: { channel: number }) {
+  const { data } = useChainRoutes();
+  const chainName = data?.channels.find(route => route.channel === channel)?.chainName;
+
+  return (
+    <Link href={UrlService.chain(channel)} title={channelName(channel)}>
+      {chainName ?? `another chain over ${channelName(channel)}`}
+    </Link>
   );
 }
 
