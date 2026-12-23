@@ -3919,6 +3919,314 @@
         }
       }
     },
+    "/v1/ibc-channels": {
+      "get": {
+        "operationId": "listIbcChannels",
+        "summary": "List the channels to other chains with the tokens that moved over each in the last 1, 7 and 30 days",
+        "tags": [
+          "IBC"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every channel of the transfer module, also those that no longer work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "checkedAt": {
+                          "type": "string",
+                          "description": "When the state of the channels and their clients was last read"
+                        },
+                        "channels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "channel": {
+                                "type": "number",
+                                "description": "Number of the channel on Akash",
+                                "example": 9
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "opening",
+                                  "open",
+                                  "closed"
+                                ],
+                                "description": "Channels that nobody finished opening stay `opening` for good"
+                              },
+                              "chainId": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "What the other chain calls itself. Any chain can claim any id, so trust it only with a `chainName`",
+                                "example": "osmosis-1"
+                              },
+                              "chainName": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null for a chain that was not proven to be the one it says",
+                                "example": "Osmosis"
+                              },
+                              "counterpartyChannel": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The channel's name on the other chain",
+                                "example": "channel-1"
+                              },
+                              "client": {
+                                "type": "string",
+                                "description": "The light client Akash follows the other chain with",
+                                "example": "07-tendermint-18"
+                              },
+                              "clientStatus": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                  "active",
+                                  "expired",
+                                  "frozen",
+                                  "unknown",
+                                  null
+                                ],
+                                "description": "Nothing can move over a channel whose client is not active; null for a channel that is not open"
+                              },
+                              "waiting": {
+                                "type": "number",
+                                "description": "Transfers that left Akash and have no outcome yet"
+                              },
+                              "arrivals": {
+                                "type": "object",
+                                "properties": {
+                                  "lastTransferAt": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "day": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  },
+                                  "week": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  },
+                                  "month": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "lastTransferAt",
+                                  "day",
+                                  "week",
+                                  "month"
+                                ]
+                              },
+                              "departures": {
+                                "type": "object",
+                                "properties": {
+                                  "lastTransferAt": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "day": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  },
+                                  "week": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  },
+                                  "month": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transfers": {
+                                        "type": "number",
+                                        "description": "Transfers that started in the window, whatever became of them"
+                                      },
+                                      "failed": {
+                                        "type": "number",
+                                        "description": "Those of them that were refused or timed out, whose tokens went back"
+                                      },
+                                      "valueUsd": {
+                                        "type": "number",
+                                        "description": "What those that arrived are worth at the current price of each token"
+                                      },
+                                      "withoutPrice": {
+                                        "type": "number",
+                                        "description": "Those that arrived but are not in the value, since no market quotes their token"
+                                      }
+                                    },
+                                    "required": [
+                                      "transfers",
+                                      "failed",
+                                      "valueUsd",
+                                      "withoutPrice"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "lastTransferAt",
+                                  "day",
+                                  "week",
+                                  "month"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "state",
+                              "chainId",
+                              "chainName",
+                              "counterpartyChannel",
+                              "client",
+                              "clientStatus",
+                              "waiting",
+                              "arrivals",
+                              "departures"
+                            ]
+                          },
+                          "description": "By number"
+                        }
+                      },
+                      "required": [
+                        "checkedAt",
+                        "channels"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The jobs role has not read the channels yet, or the chain has none"
+          }
+        }
+      }
+    },
     "/v1/address-names": {
       "get": {
         "operationId": "listAddressNames",

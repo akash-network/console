@@ -14,6 +14,7 @@ import { gpuDeploymentBidsRouter } from "@src/routes/gpu-deployment-bids/gpu-dep
 import { gpuPricesRouter } from "@src/routes/gpu-prices/gpu-prices.router";
 import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.router";
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
+import { ibcChannelsRouter } from "@src/routes/ibc-channels/ibc-channels.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkInfoRouter } from "@src/routes/network-info/network-info.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
@@ -48,6 +49,7 @@ export {
   gpuPricesRouter,
   grantChangesRouter,
   healthzRouter,
+  ibcChannelsRouter,
   messagesRouter,
   networkInfoRouter,
   networkStatsRouter,
@@ -86,6 +88,7 @@ export const apiHandlers = [
   networkInfoRouter,
   accountsRouter,
   tokensRouter,
+  ibcChannelsRouter,
   addressNamesRouter,
   addressMessagesRouter,
   addressHoldingsRouter,

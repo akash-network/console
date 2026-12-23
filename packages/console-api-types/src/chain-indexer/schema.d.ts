@@ -537,6 +537,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/ibc-channels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the channels to other chains with the tokens that moved over each in the last 1, 7 and 30 days */
+    get: operations["listIbcChannels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/address-names": {
     parameters: {
       query?: never;
@@ -2598,6 +2615,144 @@ export interface operations {
             }[];
           };
         };
+      };
+    };
+  };
+  listIbcChannels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every channel of the transfer module, also those that no longer work */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description When the state of the channels and their clients was last read */
+              checkedAt: string;
+              /** @description By number */
+              channels: {
+                /**
+                 * @description Number of the channel on Akash
+                 * @example 9
+                 */
+                channel: number;
+                /**
+                 * @description Channels that nobody finished opening stay `opening` for good
+                 * @enum {string}
+                 */
+                state: "opening" | "open" | "closed";
+                /**
+                 * @description What the other chain calls itself. Any chain can claim any id, so trust it only with a `chainName`
+                 * @example osmosis-1
+                 */
+                chainId: string | null;
+                /**
+                 * @description Null for a chain that was not proven to be the one it says
+                 * @example Osmosis
+                 */
+                chainName: string | null;
+                /**
+                 * @description The channel's name on the other chain
+                 * @example channel-1
+                 */
+                counterpartyChannel: string | null;
+                /**
+                 * @description The light client Akash follows the other chain with
+                 * @example 07-tendermint-18
+                 */
+                client: string;
+                /**
+                 * @description Nothing can move over a channel whose client is not active; null for a channel that is not open
+                 * @enum {string|null}
+                 */
+                clientStatus: "active" | "expired" | "frozen" | "unknown" | null;
+                /** @description Transfers that left Akash and have no outcome yet */
+                waiting: number;
+                arrivals: {
+                  lastTransferAt: string | null;
+                  day: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                  week: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                  month: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                };
+                departures: {
+                  lastTransferAt: string | null;
+                  day: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                  week: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                  month: {
+                    /** @description Transfers that started in the window, whatever became of them */
+                    transfers: number;
+                    /** @description Those of them that were refused or timed out, whose tokens went back */
+                    failed: number;
+                    /** @description What those that arrived are worth at the current price of each token */
+                    valueUsd: number;
+                    /** @description Those that arrived but are not in the value, since no market quotes their token */
+                    withoutPrice: number;
+                  };
+                };
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The jobs role has not read the channels yet, or the chain has none */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

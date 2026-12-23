@@ -22,6 +22,7 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /explorer/v1/blocks",
   "GET /explorer/v1/blocks/:height",
   "GET /explorer/v1/blocks/:height/signatures",
+  "GET /explorer/v1/ibc-channels",
   "GET /explorer/v1/message-types",
   "GET /explorer/v1/network-info",
   "GET /explorer/v1/proposals",

@@ -157,6 +157,7 @@ export const operations = {
       queryParams: ["denom", "limit"],
       hasBody: false
     },
+    listIbcChannels: { path: "/v1/ibc-channels", method: "get", operationId: "listIbcChannels", pathParams: [], queryParams: [], hasBody: false },
     listAddressNames: { path: "/v1/address-names", method: "get", operationId: "listAddressNames", pathParams: [], queryParams: [], hasBody: false },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",
