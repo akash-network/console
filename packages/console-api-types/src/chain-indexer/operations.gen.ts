@@ -158,6 +158,30 @@ export const operations = {
       hasBody: false
     },
     listIbcChannels: { path: "/v1/ibc-channels", method: "get", operationId: "listIbcChannels", pathParams: [], queryParams: [], hasBody: false },
+    listIbcTransfers: {
+      path: "/v1/ibc-transfers",
+      method: "get",
+      operationId: "listIbcTransfers",
+      pathParams: [],
+      queryParams: ["channel", "direction", "outcome", "limit", "before"],
+      hasBody: false
+    },
+    listIbcTransferDays: {
+      path: "/v1/ibc-transfer-days",
+      method: "get",
+      operationId: "listIbcTransferDays",
+      pathParams: [],
+      queryParams: ["channel", "days"],
+      hasBody: false
+    },
+    listIbcRelayers: {
+      path: "/v1/ibc-relayers",
+      method: "get",
+      operationId: "listIbcRelayers",
+      pathParams: [],
+      queryParams: ["channel", "days", "limit"],
+      hasBody: false
+    },
     listAddressNames: { path: "/v1/address-names", method: "get", operationId: "listAddressNames", pathParams: [], queryParams: [], hasBody: false },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",

@@ -554,6 +554,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/ibc-transfers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the token transfers with other chains */
+    get: operations["listIbcTransfers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/ibc-transfer-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List how many token transfers with other chains started each day */
+    get: operations["listIbcTransferDays"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/ibc-relayers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the accounts that carry the token transfers between Akash and other chains */
+    get: operations["listIbcRelayers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/address-names": {
     parameters: {
       query?: never;
@@ -2753,6 +2804,138 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listIbcTransfers: {
+    parameters: {
+      query?: {
+        /** @description Only what moved over this channel, by its number on Akash */
+        channel?: number | null;
+        /** @description Only transfers to Akash (`in`) or from it (`out`) */
+        direction?: "in" | "out";
+        /** @description Only transfers that ended this way, or those that left Akash and wait for their outcome */
+        outcome?: "received" | "refused" | "timed_out" | "waiting";
+        limit?: number;
+        /** @description The `nextCursor` of the previous page: lists the transfers that follow it */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of transfers with how each ended */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Latest first */
+            data: {
+              /** @enum {string} */
+              direction: "in" | "out";
+              channel: number;
+              /** @description Number of the transfer in its direction of the channel */
+              sequence: number;
+              /** @description The block it left Akash in, or arrived in */
+              height: number;
+              datetime: string;
+              txHash: string;
+              /** @description The token as Akash knows it */
+              denom: string;
+              amount: string;
+              /** @description For an arrival, what the other chain says, which can be any text */
+              sender: string;
+              /** @description For a departure, what the sender asked for, which can be any text */
+              receiver: string;
+              /**
+               * @description Null while a departure waits for it
+               * @enum {string|null}
+               */
+              outcome: "received" | "refused" | "timed_out" | null;
+              settledAt: string | null;
+              /** @description The account on Akash that paid to bring the transfer in, or its outcome back */
+              relayer: string | null;
+            }[];
+            /** @description Pass as `before` to read the next page; null once no older transfer follows */
+            nextCursor: string | null;
+          };
+        };
+      };
+    };
+  };
+  listIbcTransferDays: {
+    parameters: {
+      query?: {
+        /** @description Only what moved over this channel, by its number on Akash */
+        channel?: number | null;
+        /** @description How many closed days back to go */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The transfers of every channel together, or of one */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The closed UTC days, oldest first, quiet days included */
+            data: {
+              /** @example 2026-12-22 */
+              day: string;
+              arrivals: number;
+              departures: number;
+              /** @description Those of both that were refused or timed out */
+              failed: number;
+            }[];
+          };
+        };
+      };
+    };
+  };
+  listIbcRelayers: {
+    parameters: {
+      query?: {
+        /** @description Only what moved over this channel, by its number on Akash */
+        channel?: number | null;
+        /** @description Counts the transfers of this many days until now */
+        days?: number;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The accounts on Akash alone, since a relayer uses another one on each chain */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The busiest first */
+            data: {
+              address: string;
+              /** @description Transfers it brought to Akash */
+              arrivals: number;
+              /** @description Transfers from Akash whose outcome it brought back */
+              departures: number;
+              channels: number[];
+              lastActiveAt: string;
+            }[];
+          };
+        };
       };
     };
   };
