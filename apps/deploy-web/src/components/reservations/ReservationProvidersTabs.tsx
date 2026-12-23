@@ -38,32 +38,37 @@ export const ReservationProvidersTabs: FC<Props> = ({ children, dependencies: d 
     { enabled: reserved.length > 0 }
   );
 
-  if (reserved.length === 0) return <>{children}</>;
+  if (!isEnabled) return <>{children}</>;
 
   const pinned = reserved.map(entry => ({ ...entry, provider: providers.find(provider => provider.owner === entry.address) }));
+  const hasPinned = pinned.length > 0;
 
   return (
-    <Tabs value={tab} onValueChange={value => setTab(value as ProvidersTab)} className="pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsList className="rounded-xl">
-          <TabsTrigger value="all" className={TAB_TRIGGER_CLASS_NAME}>
-            All providers
-          </TabsTrigger>
-          <TabsTrigger value="reserved" className={TAB_TRIGGER_CLASS_NAME}>
-            {`In your reservation · ${pinned.length}`}
-          </TabsTrigger>
-        </TabsList>
-        <span className="text-[13px] text-muted-foreground">
-          {pinned.length === 1 ? "Your provider is pinned to the top" : `Your ${pinned.length} providers are pinned to the top`}
-        </span>
-      </div>
-      <TabsContent value="all" className="mt-4">
-        <ReservedProvidersTable providers={pinned} />
+    <Tabs value={hasPinned ? tab : "all"} onValueChange={value => setTab(value as ProvidersTab)} className={hasPinned ? "pt-4" : undefined}>
+      {hasPinned && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList className="rounded-xl">
+            <TabsTrigger value="all" className={TAB_TRIGGER_CLASS_NAME}>
+              All providers
+            </TabsTrigger>
+            <TabsTrigger value="reserved" className={TAB_TRIGGER_CLASS_NAME}>
+              {`In your reservation · ${pinned.length}`}
+            </TabsTrigger>
+          </TabsList>
+          <span className="text-[13px] text-muted-foreground">
+            {pinned.length === 1 ? "Your provider is pinned to the top" : `Your ${pinned.length} providers are pinned to the top`}
+          </span>
+        </div>
+      )}
+      <TabsContent value="all" className={hasPinned ? "mt-4" : "mt-0"}>
+        {hasPinned && <ReservedProvidersTable providers={pinned} />}
         {children}
       </TabsContent>
-      <TabsContent value="reserved" className="mt-4">
-        <ReservedProvidersTable providers={pinned} />
-      </TabsContent>
+      {hasPinned && (
+        <TabsContent value="reserved" className="mt-4">
+          <ReservedProvidersTable providers={pinned} />
+        </TabsContent>
+      )}
     </Tabs>
   );
 };

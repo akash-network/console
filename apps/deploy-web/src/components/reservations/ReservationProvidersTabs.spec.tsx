@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -24,6 +25,16 @@ describe(ReservationProvidersTabs.name, () => {
 
     expect(screen.getAllByText("explorer")).toHaveLength(2);
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  it("keeps the explorer mounted when the team's reservations load after it", () => {
+    const { rerenderWith, explorerMounts } = setup({ reservations: undefined });
+
+    rerenderWith({ reservations: [RESERVATION] });
+
+    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(screen.getByText("explorer")).toBeInTheDocument();
+    expect(explorerMounts).toHaveBeenCalledTimes(1);
   });
 
   it("pins each reserved provider above the explorer, with its badge, region, GPUs reserved and uptime", () => {
@@ -108,20 +119,26 @@ describe(ReservationProvidersTabs.name, () => {
       isLoading: false,
       isFetching: false
     }));
-    const dependencies: typeof DEPENDENCIES = {
+    const explorerMounts = vi.fn();
+    const dependenciesFor = (reservations: TeamReservation[] | undefined): typeof DEPENDENCIES => ({
       useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
-      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
+      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: reservations }),
       useProvidersByAddresses,
       useNow: () => new Date("2026-12-22T12:00:00.000Z")
+    });
+    const Explorer = () => {
+      useEffect(() => explorerMounts(), []);
+      return <p>explorer</p>;
     };
-
-    render(
-      <ReservationProvidersTabs dependencies={dependencies}>
-        <p>explorer</p>
+    const tree = (reservations: TeamReservation[] | undefined) => (
+      <ReservationProvidersTabs dependencies={dependenciesFor(reservations)}>
+        <Explorer />
       </ReservationProvidersTabs>
     );
 
-    return { useProvidersByAddresses };
+    const { rerender } = render(tree(input.reservations));
+
+    return { useProvidersByAddresses, explorerMounts, rerenderWith: (next: { reservations?: TeamReservation[] }) => rerender(tree(next.reservations)) };
   }
 });
 
