@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useUser } from "@src/hooks/useUser";
@@ -10,8 +10,7 @@ export type SkipOnboardingSource = "picker" | "auto_deploy" | "api_key" | "billi
 
 export const DEPENDENCIES = {
   useUser,
-  useRouter,
-  useSearchParams
+  useRouter
 };
 
 /**
@@ -28,7 +27,6 @@ export function useSkipOnboarding(dependencies: typeof DEPENDENCIES = DEPENDENCI
   const { consoleApiHttpClient, analyticsService, urlService, errorHandler } = useServices();
   const { user, checkSession } = dependencies.useUser();
   const router = dependencies.useRouter();
-  const isToolsIntent = dependencies.useSearchParams()?.get("intent") === "tools";
   const [isAwaitingSkippedProfile, setIsAwaitingSkippedProfile] = useState(false);
 
   const { mutateAsync, isPending } = useMutation({
@@ -44,9 +42,9 @@ export function useSkipOnboarding(dependencies: typeof DEPENDENCIES = DEPENDENCI
 
   useEffect(
     function navigateOnceProfileCarriesSkipFlag() {
-      if (isAwaitingSkippedProfile && user?.onboardingSkippedAt) router.push(urlService.projects({ intent: isToolsIntent ? "tools" : undefined }));
+      if (isAwaitingSkippedProfile && user?.onboardingSkippedAt) router.push(urlService.projects());
     },
-    [isAwaitingSkippedProfile, user?.onboardingSkippedAt, isToolsIntent, router, urlService]
+    [isAwaitingSkippedProfile, user?.onboardingSkippedAt, router, urlService]
   );
 
   const skip = useCallback(

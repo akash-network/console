@@ -109,11 +109,18 @@ describe(GetStartedChecklist.name, () => {
     expect(TrialCoverage).toHaveBeenCalled();
   });
 
-  it("shows a user who already deployed neither the trial coverage nor a free label", () => {
-    const { TrialCoverage } = setup({ steps: { hasDeployed: true } });
+  it("calls the deploy step free while the trial credit covers it", () => {
+    setup();
+
+    expect(screen.getByText("Free on your trial credit. Start with a ready-made page, or bring your own Docker image.")).toBeInTheDocument();
+  });
+
+  it("shows neither the trial coverage nor a free label when the first deployment would not be free", () => {
+    const { TrialCoverage } = setup({ isFirstDeployFree: false });
 
     expect(TrialCoverage).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Deploy Hello world" })).toBeInTheDocument();
+    expect(screen.getByText("Start with a ready-made page, or bring your own Docker image.")).toBeInTheDocument();
   });
 
   it("says the trial is activating instead of offering steps while it is not ready", () => {
@@ -351,6 +358,7 @@ describe(GetStartedChecklist.name, () => {
       isLoadingTrialProject?: boolean;
       isAwaitingTrial?: boolean;
       isTrialActivationSlow?: boolean;
+      isFirstDeployFree?: boolean;
       searchParams?: string;
     } = {}
   ) {
@@ -381,6 +389,7 @@ describe(GetStartedChecklist.name, () => {
         isVisible: input.isVisible ?? true,
         isAwaitingTrial: input.isAwaitingTrial ?? false,
         isTrialActivationSlow: input.isTrialActivationSlow ?? false,
+        isFirstDeployFree: input.isFirstDeployFree ?? !steps.hasDeployed,
         steps,
         hasSetUpTools: input.hasSetUpTools ?? false,
         doneCount: input.doneCount ?? 0,

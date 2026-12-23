@@ -72,6 +72,25 @@ describe(useGetStartedChecklist.name, () => {
     expect(result.current.isAwaitingTrial).toBe(false);
   });
 
+  it("offers the first deployment free to a trial account that can still pay for one", () => {
+    const { result } = setup();
+
+    expect(result.current.isFirstDeployFree).toBe(true);
+  });
+
+  it.each([
+    { case: "has already deployed", input: { hasLease: true } },
+    { case: "could not have its deployments looked up", input: { isLeaseLookupFailed: true } },
+    { case: "is out of credit", input: { isOutOfDeployCredit: true } },
+    { case: "may not spend", input: { canSpend: false } },
+    { case: "has left the trial", input: { isTrialing: false } },
+    { case: "is in a team organization", input: { organizationType: "team" as const } }
+  ])("does not call the first deployment free for an account that $case", ({ input }) => {
+    const { result } = setup(input);
+
+    expect(result.current.isFirstDeployFree).toBe(false);
+  });
+
   it("is hidden once the account has left the trial", () => {
     const { result } = setup({ isTrialing: false });
 
@@ -203,6 +222,9 @@ describe(useGetStartedChecklist.name, () => {
       userId?: string | null;
       hasLease?: boolean;
       isLeaseLoading?: boolean;
+      isLeaseLookupFailed?: boolean;
+      isOutOfDeployCredit?: boolean;
+      canSpend?: boolean;
       apiKeyCount?: number;
       isApiKeysLoading?: boolean;
       getStartedDismissedAt?: string;
@@ -222,7 +244,7 @@ describe(useGetStartedChecklist.name, () => {
 
     const useLeaseExistenceQuery = vi.fn<typeof DEPENDENCIES.useLeaseExistenceQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useLeaseExistenceQuery>>(), {
-        data: input.isLeaseLoading ? undefined : input.hasLease ?? false,
+        data: input.isLeaseLoading || input.isLeaseLookupFailed ? undefined : input.hasLease ?? false,
         isLoading: input.isLeaseLoading ?? false
       })
     );
@@ -265,7 +287,9 @@ describe(useGetStartedChecklist.name, () => {
         }),
       useLeaseExistenceQuery,
       useUserApiKeys,
-      useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false })
+      useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false }),
+      useIsOutOfDeployCredit: () => input.isOutOfDeployCredit ?? false,
+      useAccountStatus: () => mock<ReturnType<typeof DEPENDENCIES.useAccountStatus>>({ canSpend: input.canSpend ?? true })
     };
 
     const { result } = setupQuery(() => useGetStartedChecklist(dependencies), {

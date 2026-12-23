@@ -11,6 +11,7 @@ import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import { useReturnTo } from "@src/hooks/useReturnTo/useReturnTo";
 import { useUser } from "@src/hooks/useUser";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
+import { UrlService } from "@src/utils/urlUtils";
 
 const ONBOARDING_ROUTE = "/onboarding";
 
@@ -58,7 +59,9 @@ function LeaseBasedGate({
   const { user, isLoading: isUserLoading } = d.useUser();
   const { address, hasWallet } = d.useWallet();
   const { isLoading: isOrganizationLoading, isError: organizationsErrored } = d.useActiveOrganization();
-  const { returnTo } = d.useReturnTo({ defaultReturnTo: "/" });
+  const [path, query] = router.asPath.split("?");
+  const isToolsIntent = new URLSearchParams(query).get("intent") === "tools";
+  const { returnTo } = d.useReturnTo({ defaultReturnTo: isToolsIntent ? UrlService.projects({ intent: "tools" }) : "/" });
 
   const hasWalletAddress = hasWallet && !!address;
   const leaseExistenceQuery = d.useLeaseExistenceQuery(address, { enabled: hasWalletAddress });
@@ -66,7 +69,6 @@ function LeaseBasedGate({
   const leasesErrored = hasWalletAddress && leaseExistenceQuery.isError;
   const isOnboarded = d.useIsOnboarded();
 
-  const path = router.asPath.split("?")[0];
   const isOnOnboarding = path === ONBOARDING_ROUTE;
   const isAllowed = ONBOARDING_ALLOWED_PREFIXES.some(prefix => path.startsWith(prefix)) || isDeploymentDetail(path);
   const identityKnown = !isUserLoading && !isOrganizationLoading;

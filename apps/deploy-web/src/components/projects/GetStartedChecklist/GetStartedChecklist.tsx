@@ -62,8 +62,19 @@ const exportApiKeyLine = (apiKey: string) => `export AKASH_API_KEY="${apiKey}"`;
 const aktLoginLine = (apiKey: string) => `akt console login ${apiKey}`;
 
 export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { dependencies?: typeof DEPENDENCIES }) {
-  const { isVisible, isAwaitingTrial, isTrialActivationSlow, steps, hasSetUpTools, doneCount, stepCount, isComplete, dismiss, markAgentSetupCopied } =
-    d.useGetStartedChecklist();
+  const {
+    isVisible,
+    isAwaitingTrial,
+    isTrialActivationSlow,
+    isFirstDeployFree,
+    steps,
+    hasSetUpTools,
+    doneCount,
+    stepCount,
+    isComplete,
+    dismiss,
+    markAgentSetupCopied
+  } = d.useGetStartedChecklist();
   const router = d.useRouter();
   const [quickPick] = d.useGetStartedQuickPicks();
   const markAutoDeployStart = d.useMarkAutoDeployStart();
@@ -158,7 +169,7 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
         </Button>
       </div>
 
-      {!steps.hasDeployed && <d.TrialCoverage />}
+      {isFirstDeployFree && <d.TrialCoverage />}
 
       <ol className="flex flex-col gap-3">
         <StepBar
@@ -168,7 +179,7 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
           description={
             steps.hasDeployed
               ? "Your first app is live. Deploy another any time."
-              : "Free on your trial credit. Start with a ready-made page, or bring your own Docker image."
+              : `${isFirstDeployFree ? "Free on your trial credit. " : ""}Start with a ready-made page, or bring your own Docker image.`
           }
           actions={
             <>
@@ -181,7 +192,7 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
               {quickPick && (
                 <Button variant={nextStep === "deploy" ? "default" : "outline"} size="sm" className={BAR_BUTTON_CLASSES} onClick={deployQuickPick}>
                   Deploy {quickPick.label}
-                  {!steps.hasDeployed && " free"}
+                  {isFirstDeployFree && " free"}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               )}
