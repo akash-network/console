@@ -32,6 +32,15 @@ export const operations = {
       hasBody: false
     },
     getTransaction: { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
+    listTransactionDays: {
+      path: "/v1/transaction-days",
+      method: "get",
+      operationId: "listTransactionDays",
+      pathParams: [],
+      queryParams: ["days"],
+      hasBody: false
+    },
+    listMessageTypes: { path: "/v1/message-types", method: "get", operationId: "listMessageTypes", pathParams: [], queryParams: ["days"], hasBody: false },
     listMessages: {
       path: "/v1/messages",
       method: "get",

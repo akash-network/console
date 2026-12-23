@@ -1374,6 +1374,195 @@
         }
       }
     },
+    "/v1/transaction-days": {
+      "get": {
+        "operationId": "listTransactionDays",
+        "summary": "List the transactions, failures, gas and fees per day",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 365,
+              "description": "How many days back to go; a long period is folded into at most 366 points of several days each",
+              "example": 365
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is folded into at most 366 points of several days each",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The closed UTC days, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "startsOn": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The first day counted; null before any day is",
+                          "example": "2021-03-08"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "description": "The last day the point covers",
+                                "example": "2026-12-22"
+                              },
+                              "dayCount": {
+                                "type": "number",
+                                "description": "How many days the point adds up; divide by it for a daily average"
+                              },
+                              "transactionCount": {
+                                "type": "number"
+                              },
+                              "failedCount": {
+                                "type": "number"
+                              },
+                              "gasUsed": {
+                                "type": "number"
+                              },
+                              "gasWanted": {
+                                "type": "number"
+                              },
+                              "fees": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                },
+                                "description": "The fees paid, one coin per denom; failed transactions pay theirs too"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "dayCount",
+                              "transactionCount",
+                              "failedCount",
+                              "gasUsed",
+                              "gasWanted",
+                              "fees"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "startsOn",
+                        "points"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/message-types": {
+      "get": {
+        "operationId": "listMessageTypes",
+        "summary": "List the message types by how many transactions held one",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 30,
+              "description": "How many of the latest counted days the recent counts cover",
+              "example": 30
+            },
+            "required": false,
+            "description": "How many of the latest counted days the recent counts cover",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every message type seen on a closed day, the most used of late first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "example": "/cosmos.bank.v1beta1.MsgSend"
+                          },
+                          "transactionCount": {
+                            "type": "number",
+                            "description": "Transactions of every closed day that held a message of this type"
+                          },
+                          "failedCount": {
+                            "type": "number"
+                          },
+                          "recentTransactionCount": {
+                            "type": "number",
+                            "description": "Those of the latest `days` days"
+                          },
+                          "recentFailedCount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "transactionCount",
+                          "failedCount",
+                          "recentTransactionCount",
+                          "recentFailedCount"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/messages": {
       "get": {
         "operationId": "listMessages",

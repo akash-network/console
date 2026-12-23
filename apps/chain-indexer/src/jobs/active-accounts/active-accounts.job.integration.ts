@@ -9,6 +9,8 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 
+import { buildNetworkRollup } from "@test/fakes/build-network-rollup";
+
 const BLOCKS_PER_DAY = 10;
 
 describe(ActiveAccountsJob.name, () => {
@@ -101,7 +103,7 @@ describe(ActiveAccountsJob.name, () => {
     }
 
     const closeDay = async (day: number) => {
-      await db.insert(NetworkRollups).values(buildRollup(day));
+      await db.insert(NetworkRollups).values(buildNetworkRollup({ date: dateOf(day), closeHeight: day * BLOCKS_PER_DAY }));
       await db.insert(Blocks).values([buildBlock((day - 1) * BLOCKS_PER_DAY + 1, day, 0), buildBlock(day * BLOCKS_PER_DAY, day, 23)]);
     };
     for (let day = 1; day <= input.days; day++) await closeDay(day);
@@ -141,27 +143,7 @@ describe(ActiveAccountsJob.name, () => {
     return { height, datetime: new Date(Date.UTC(2026, 9, day, hour)), hash: Buffer.from([height]), proposerAddress: "AA", txCount: 0 };
   }
 
-  function buildRollup(day: number) {
-    const date = new Date(Date.UTC(2026, 9, day)).toISOString().slice(0, 10);
-    return {
-      date,
-      closeHeight: day * BLOCKS_PER_DAY,
-      closeAt: new Date(`${date}T23:59:59Z`),
-      activeLeaseCount: 0,
-      totalLeaseCount: 0,
-      dailyLeaseCount: 0,
-      activeProviderCount: 0,
-      activeCpuUnits: 0,
-      activeGpuUnits: 0,
-      activeMemoryBytes: 0,
-      activeEphemeralStorageBytes: 0,
-      activePersistentStorageBytes: 0,
-      totalUaktSpent: "0",
-      totalUusdcSpent: "0",
-      totalUactSpent: "0",
-      dailyUaktSpent: "0",
-      dailyUusdcSpent: "0",
-      dailyUactSpent: "0"
-    };
+  function dateOf(day: number) {
+    return new Date(Date.UTC(2026, 9, day)).toISOString().slice(0, 10);
   }
 });

@@ -28,6 +28,7 @@ import {
   statusRouter,
   transactionFailureStatsRouter,
   transactionsRouter,
+  transactionStatsRouter,
   validatorsRouter,
   validatorUptimeRouter,
   walletFreezesRouter
@@ -42,6 +43,7 @@ describe(handlersForRole.name, () => {
       blocksRouter,
       transactionFailureStatsRouter,
       transactionsRouter,
+      transactionStatsRouter,
       messagesRouter,
       addressTransactionsRouter,
       deploymentMessagesRouter,

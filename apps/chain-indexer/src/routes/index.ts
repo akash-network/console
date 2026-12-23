@@ -24,6 +24,7 @@ import { providerLeasesRouter } from "@src/routes/provider-leases/provider-lease
 import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionFailureStatsRouter } from "@src/routes/transaction-failure-stats/transaction-failure-stats.router";
+import { transactionStatsRouter } from "@src/routes/transaction-stats/transaction-stats.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
 import { validatorUptimeRouter } from "@src/routes/validator-uptime/validator-uptime.router";
 import { validatorsRouter } from "@src/routes/validators/validators.router";
@@ -57,6 +58,7 @@ export {
   statusRouter,
   transactionFailureStatsRouter,
   transactionsRouter,
+  transactionStatsRouter,
   validatorUptimeRouter,
   validatorsRouter,
   walletFreezesRouter
@@ -69,6 +71,7 @@ export const apiHandlers = [
   blocksRouter,
   transactionFailureStatsRouter,
   transactionsRouter,
+  transactionStatsRouter,
   messagesRouter,
   addressTransactionsRouter,
   deploymentMessagesRouter,
