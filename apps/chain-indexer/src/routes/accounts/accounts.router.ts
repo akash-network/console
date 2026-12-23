@@ -2,8 +2,10 @@ import createError from "http-errors";
 import { container } from "tsyringe";
 
 import { GetAccountDistributionResponseSchema, ListAccountsQuerySchema, ListAccountsResponseSchema } from "@src/http-schemas/accounts.schema";
+import { ListActiveAccountsQuerySchema, ListActiveAccountsResponseSchema } from "@src/http-schemas/active-accounts.schema";
 import { createRoute } from "@src/lib/create-route/create-route";
 import { AccountRanksService } from "@src/services/account-ranks/account-ranks.service";
+import { ActiveAccountsService } from "@src/services/active-accounts/active-accounts.service";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
 
 const NOT_RANKED_YET = "The accounts are not ranked yet";
@@ -71,4 +73,29 @@ accountsRouter.openapi(getAccountDistributionRoute, async function routeGetAccou
     throw createError(404, NOT_RANKED_YET);
   }
   return c.json({ data: distribution }, 200);
+});
+
+const listActiveAccountsRoute = createRoute({
+  method: "get",
+  path: "/v1/active-accounts",
+  operationId: "listActiveAccounts",
+  summary: "List how many accounts were active per day, week and month",
+  tags: ["Accounts"],
+  request: {
+    query: ListActiveAccountsQuerySchema
+  },
+  responses: {
+    200: {
+      description: "One entry per closed UTC day, oldest first. An account is active when it signs a transaction, so receiving tokens doesn't count",
+      content: {
+        "application/json": {
+          schema: ListActiveAccountsResponseSchema
+        }
+      }
+    }
+  }
+});
+
+accountsRouter.openapi(listActiveAccountsRoute, async function routeListActiveAccounts(c) {
+  return c.json({ data: await container.resolve(ActiveAccountsService).list(c.req.valid("query").days) }, 200);
 });

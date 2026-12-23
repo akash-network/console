@@ -115,6 +115,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    listActiveAccounts: {
+      path: "/v1/active-accounts",
+      method: "get",
+      operationId: "listActiveAccounts",
+      pathParams: [],
+      queryParams: ["days"],
+      hasBody: false
+    },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",
       method: "get",
