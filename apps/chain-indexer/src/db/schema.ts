@@ -536,6 +536,37 @@ export const NetworkInfo = cosmosSchema.table(
   t => [check("network_info_singleton_check", sql`${t.id} = 1`)]
 );
 
+export const ibcTransferDirection = cosmosSchema.enum("ibc_transfer_direction", ["in", "out"]);
+
+/** An arrival is received or refused by Akash and a departure by the other chain, which can also let it time out; what is refused or timed out goes back to its sender. */
+export const ibcTransferOutcome = cosmosSchema.enum("ibc_transfer_outcome", ["received", "refused", "timed_out"]);
+
+/** Each token transfer with another chain, folded from the stored events by the `ibc-transfers` job. The packet names both addresses, and only the one on Akash is proven. */
+export const IbcTransfers = cosmosSchema.table(
+  "ibc_transfers",
+  {
+    direction: ibcTransferDirection("direction").notNull(),
+    channel: integer("channel").notNull(),
+    sequence: bigint("sequence", { mode: "number" }).notNull(),
+    height: bigint("height", { mode: "number" }).notNull(),
+    txIndex: integer("tx_index").notNull(),
+    denom: text("denom").notNull(),
+    amount: numeric("amount", { precision: 78, scale: 0 }).notNull(),
+    sender: text("sender").notNull(),
+    receiver: text("receiver").notNull(),
+    /** Null while a departure waits for its outcome. */
+    outcome: ibcTransferOutcome("outcome"),
+    settledHeight: bigint("settled_height", { mode: "number" }),
+    /** The account that paid to bring the packet over or its outcome back. */
+    relayer: text("relayer")
+  },
+  t => [
+    primaryKey({ columns: [t.direction, t.channel, t.sequence] }),
+    index("ibc_transfers_height_idx").on(t.height, t.txIndex),
+    index("ibc_transfers_channel_height_idx").on(t.channel, t.direction, t.height, t.txIndex)
+  ]
+);
+
 /** The accounts that hold the most AKT, staked and unbonding included, replaced as a whole by each run of the `account-ranks` job. */
 export const AccountRanks = cosmosSchema.table("account_ranks", {
   rank: integer("rank").primaryKey(),

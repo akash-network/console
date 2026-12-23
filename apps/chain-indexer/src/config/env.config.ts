@@ -189,6 +189,11 @@ const rawEnvSchema = z.object({
     .int()
     .positive()
     .default(30 * 60 * 1_000),
+  IBC_TRANSFERS_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 1_000),
   /** The owner of console-api's pricing bot deployments, whose leases the gpu price index leaves out and whose bids it keeps only on the tiny pricing order. */
   PRICING_BOT_ADDRESS: z.preprocess(emptyStringAsUndefined, z.string().default("akash1pas6v0905jgyznpvnjhg7tsthuyqek60gkz7uf")),
   /** A job run past this bound is aborted and recorded as failed, so a hanging scrape cannot pin the jobs role. */
