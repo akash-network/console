@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Accounts, BalanceChanges, Blocks, Transactions } from "@src/db/schema";
 import type { ListAddressBalanceHistoryResponse } from "@src/http-schemas/address-balance-ledger.schema";
@@ -90,6 +90,16 @@ describe(AddressBalanceLedgerService.name, () => {
 
       expect([amountsOf(first), first.nextCursor]).toEqual([["-25"], "20-1"]);
       expect([amountsOf(second), second.nextCursor]).toEqual([["100"], null]);
+    });
+
+    it("reads a page and the boundary its cursor resumes from in one read-only repeatable-read snapshot", async () => {
+      const { service, db } = await setup();
+      const transaction = vi.spyOn(db, "transaction");
+
+      await service.listHistory(ALICE, { limit: 10, reason: "transfer" }, 3);
+
+      expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "repeatable read", accessMode: "read only" });
+      transaction.mockRestore();
     });
 
     it("lists only the changes inside a window of block time, from inclusive to exclusive", async () => {

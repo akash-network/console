@@ -11,7 +11,7 @@ import type {
   ListAddressBalanceHistoryResponse
 } from "@src/http-schemas/address-balance-ledger.schema";
 import { DEFAULT_BALANCE_SUMMARY_DAYS, MAX_BALANCE_SUMMARY_DAYS } from "@src/http-schemas/address-balance-ledger.schema";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { firstHeightAtOrAfter } from "@src/services/block-time/first-height-at-or-after";
 import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
@@ -80,7 +80,8 @@ export class AddressBalanceLedgerService {
     const onlyReason = reason === undefined ? sql`` : sql`AND scanned.reason = ${reason}`;
     const onlyDirection = direction === undefined ? sql`` : direction === "in" ? sql`AND scanned.delta > 0` : sql`AND scanned.delta < 0`;
 
-    const rows = await this.#db.execute<BalanceChangeRow>(sql`
+    const findRows = (tx: ChainTransaction) =>
+      tx.execute<BalanceChangeRow>(sql`
       WITH page AS (
         SELECT * FROM (
         SELECT ${BalanceChanges.height} AS height, ${BalanceChanges.eventIndex} AS event_index, ${BalanceChanges.txIndex} AS tx_index,
@@ -101,18 +102,25 @@ export class AddressBalanceLedgerService {
       LEFT JOIN ${Accounts} ON ${Accounts.id} = page.counterparty_account_id
       ORDER BY page.height DESC, page.event_index DESC
     `);
-    if (rows.length > limit) {
-      const page = rows.slice(0, limit);
-      return { changes: page.map(toBalanceChange), nextCursor: toCursor(page[page.length - 1]) };
-    }
+    const findLastScanned = (tx: ChainTransaction) =>
+      tx.execute<Pick<BalanceChangeRow, "height" | "event_index">>(sql`
+        SELECT ${BalanceChanges.height} AS height, ${BalanceChanges.eventIndex} AS event_index ${changesBeforeCursor}
+        OFFSET ${maxScannedChanges - 1} LIMIT 1
+      `);
 
-    const [lastScanned] = isFiltered
-      ? await this.#db.execute<Pick<BalanceChangeRow, "height" | "event_index">>(sql`
-          SELECT ${BalanceChanges.height} AS height, ${BalanceChanges.eventIndex} AS event_index ${changesBeforeCursor}
-          OFFSET ${maxScannedChanges - 1} LIMIT 1
-        `)
-      : [];
-    return { changes: rows.map(toBalanceChange), nextCursor: lastScanned ? toCursor(lastScanned) : null };
+    return await this.#db.transaction(
+      async tx => {
+        const rows = await findRows(tx);
+        if (rows.length > limit) {
+          const page = rows.slice(0, limit);
+          return { changes: page.map(toBalanceChange), nextCursor: toCursor(page[page.length - 1]) };
+        }
+
+        const [lastScanned] = isFiltered ? await findLastScanned(tx) : [];
+        return { changes: rows.map(toBalanceChange), nextCursor: lastScanned ? toCursor(lastScanned) : null };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" }
+    );
   }
 
   async summarize(address: string, { from, to }: BalanceSummaryWindow): Promise<GetAddressBalanceSummaryResponse["data"]> {
