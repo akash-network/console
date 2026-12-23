@@ -9,7 +9,7 @@ import { Link } from "@/components/Link/Link";
 import { SectionNav } from "@/components/SectionNav";
 import { Eyebrow } from "@/components/stats/Panel";
 import { UrlService } from "@/lib/urlUtils";
-import { useAddressHoldings, useExplorerValidators } from "@/queries";
+import { useAddressHoldings, useAddressName, useExplorerValidators } from "@/queries";
 import type { AddressHoldings } from "@/services/explorer-api/explorer-api.service";
 
 export type AddressTab = "address" | "activity" | "transactions" | "deployments";
@@ -17,7 +17,9 @@ export type AddressTab = "address" | "activity" | "transactions" | "deployments"
 export function ExplorerAddressFrame({ address, page, children }: { address: string; page: AddressTab; children: ReactNode }) {
   const { data: holdings } = useAddressHoldings(address);
   const { data: validators } = useExplorerValidators();
+  const known = useAddressName(address);
   const validator = validators?.find(({ accountAddress }) => accountAddress === address);
+  const isNamed = !!known && known.kind !== "validator";
   const accountKind = holdings && accountKindText(holdings.account);
 
   return (
@@ -32,8 +34,18 @@ export function ExplorerAddressFrame({ address, page, children }: { address: str
             <QrCode aria-label="QR code" className="mt-1 h-4 w-4 flex-none text-muted-foreground" />
           </CustomTooltip>
         </div>
-        {(accountKind || validator) && (
+        {(isNamed || accountKind || validator) && (
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {isNamed && (
+              <span className="text-[13px] font-medium text-foreground">
+                {known.name}
+                {known.source && (
+                  <a href={known.source} target="_blank" rel="noreferrer" className="ml-2 text-xs font-normal text-muted-foreground hover:text-akash">
+                    Source of this name
+                  </a>
+                )}
+              </span>
+            )}
             {accountKind && <span>{accountKind}</span>}
             {validator && (
               <span>

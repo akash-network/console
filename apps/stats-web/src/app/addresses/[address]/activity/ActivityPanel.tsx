@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TokenOption } from "./AddressActivityView";
 import { ExportButton } from "./ExportButton";
 
+import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
 import { FilterSelect } from "@/components/stats/FilterSelect";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
@@ -12,7 +13,7 @@ import { SegmentedTabs } from "@/components/stats/Toggles";
 import type { ActivityFilters } from "@/lib/addressActivity/addressActivity";
 import { REASON_LABELS } from "@/lib/addressActivity/addressActivity";
 import { formatCoin, formatCoinChange } from "@/lib/coins/coins";
-import { formatAddress, formatAgo, formatDateTime, formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
+import { formatAgo, formatDateTime, formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 import { useAddressActivity } from "@/queries";
@@ -126,11 +127,7 @@ function ActivityRow({ change: { reason, counterparty, amount, denom, balanceAft
         {REASON_LABELS[reason]}
       </span>
       <span role="cell" className="truncate font-mono max-md:order-3">
-        {counterparty && (
-          <Link href={UrlService.address(counterparty)} title={counterparty}>
-            {formatAddress(counterparty)}
-          </Link>
-        )}
+        {counterparty && <AccountLink address={counterparty} />}
       </span>
       <span role="cell" className={cn("truncate text-right font-mono tabular-nums", !amount.startsWith("-") && "text-emerald-600 dark:text-emerald-400")}>
         {formatCoinChange({ denom, amount })}

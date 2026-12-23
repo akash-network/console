@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
+import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
 import { Panel, PanelTitle } from "@/components/stats/Panel";
 import { formatCoins } from "@/lib/coins/coins";
-import { formatAddress, formatDateTime } from "@/lib/statsFormat/statsFormat";
+import { formatDateTime } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { useProposalDeposits } from "@/queries";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
@@ -16,7 +17,7 @@ export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
       <Panel label="Details" className="flex flex-col gap-3.5 px-5 py-5">
         <PanelTitle>Details</PanelTitle>
         <dl className="flex flex-col gap-3 text-xs">
-          <Fact label="Proposer">{proposal.proposer ? <ShortAddressLink address={proposal.proposer} /> : "Not recorded"}</Fact>
+          <Fact label="Proposer">{proposal.proposer ? <AccountLink address={proposal.proposer} /> : "Not recorded"}</Fact>
           <DateFact label="Submitted" time={proposal.submitTime} />
           {proposal.votingStartTime ? (
             <>
@@ -43,7 +44,7 @@ export function ProposalFactsPanel({ proposal }: { proposal: ProposalDetail }) {
           <ul className="flex flex-col gap-3 text-xs">
             {data.deposits.map(({ depositor, height, amount }) => (
               <li key={`${depositor}-${height}`} className="flex items-baseline justify-between gap-3">
-                <ShortAddressLink address={depositor} />
+                <AccountLink address={depositor} />
                 <span className="text-right font-mono">{formatCoins(amount)}</span>
               </li>
             ))}
@@ -64,13 +65,5 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <dt className="flex-none text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right font-mono">{children}</dd>
     </div>
-  );
-}
-
-function ShortAddressLink({ address }: { address: string }) {
-  return (
-    <Link href={UrlService.address(address)} title={address} className="font-mono">
-      {formatAddress(address)}
-    </Link>
   );
 }
