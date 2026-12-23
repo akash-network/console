@@ -17,6 +17,7 @@ describe(ReservationProvidersTabs.name, () => {
     expect(screen.getByText("explorer")).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(useProvidersByAddresses).toHaveBeenCalledWith([], { enabled: false });
+    expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
   });
 
   it("shows only the explorer when the team has no reservation or they are loading", () => {
@@ -25,6 +26,8 @@ describe(ReservationProvidersTabs.name, () => {
 
     expect(screen.getAllByText("explorer")).toHaveLength(2);
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Providers in your reservation" })).not.toBeInTheDocument();
+    screen.getAllByRole("tabpanel").forEach(panel => expect(panel).not.toHaveClass("pt-4", "mt-4"));
   });
 
   it("keeps the explorer mounted when the team's reservations load after it", () => {
