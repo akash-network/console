@@ -55,7 +55,10 @@ describe("reservedDeployments", () => {
     });
 
     it("leaves out a deployment that holds a GPU of another model beside the reserved ones on the provider", () => {
-      const mixed = { ...lease({ provider: "akash1provider", gpuAmount: 6 }), offeredGpus: { gpus: [gpu("h100", 4), gpu("a100", 2)], recordedAt: "2026-12-01T00:00:00.000Z" } };
+      const mixed = {
+        ...lease({ provider: "akash1provider", gpuAmount: 6 }),
+        offeredGpus: { gpus: [gpu("h100", 4), gpu("a100", 2)], recordedAt: "2026-12-01T00:00:00.000Z" }
+      };
       expect(allocateReservations([RESERVATION], [deployment("1", [mixed])]).size).toBe(0);
       expect(reservedGpuCount(RESERVATION, [mixed])).toBe(4);
     });
@@ -63,7 +66,11 @@ describe("reservedDeployments", () => {
     it("matches the model by its key or its label, whatever the case, and prefers what the probe saw when it accounts for every GPU", () => {
       const detected = {
         ...lease({ provider: "akash1provider", gpuAmount: 2, model: "a100" }),
-        detectedGpus: { services: [{ service: "web", gpus: [{ vendor: "nvidia", model: null, displayName: "h100", memoryMb: 81920, interface: null, count: 2 }] }], driverVersion: null, detectedAt: "2026-12-01" }
+        detectedGpus: {
+          services: [{ service: "web", gpus: [{ vendor: "nvidia", model: null, displayName: "h100", memoryMb: 81920, interface: null, count: 2 }] }],
+          driverVersion: null,
+          detectedAt: "2026-12-01"
+        }
       };
       expect(reservedGpuCount({ ...RESERVATION, gpuModel: " H100 " }, [detected])).toBe(2);
       expect(reservedGpuCount({ ...RESERVATION, gpuModel: "h100" }, [lease({ provider: "akash1provider", gpuAmount: 3 })])).toBe(3);

@@ -9,7 +9,7 @@ import { allocateReservations, isReservationActive } from "./reservedDeployments
 
 export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useNow, useDeploymentsListQuery };
 
-/** The most the deployments list returns in one page. A team past it shares the reservation among its newest active deployments only. */
+/** The most the deployments list returns in one page. Past it, which deployments the reservation covers can't be told, so none is shown as covered. */
 const ACTIVE_DEPLOYMENTS_LIMIT = 100;
 
 export function useActiveReservations(dependencies: typeof DEPENDENCIES = DEPENDENCIES): TeamReservation[] {
@@ -21,14 +21,17 @@ export function useActiveReservations(dependencies: typeof DEPENDENCIES = DEPEND
   return reservations.filter(reservation => isReservationActive(reservation, now));
 }
 
-/** The team's active deployments, whatever page or search the screen shows; undefined until they load. */
+/** The team's active deployments, whatever page or search the screen shows; undefined until they load, or when there are more than one page holds. */
 function useTeamActiveDeployments(dependencies: typeof DEPENDENCIES): { reservations: TeamReservation[]; deployments: AllocatedDeployment[] | undefined } {
   const reservations = useActiveReservations(dependencies);
   const { data: activeDeployments } = dependencies.useDeploymentsListQuery(
     { state: "active", search: "", skip: 0, limit: ACTIVE_DEPLOYMENTS_LIMIT },
     { enabled: reservations.length > 0 }
   );
-  const deployments = activeDeployments?.deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }));
+  if (!activeDeployments || activeDeployments.hasNextPage || (activeDeployments.total ?? 0) > activeDeployments.deployments.length)
+    return { reservations, deployments: undefined };
+
+  const deployments = activeDeployments.deployments.map(deployment => ({ dseq: deployment.dseq, leases: deployment.leases ?? [] }));
   return { reservations, deployments };
 }
 
