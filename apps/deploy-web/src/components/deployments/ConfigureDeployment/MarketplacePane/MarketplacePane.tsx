@@ -2,6 +2,7 @@ import type { FC, ReactNode } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { LoaderCircleIcon } from "lucide-react";
 
+import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import { usePlacementOffers } from "@src/queries/usePlacementOffers";
@@ -24,6 +25,7 @@ export const DEPENDENCIES = {
   useDeploymentCpuArch,
   useIsOnboarded,
   useGpuModels,
+  useReservationDeploy,
   InvalidSpecReasons
 };
 
@@ -87,6 +89,7 @@ export const MarketplacePane: FC<Props> = ({
   /** Provider names link out only once the user is onboarded: the route gate bounces a not-yet-onboarded user back into the funnel, so the link would dead-end. */
   const showProviderLink = d.useIsOnboarded();
   const { data: gpuVendors } = d.useGpuModels();
+  const reservedProviderAddress = d.useReservationDeploy()?.reservation.providerAddress;
   const showsRecommendationRule = !!cheapestRecommendedBidId && offers.some(offer => offer.bidId === cheapestRecommendedBidId);
   const placementShownAt = useRef(Date.now());
 
@@ -148,7 +151,9 @@ export const MarketplacePane: FC<Props> = ({
             )}
             {showsRecommendationRule && (
               <p className="text-sm text-muted-foreground">
-                Recommended: the cheapest of the first bids from a provider that is responding. You can pick any other.
+                {reservedProviderAddress
+                  ? "Recommended: the provider in your reservation. Any other provider you pick deploys on the open market."
+                  : "Recommended: the cheapest of the first bids from a provider that is responding. You can pick any other."}
               </p>
             )}
             <d.MarketplaceProvidersTable
@@ -159,6 +164,7 @@ export const MarketplacePane: FC<Props> = ({
               onClearSearch={clear}
               selectedBidId={selectedBidId}
               recommendedBidIds={recommendedBidIds}
+              reservedProviderAddress={reservedProviderAddress}
               onSelect={selectProvider}
               isSelectable={phase === "quoting"}
               gpuCount={gpuCount}

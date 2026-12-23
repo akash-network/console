@@ -56,6 +56,8 @@ interface Props {
   selectedBidId?: string;
   /** Bids Console recommends, marked beside their provider whichever bid ends up selected. */
   recommendedBidIds?: string[];
+  /** The provider of the reservation this deployment is for, marked wherever it bids. */
+  reservedProviderAddress?: string;
   onSelect?: (bidId: string) => void;
   /** False disables every Select button — bids are only selectable while quoting, not while the deployment is being created, closed (cancelled), or deployed. */
   isSelectable?: boolean;
@@ -79,6 +81,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
   onClearSearch,
   selectedBidId,
   recommendedBidIds,
+  reservedProviderAddress,
   onSelect,
   isSelectable = true,
   gpuCount = 0,
@@ -101,6 +104,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
       buildColumns(uptimeByOwner, {
         selectedBidId,
         recommendedBidIds,
+        reservedProviderAddress,
         onSelect,
         isSelectable,
         showCost,
@@ -115,6 +119,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
       uptimeByOwner,
       selectedBidId,
       recommendedBidIds,
+      reservedProviderAddress,
       onSelect,
       isSelectable,
       showCost,
@@ -309,6 +314,7 @@ function buildColumns(
   selection: {
     selectedBidId?: string;
     recommendedBidIds?: string[];
+    reservedProviderAddress?: string;
     onSelect?: (bidId: string) => void;
     isSelectable: boolean;
     showCost: boolean;
@@ -334,6 +340,11 @@ function buildColumns(
             {isRecommended && (
               <Badge variant="secondary" className="shrink-0">
                 Recommended
+              </Badge>
+            )}
+            {!!selection.reservedProviderAddress && info.row.original.owner === selection.reservedProviderAddress && (
+              <Badge variant="outline" className="shrink-0">
+                In your reservation
               </Badge>
             )}
           </div>
