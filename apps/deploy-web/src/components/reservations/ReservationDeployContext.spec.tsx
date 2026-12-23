@@ -67,6 +67,17 @@ describe(ReservationDeployProvider.name, () => {
     expect(result.current.deploy?.reservation.id).toBe("r1");
   });
 
+  it("drops a reservation named before any draft once the draft it adopted gives way to another", () => {
+    const { result, rerender, input } = setup({ requestedId: "r1" });
+    input.requestedId = undefined;
+    input.draftId = "draft-a";
+    rerender();
+    input.draftId = "draft-b";
+    rerender();
+
+    expect(result.current.deploy).toBeNull();
+  });
+
   it("drops the reservation when the page moves on to another draft that names none", () => {
     const { result, rerender, input } = setup({ requestedId: "r1", draftId: "draft-a" });
     input.requestedId = undefined;

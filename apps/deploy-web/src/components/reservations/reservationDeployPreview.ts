@@ -44,13 +44,10 @@ export function isSameModel(reservedModel: string, requestedModel: string): bool
 }
 
 /**
- * The vendor a model name belongs to, from the vendor in the name or the model family. Undefined when it can't tell, so a request for a vendor
+ * The vendor a model name belongs to, from its model family. Undefined when it can't tell, so a request for a vendor
  * never matches a model of unknown make.
  */
 export function vendorOfModel(model: string): "nvidia" | "amd" | undefined {
-  const tokens = model.toLowerCase().split(/[^a-z0-9]+/);
-  if (tokens.includes("nvidia")) return "nvidia";
-  if (tokens.includes("amd")) return "amd";
   const core = modelCore(model);
   if (AMD_FAMILY.test(core)) return "amd";
   if (NVIDIA_FAMILY.test(core)) return "nvidia";
