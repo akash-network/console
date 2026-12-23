@@ -4,7 +4,7 @@ import { balanceChangeReason } from "@src/db/schema";
 import { WindowTimeSchema } from "@src/http-schemas/window-time.schema";
 
 const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
+const MAX_LIMIT = 1000;
 
 export const DEFAULT_BALANCE_SUMMARY_DAYS = 30;
 
@@ -27,6 +27,8 @@ export const ListAddressBalanceHistoryQuerySchema = z.object({
   denom: DenomSchema.optional(),
   from: WindowStartSchema.optional(),
   to: WindowEndSchema.optional(),
+  reason: BalanceChangeReasonSchema.optional().openapi({ description: "Only the changes with this reason" }),
+  direction: z.enum(["in", "out"]).optional().openapi({ description: "Only the changes that added to the balance, or only those that took from it" }),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT).openapi({
     description: "Balance changes to return",
     example: DEFAULT_LIMIT,
@@ -57,7 +59,10 @@ export const AddressBalanceChangeSchema = z.object({
 export const ListAddressBalanceHistoryResponseSchema = z.object({
   data: z.object({
     changes: z.array(AddressBalanceChangeSchema).openapi({ description: "The address's balance changes, newest first" }),
-    nextCursor: z.string().nullable().openapi({ description: "Pass as `before` to read older changes; null once no older change follows" })
+    nextCursor: z.string().nullable().openapi({
+      description:
+        "Pass as `before` to read older changes; null once no older change follows. A page filtered by `reason` or `direction` can hold fewer changes than asked for, or none, and still have one"
+    })
   })
 });
 
@@ -85,6 +90,29 @@ export const GetAddressBalanceSummaryResponseSchema = z.object({
   })
 });
 
+const DEFAULT_BALANCE_DAYS = 365;
+const MAX_BALANCE_DAYS = 10_000;
+
+export const ListAddressBalanceDaysQuerySchema = z.object({
+  denom: DenomSchema.optional().default("uakt").openapi({ description: "The token to follow", example: "uakt", default: "uakt" }),
+  days: z.coerce.number().int().min(1).max(MAX_BALANCE_DAYS).optional().default(DEFAULT_BALANCE_DAYS).openapi({
+    description: "How many days back to go; a long period is thinned out to at most 366 points",
+    example: DEFAULT_BALANCE_DAYS,
+    default: DEFAULT_BALANCE_DAYS
+  })
+});
+
+export const ListAddressBalanceDaysResponseSchema = z.object({
+  data: z.object({
+    denom: z.string(),
+    points: z
+      .array(z.object({ day: z.string(), balance: z.string() }))
+      .openapi({ description: "The balance each day ended with, oldest first and from the day of the first change on; the last one is the balance now" })
+  })
+});
+
+export type ListAddressBalanceDaysQuery = z.infer<typeof ListAddressBalanceDaysQuerySchema>;
+export type AddressBalanceDays = z.infer<typeof ListAddressBalanceDaysResponseSchema>["data"];
 export type ListAddressBalanceHistoryQuery = z.infer<typeof ListAddressBalanceHistoryQuerySchema>;
 export type GetAddressBalanceSummaryQuery = z.infer<typeof GetAddressBalanceSummaryQuerySchema>;
 export type AddressBalanceChange = z.infer<typeof AddressBalanceChangeSchema>;

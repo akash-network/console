@@ -4,8 +4,8 @@ import { insertChunked } from "@src/db/insert-chunked";
 import { Delegations, Validators } from "@src/db/schema";
 import type { ParsedGenesis } from "@src/genesis/genesis-schema";
 import type { GenesisModuleSeeder, GenesisSeedContext } from "@src/genesis/genesis-seed-context";
+import { toUtcDay } from "@src/lib/shown-days/shown-days";
 import type { ChainTransaction } from "@src/providers/db.provider";
-import { toUtcDay } from "@src/staking/validator-power";
 import { ValidatorPowerWriter } from "@src/staking/validator-power-writer.service";
 
 @singleton()

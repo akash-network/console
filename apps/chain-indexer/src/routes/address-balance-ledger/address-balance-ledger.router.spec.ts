@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
+import { AddressBalanceDaysService } from "@src/services/address-balance-days/address-balance-days.service";
 import { AddressBalanceLedgerService } from "@src/services/address-balance-ledger/address-balance-ledger.service";
 
 const ADDRESS = "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv";
@@ -19,7 +20,7 @@ describe("addressBalanceLedgerRouter", () => {
     ledger.listHistory.mockResolvedValue(page);
 
     const response = await app.request(
-      `/v1/addresses/${ADDRESS}/balance-history?denom=ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1&from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=10&before=200-4`
+      `/v1/addresses/${ADDRESS}/balance-history?denom=ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1&from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&reason=transfer&direction=out&limit=10&before=200-4`
     );
 
     expect(response.status).toBe(200);
@@ -28,6 +29,8 @@ describe("addressBalanceLedgerRouter", () => {
       denom: "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1",
       from: "2026-11-01T00:00:00Z",
       to: "2026-12-01T00:00:00Z",
+      reason: "transfer",
+      direction: "out",
       limit: 10,
       before: "200-4"
     });
@@ -44,7 +47,9 @@ describe("addressBalanceLedgerRouter", () => {
 
   it.each([
     ["a malformed cursor", "before=1234567"],
-    ["a limit above 200", "limit=201"],
+    ["a limit above 1000", "limit=1001"],
+    ["a reason the ledger does not know", "reason=gift"],
+    ["a direction other than in or out", "direction=sideways"],
     ["a malformed denom", "denom=u%20akt"],
     ["a window bound that is not a time", "from=yesterday"],
     ["a window start in year zero", "from=0000-01-01T00:00:00Z"],
@@ -163,9 +168,41 @@ describe("addressBalanceLedgerRouter", () => {
     });
   });
 
+  describe("balance days", () => {
+    it("serves the balance of the token and period it is asked for", async () => {
+      const { app, balanceDays } = setup();
+      const data = { denom: "uact", points: [{ day: "2026-12-22", balance: "5" }] };
+      balanceDays.list.mockResolvedValue(data);
+
+      const response = await app.request(`/v1/addresses/${ADDRESS}/balance-days?denom=uact&days=30`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data });
+      expect(balanceDays.list).toHaveBeenCalledWith(ADDRESS, { denom: "uact", days: 30 });
+    });
+
+    it("defaults to a year of AKT", async () => {
+      const { app, balanceDays } = setup();
+      balanceDays.list.mockResolvedValue({ denom: "uakt", points: [] });
+
+      await app.request(`/v1/addresses/${ADDRESS}/balance-days`);
+
+      expect(balanceDays.list).toHaveBeenCalledWith(ADDRESS, { denom: "uakt", days: 365 });
+    });
+
+    it.each(["days=0", "days=10001", "denom=u%20akt"])("rejects %s", async query => {
+      const { app, balanceDays } = setup();
+
+      expect((await app.request(`/v1/addresses/${ADDRESS}/balance-days?${query}`)).status).toBe(400);
+      expect(balanceDays.list).not.toHaveBeenCalled();
+    });
+  });
+
   function setup() {
     const ledger = mock<AddressBalanceLedgerService>();
     container.registerInstance(AddressBalanceLedgerService, ledger);
-    return { app: createApp("api"), ledger };
+    const balanceDays = mock<AddressBalanceDaysService>();
+    container.registerInstance(AddressBalanceDaysService, balanceDays);
+    return { app: createApp("api"), ledger, balanceDays };
   }
 });

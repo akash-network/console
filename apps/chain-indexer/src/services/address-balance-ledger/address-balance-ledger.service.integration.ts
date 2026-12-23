@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Accounts, BalanceChanges, Blocks, Transactions } from "@src/db/schema";
+import type { ListAddressBalanceHistoryResponse } from "@src/http-schemas/address-balance-ledger.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { AddressBalanceLedgerService } from "@src/services/address-balance-ledger/address-balance-ledger.service";
@@ -57,6 +58,48 @@ describe(AddressBalanceLedgerService.name, () => {
       const page = await service.listHistory(ALICE, { limit: 10, denom: "uact" });
 
       expect(page.changes.map(change => change.amount)).toEqual(["300"]);
+    });
+
+    it("lists only the changes with one reason, or in one direction", async () => {
+      const { service } = await setup();
+
+      expect(amountsOf(await service.listHistory(ALICE, { limit: 10, reason: "transfer" }))).toEqual(["-25", "100"]);
+      expect(amountsOf(await service.listHistory(ALICE, { limit: 10, direction: "in" }))).toEqual(["300", "5", "100"]);
+      expect(amountsOf(await service.listHistory(ALICE, { limit: 10, direction: "out" }))).toEqual(["-25", "-1"]);
+      expect(await service.listHistory(ALICE, { limit: 10, reason: "transfer", direction: "in", denom: "uakt", to: "2026-12-02T00:00:00Z" })).toEqual({
+        changes: [expect.objectContaining({ amount: "100" })],
+        nextCursor: null
+      });
+    });
+
+    it("pages through the matches of a filter", async () => {
+      const { service } = await setup();
+
+      const first = await service.listHistory(ALICE, { limit: 1, reason: "transfer" });
+      const second = await service.listHistory(ALICE, { limit: 1, reason: "transfer", before: first.nextCursor! });
+
+      expect([amountsOf(first), first.nextCursor]).toEqual([["-25"], "30-2"]);
+      expect([amountsOf(second), second.nextCursor]).toEqual([["100"], null]);
+    });
+
+    it("stops looking for matches after a bounded number of changes and tells where to go on", async () => {
+      const { service } = await setup();
+
+      const first = await service.listHistory(ALICE, { limit: 10, reason: "transfer" }, 3);
+      const second = await service.listHistory(ALICE, { limit: 10, reason: "transfer", before: first.nextCursor! }, 3);
+
+      expect([amountsOf(first), first.nextCursor]).toEqual([["-25"], "20-1"]);
+      expect([amountsOf(second), second.nextCursor]).toEqual([["100"], null]);
+    });
+
+    it("reads a page and the boundary its cursor resumes from in one read-only repeatable-read snapshot", async () => {
+      const { service, db } = await setup();
+      const transaction = vi.spyOn(db, "transaction");
+
+      await service.listHistory(ALICE, { limit: 10, reason: "transfer" }, 3);
+
+      expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "repeatable read", accessMode: "read only" });
+      transaction.mockRestore();
     });
 
     it("lists only the changes inside a window of block time, from inclusive to exclusive", async () => {
@@ -140,6 +183,10 @@ describe(AddressBalanceLedgerService.name, () => {
     expect(plan).toContain('"Index Name":"balance_changes_account_height_idx"');
     expect(plan).not.toContain('"Node Type":"Sort"');
   });
+
+  function amountsOf(page: ListAddressBalanceHistoryResponse["data"]) {
+    return page.changes.map(change => change.amount);
+  }
 
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);

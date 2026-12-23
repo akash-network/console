@@ -1,4 +1,5 @@
 import { consensusHexAddress, ED25519_PUBKEY_TYPE } from "@src/genesis/genesis-address";
+import { toUtcDay } from "@src/lib/shown-days/shown-days";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { RpcValidatorUpdate } from "@src/rpc/rpc-types";
 
@@ -32,8 +33,4 @@ export function deriveValidatorPowerDays(blocks: Array<Pick<DecodedBlock, "heigh
   }
 
   return [...latest.values()];
-}
-
-export function toUtcDay(time: Date): string {
-  return time.toISOString().slice(0, 10);
 }

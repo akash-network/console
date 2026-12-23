@@ -3,11 +3,14 @@ import { container } from "tsyringe";
 import {
   GetAddressBalanceSummaryQuerySchema,
   GetAddressBalanceSummaryResponseSchema,
+  ListAddressBalanceDaysQuerySchema,
+  ListAddressBalanceDaysResponseSchema,
   ListAddressBalanceHistoryQuerySchema,
   ListAddressBalanceHistoryResponseSchema
 } from "@src/http-schemas/address-balance-ledger.schema";
 import { ListAddressTransactionsParamsSchema } from "@src/http-schemas/address-transactions.schema";
 import { createRoute } from "@src/lib/create-route/create-route";
+import { AddressBalanceDaysService } from "@src/services/address-balance-days/address-balance-days.service";
 import { AddressBalanceLedgerService, resolveBalanceSummaryWindow } from "@src/services/address-balance-ledger/address-balance-ledger.service";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
 
@@ -34,6 +37,29 @@ const listAddressBalanceHistoryRoute = createRoute({
 addressBalanceLedgerRouter.openapi(listAddressBalanceHistoryRoute, async function routeListAddressBalanceHistory(c) {
   const { address } = c.req.valid("param");
   return c.json({ data: await container.resolve(AddressBalanceLedgerService).listHistory(address, c.req.valid("query")) }, 200);
+});
+
+const listAddressBalanceDaysRoute = createRoute({
+  method: "get",
+  path: "/v1/addresses/{address}/balance-days",
+  operationId: "listAddressBalanceDays",
+  summary: "List the balance an address ended each day with",
+  tags: ["Addresses"],
+  request: {
+    params: ListAddressTransactionsParamsSchema,
+    query: ListAddressBalanceDaysQuerySchema
+  },
+  responses: {
+    200: {
+      description: "The address's balance of one token over time, without its stake; empty for a token it never held",
+      content: { "application/json": { schema: ListAddressBalanceDaysResponseSchema } }
+    }
+  }
+});
+
+addressBalanceLedgerRouter.openapi(listAddressBalanceDaysRoute, async function routeListAddressBalanceDays(c) {
+  const { address } = c.req.valid("param");
+  return c.json({ data: await container.resolve(AddressBalanceDaysService).list(address, c.req.valid("query")) }, 200);
 });
 
 const getAddressBalanceSummaryRoute = createRoute({

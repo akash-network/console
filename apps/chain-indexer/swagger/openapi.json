@@ -3706,9 +3706,49 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "genesis",
+                "transfer",
+                "fee",
+                "reward",
+                "commission",
+                "slash",
+                "gov",
+                "ibc",
+                "escrow",
+                "bme",
+                "mint",
+                "burn",
+                "staking",
+                "unrecorded_history"
+              ],
+              "description": "Only the changes with this reason"
+            },
+            "required": false,
+            "description": "Only the changes with this reason",
+            "name": "reason",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ],
+              "description": "Only the changes that added to the balance, or only those that took from it"
+            },
+            "required": false,
+            "description": "Only the changes that added to the balance, or only those that took from it",
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
+              "maximum": 1000,
               "default": 50,
               "description": "Balance changes to return",
               "example": 50
@@ -3812,12 +3852,110 @@
                         "nextCursor": {
                           "type": "string",
                           "nullable": true,
-                          "description": "Pass as `before` to read older changes; null once no older change follows"
+                          "description": "Pass as `before` to read older changes; null once no older change follows. A page filtered by `reason` or `direction` can hold fewer changes than asked for, or none, and still have one"
                         }
                       },
                       "required": [
                         "changes",
                         "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/balance-days": {
+      "get": {
+        "operationId": "listAddressBalanceDays",
+        "summary": "List the balance an address ended each day with",
+        "tags": [
+          "Addresses"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$",
+              "default": "uakt",
+              "description": "The token to follow",
+              "example": "uakt"
+            },
+            "required": false,
+            "description": "The token to follow",
+            "name": "denom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 365,
+              "description": "How many days back to go; a long period is thinned out to at most 366 points",
+              "example": 365
+            },
+            "required": false,
+            "description": "How many days back to go; a long period is thinned out to at most 366 points",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address's balance of one token over time, without its stake; empty for a token it never held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "denom": {
+                          "type": "string"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string"
+                              },
+                              "balance": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "balance"
+                            ]
+                          },
+                          "description": "The balance each day ended with, oldest first and from the day of the first change on; the last one is the balance now"
+                        }
+                      },
+                      "required": [
+                        "denom",
+                        "points"
                       ]
                     }
                   },
