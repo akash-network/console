@@ -5,7 +5,11 @@ import { Badge, Button } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { CircleAlertIcon, ServerIcon } from "lucide-react";
 
+import type { BlockedAction } from "@src/components/deployments/ConfigureDeployment/AvailabilityPane/AvailabilityPane";
+import { AccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
 import type { FittingProvider, ReservedProviderPick } from "./ReservationDeployContext";
+
+export const DEPENDENCIES = { AccountSpendGate };
 
 type Props = {
   pick: ReservedProviderPick;
@@ -13,10 +17,12 @@ type Props = {
   isDeployDisabled: boolean;
   onDeploy: () => void;
   blockedReason?: string;
+  blockedAction?: BlockedAction;
+  dependencies?: typeof DEPENDENCIES;
 };
 
 /** Replaces the live availability view while deploying on a reservation; Deploy asks for bids and picks the reservation's provider. */
-export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDisabled, onDeploy, blockedReason }) => {
+export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDisabled, onDeploy, blockedReason, blockedAction, dependencies: d = DEPENDENCIES }) => {
   const headingId = useId();
   const { providers, picked, request, isAutoPicked, choose } = pick;
   const fittingCount = providers.filter(provider => provider.fits).length;
@@ -62,9 +68,16 @@ export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDis
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="truncate font-semibold">{picked ? `Deploy on ${picked.address}` : "Pick a provider"}</span>
             {blockedReason ? (
-              <span className="flex items-center gap-1.5 text-sm text-destructive">
-                <CircleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {blockedReason}
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="flex items-center gap-1.5 text-sm text-destructive">
+                  <CircleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {blockedReason}
+                </span>
+                {blockedAction && (
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={blockedAction.onClick}>
+                    {blockedAction.label}
+                  </Button>
+                )}
               </span>
             ) : (
               <span className="text-sm text-muted-foreground">
@@ -74,9 +87,11 @@ export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDis
               </span>
             )}
           </div>
-          <Button type="button" onClick={onDeploy} disabled={!picked || !isReady || isDeployDisabled}>
-            Deploy
-          </Button>
+          <d.AccountSpendGate>
+            <Button type="button" onClick={onDeploy} disabled={!picked || !isReady || isDeployDisabled}>
+              Deploy
+            </Button>
+          </d.AccountSpendGate>
         </div>
       </footer>
     </section>

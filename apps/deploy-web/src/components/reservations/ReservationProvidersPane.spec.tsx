@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { AccountStatus } from "@src/types/user";
+
 import type { FittingProvider, ReservedProviderPick } from "./ReservationDeployContext";
 import { ReservationProvidersPane } from "./ReservationProvidersPane";
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { accountActionGatesFor } from "@tests/unit/accountActionGates";
 
 describe(ReservationProvidersPane.name, () => {
   it("counts the reserved providers that can run the request and lists each with its free GPUs", () => {
@@ -83,6 +86,23 @@ describe(ReservationProvidersPane.name, () => {
     expect(screen.getByText("Add an SSH key first")).toBeInTheDocument();
   });
 
+  it("offers the action that clears the block", async () => {
+    const onClick = vi.fn();
+    setup({ providers: [FIRST], picked: FIRST, blockedReason: "Add an SSH key first", blockedAction: { label: "Add SSH key", onClick } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add SSH key" }));
+    expect(onClick).toHaveBeenCalled();
+  });
+
+  it("keeps a suspended account from deploying", async () => {
+    const { onDeploy } = setup({ providers: [FIRST], picked: FIRST, accountStatus: "suspended" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Deploy" }));
+
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+    expect(onDeploy).not.toHaveBeenCalled();
+  });
+
   function setup(input: {
     providers: FittingProvider[];
     picked?: FittingProvider;
@@ -91,6 +111,8 @@ describe(ReservationProvidersPane.name, () => {
     isReady?: boolean;
     isDeployDisabled?: boolean;
     blockedReason?: string;
+    blockedAction?: { label: string; onClick: () => void };
+    accountStatus?: AccountStatus;
   }) {
     const choose = vi.fn();
     const onDeploy = vi.fn();
@@ -107,6 +129,8 @@ describe(ReservationProvidersPane.name, () => {
         isDeployDisabled={input.isDeployDisabled ?? false}
         onDeploy={onDeploy}
         blockedReason={input.blockedReason}
+        blockedAction={input.blockedAction}
+        dependencies={{ AccountSpendGate: accountActionGatesFor(input.accountStatus ?? "active").AccountSpendGate }}
       />
     );
     return { choose, onDeploy };

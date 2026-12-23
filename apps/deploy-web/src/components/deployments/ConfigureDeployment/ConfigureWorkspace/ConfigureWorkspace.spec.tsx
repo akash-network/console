@@ -161,6 +161,16 @@ describe(ConfigureWorkspace.name, () => {
       expect(sheetBarProps().isChooseProviderDisabled).toBe(false);
     });
 
+    it("offers the way to add the SSH key on the reservation pane once its deploy is held for one", () => {
+      const { reservationPaneProps, sshKeyStepProps } = setup({ vmSshPubKey: "", reservedProviderPick: mock<ReservedProviderPick>() });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => reservationPaneProps().onDeploy());
+      act(() => sshKeyStepProps().onDismiss());
+
+      expect(reservationPaneProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+      expect(reservationPaneProps().blockedAction?.label).toBe("Add SSH key");
+    });
+
     it("renders the notice that warns when the reservation in the link can't be used", () => {
       const { dependencies } = setup({});
 

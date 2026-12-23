@@ -263,6 +263,7 @@ export const ConfigureWorkspace: FC<Props> = ({
       isDeployDisabled={isChooseProviderDisabled}
       onDeploy={chooseProvider}
       blockedReason={chooseProviderBlockedReason}
+      blockedAction={chooseProviderBlockedAction}
     />
   ) : (
     <d.AvailabilityPane
