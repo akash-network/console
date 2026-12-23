@@ -23,6 +23,15 @@ describe(formatCoinChange.name, () => {
 });
 
 describe(sumCoins.name, () => {
+  it("leaves out an amount that is not a number", () => {
+    expect(
+      sumCoins([
+        { denom: "uakt", amount: "NaN" },
+        { denom: "uakt", amount: "2" }
+      ])
+    ).toEqual([{ denom: "uakt", amount: "2" }]);
+  });
+
   it("adds up amounts of the same denom, too large ones included", () => {
     const fees = [
       { denom: "uakt", amount: "9007199254740993" },

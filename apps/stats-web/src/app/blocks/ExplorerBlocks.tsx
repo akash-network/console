@@ -63,14 +63,14 @@ export function ExplorerBlocks({ before }: { before: number | undefined }) {
           )}
           <nav aria-label="Pages of blocks" className="flex gap-2">
             {!isNewestPage && (
-              <>
-                <Link href={UrlService.blocks()} className={PAGER_LINK}>
-                  Latest
-                </Link>
-                <Link href={UrlService.blocks({ before: newerPageBefore(before, latestHeight) })} className={PAGER_LINK}>
-                  Newer
-                </Link>
-              </>
+              <Link href={UrlService.blocks()} className={PAGER_LINK}>
+                Latest
+              </Link>
+            )}
+            {!isNewestPage && latestHeight !== undefined && (
+              <Link href={UrlService.blocks({ before: newerPageBefore(before, latestHeight) })} className={PAGER_LINK}>
+                Newer
+              </Link>
             )}
             {olderBefore !== undefined && (
               <Link href={UrlService.blocks({ before: olderBefore })} className={PAGER_LINK}>

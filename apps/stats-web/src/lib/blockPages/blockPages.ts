@@ -9,10 +9,10 @@ export function parseBlockHeight(text: string | undefined) {
 }
 
 /** A page is named by the height its blocks are below; the newest page has no such height, so it keeps following the chain. */
-export function newerPageBefore(before: number, latestHeight: number | undefined) {
+export function newerPageBefore(before: number, latestHeight: number) {
   const newerBefore = before + BLOCKS_PER_PAGE;
 
-  return latestHeight !== undefined && newerBefore > latestHeight ? undefined : newerBefore;
+  return newerBefore > latestHeight ? undefined : newerBefore;
 }
 
 /** Undefined on the last page, which ends at the first block the indexer has. */

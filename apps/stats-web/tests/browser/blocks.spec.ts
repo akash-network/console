@@ -90,6 +90,32 @@ test.describe("Blocks", () => {
 
     await expect(blockLink(page, LATEST_HEIGHT)).toBeVisible();
   });
+
+  test("offers a retry when an older page cannot be loaded", async ({ page }) => {
+    let isApiDown = false;
+    await page.route("**/explorer/v1/blocks?before=*", route => (isApiDown ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
+    await page.goto("/blocks");
+    await expect(blockLink(page, LATEST_HEIGHT)).toBeVisible();
+
+    isApiDown = true;
+    await page.getByRole("link", { name: "Older" }).click();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible({ timeout: 20_000 });
+    await expect(blockLink(page, LATEST_HEIGHT)).toBeHidden();
+    isApiDown = false;
+    await retry.click();
+
+    await expect(blockLink(page, LATEST_HEIGHT - PAGE_SIZE)).toBeVisible();
+  });
+
+  test("offers no newer page while the newest block is unknown", async ({ page }) => {
+    await page.route("**/explorer/v1/block-stats", route => route.fulfill({ status: 503, json: {} }));
+    await page.goto("/blocks?before=100");
+
+    await expect(blockLink(page, 99)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Latest" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Newer" })).toBeHidden();
+  });
 });
 
 function blockLink(page: Page, height: number) {

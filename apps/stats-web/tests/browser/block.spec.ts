@@ -91,6 +91,13 @@ test.describe("Block", () => {
     await expect(page.getByText("The chain has not reached this block yet. The latest is 30,074,277.")).toBeVisible();
   });
 
+  test("does not exist for something that is not a height", async ({ page }) => {
+    for (const height of ["1.5", "0", "latest"]) {
+      await page.goto(`/blocks/${height}`);
+      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+    }
+  });
+
   test("says when a past block is not indexed", async ({ page }) => {
     await page.goto("/blocks/2");
 

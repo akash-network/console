@@ -1,11 +1,13 @@
 import type { Network } from "@akashnetwork/network-store";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { BlockPageView } from "./BlockPageView";
 
 import { PageContainer } from "@/components/PageContainer";
 import { serverEnvConfig } from "@/config/server-env.config";
+import { parseBlockHeight } from "@/lib/blockPages/blockPages";
 import { createLogger } from "@/lib/createLogger/createLogger";
 import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
 import { notFoundOnMalformedId } from "@/lib/notFoundOnMalformedId/notFoundOnMalformedId";
@@ -34,7 +36,7 @@ export async function generateMetadata({ params }: BlockDetailPageProps): Promis
   };
 }
 
-async function fetchBlockData(height: string, network: Network["id"]): Promise<BlockDetail | null> {
+async function fetchBlockData(height: number, network: Network["id"]): Promise<BlockDetail | null> {
   const apiUrl = serverApiUrlService.getBaseApiUrlFor(network);
   const response = await serverFetch(`${apiUrl}/v1/blocks/${height}`);
 
@@ -57,11 +59,15 @@ export default async function BlockDetailPage(props: BlockDetailPageProps) {
     params: { height },
     searchParams: { network }
   } = BlockDetailPageSchema.parse({ params, searchParams });
-  const block = await fetchBlockData(height, network);
+  const blockHeight = parseBlockHeight(height);
+
+  if (blockHeight === undefined) notFound();
+
+  const block = await fetchBlockData(blockHeight, network);
 
   return (
     <PageContainer>
-      <BlockPageView height={Number(height)} block={block} />
+      <BlockPageView height={blockHeight} block={block} />
     </PageContainer>
   );
 }

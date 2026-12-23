@@ -28,10 +28,6 @@ describe(newerPageBefore.name, () => {
   it("moves to the newest page once the next one would reach past the newest block", () => {
     expect(newerPageBefore(100, 99 + BLOCKS_PER_PAGE)).toBeUndefined();
   });
-
-  it("moves up by one page while the newest height is unknown", () => {
-    expect(newerPageBefore(100, undefined)).toBe(100 + BLOCKS_PER_PAGE);
-  });
 });
 
 describe(olderPageBefore.name, () => {
