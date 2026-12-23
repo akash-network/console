@@ -4,7 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
 import type { DEPENDENCIES } from "./useActiveReservations";
-import { isReservationActive, useActiveReservations } from "./useActiveReservations";
+import { useActiveReservations } from "./useActiveReservations";
 
 import { renderHook } from "@testing-library/react";
 
@@ -45,17 +45,6 @@ describe(useActiveReservations.name, () => {
 
     return renderHook(() => useActiveReservations({ dependencies }));
   }
-});
-
-describe(isReservationActive.name, () => {
-  it("is active from its first day through its last day, and not after", () => {
-    const reservation = { startsAt: "2026-12-01T00:00:00.000Z", endsAt: "2026-12-18T00:00:00.000Z" };
-
-    expect(isReservationActive(reservation, new Date("2026-12-01T00:00:00.000Z"))).toBe(true);
-    expect(isReservationActive(reservation, new Date("2026-11-30T23:59:59.999Z"))).toBe(false);
-    expect(isReservationActive(reservation, new Date("2026-12-18T23:59:59.999Z"))).toBe(true);
-    expect(isReservationActive(reservation, new Date("2026-12-19T00:00:00.000Z"))).toBe(false);
-  });
 });
 
 const NOW = new Date("2026-12-18T12:00:00.000Z");

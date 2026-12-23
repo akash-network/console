@@ -4,28 +4,11 @@ import { mock } from "vitest-mock-extended";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
 import type { DEPENDENCIES } from "./useReservedDeployments";
-import { useActiveReservations, useDeploymentReservation, useReservationAllocation } from "./useReservedDeployments";
+import { useDeploymentReservation, useReservationAllocation } from "./useReservedDeployments";
 
 import { renderHook } from "@testing-library/react";
 
 describe("useReservedDeployments", () => {
-  describe(useActiveReservations.name, () => {
-    it("lists only the reservations active now", () => {
-      const { result } = setup({ reservations: [RESERVATION, UPCOMING] });
-      expect(result.current.active).toEqual([RESERVATION]);
-    });
-
-    it("lists none while the flag is off, even with reservations loaded", () => {
-      const { result } = setup({ reservations: [RESERVATION], isEnabled: false });
-      expect(result.current.active).toEqual([]);
-    });
-
-    it("lists none before the reservations load", () => {
-      const { result } = setup({ reservations: undefined });
-      expect(result.current.active).toEqual([]);
-    });
-  });
-
   describe(useReservationAllocation.name, () => {
     it("shares the reservation among all the team's active deployments", () => {
       const deployments = [mock<ListedDeploymentDto>({ dseq: "5", leases: [gpuLease(8)] }), mock<ListedDeploymentDto>({ dseq: "6", leases: undefined })];
@@ -60,7 +43,7 @@ describe("useReservedDeployments", () => {
 
     it("is undefined before the active deployments load or without an active reservation", () => {
       expect(setup({ reservations: [RESERVATION], activeDeployments: null }).result.current.allocation).toBeUndefined();
-      expect(setup({ reservations: [UPCOMING] }).result.current.allocation).toBeUndefined();
+      expect(setup({ reservations: [] }).result.current.allocation).toBeUndefined();
     });
   });
 
@@ -82,14 +65,14 @@ describe("useReservedDeployments", () => {
       expect(setup({ reservations: [RESERVATION], leases: [gpuLease(4)], activeDeployments: [stale] }).result.current.ofDeployment?.gpuCount).toBe(4);
     });
 
-    it("finds none without leases, with the flag off or before the active deployments load", () => {
+    it("finds none without leases, without an active reservation or before the active deployments load", () => {
       expect(setup({ reservations: [RESERVATION], leases: null }).result.current.ofDeployment).toBeUndefined();
-      expect(setup({ reservations: [RESERVATION], isEnabled: false, leases: [gpuLease(8)] }).result.current.ofDeployment).toBeUndefined();
+      expect(setup({ reservations: [], leases: [gpuLease(8)] }).result.current.ofDeployment).toBeUndefined();
       expect(setup({ reservations: [RESERVATION], leases: [gpuLease(8)], activeDeployments: null }).result.current.ofDeployment).toBeUndefined();
     });
 
     it("asks for the active deployments only while a reservation is active", () => {
-      expect(setup({ reservations: [UPCOMING], leases: [gpuLease(8)] }).useDeploymentsListQuery).toHaveBeenCalledWith(
+      expect(setup({ reservations: [], leases: [gpuLease(8)] }).useDeploymentsListQuery).toHaveBeenCalledWith(
         { state: "active", search: "", skip: 0, limit: 100 },
         { enabled: false }
       );
@@ -99,7 +82,6 @@ describe("useReservedDeployments", () => {
 
   function setup(input: {
     reservations?: TeamReservation[];
-    isEnabled?: boolean;
     leases?: LeaseDto[] | null;
     activeDeployments?: ListedDeploymentDto[] | null;
     hasNextPage?: boolean;
@@ -117,14 +99,11 @@ describe("useReservedDeployments", () => {
           };
     const useDeploymentsListQuery = vi.fn(() => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useDeploymentsListQuery>>(), { data: page }));
     const dependencies: typeof DEPENDENCIES = {
-      useFlag: () => input.isEnabled ?? true,
-      useTeamReservationsQuery: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: input.reservations }),
-      useNow: () => new Date("2026-12-18T12:00:00.000Z"),
+      useActiveReservations: () => input.reservations ?? [],
       useDeploymentsListQuery
     };
 
     const rendered = renderHook(() => ({
-      active: useActiveReservations(dependencies),
       ofDeployment: useDeploymentReservation(DSEQ, input.leases, dependencies),
       allocation: useReservationAllocation(dependencies)
     }));
@@ -141,8 +120,6 @@ const RESERVATION: TeamReservation = {
   endsAt: "2027-12-31",
   monthlyFeeCents: 100
 };
-
-const UPCOMING: TeamReservation = { ...RESERVATION, id: "reservation-2", startsAt: "2027-01-01" };
 
 const DSEQ = "10";
 
