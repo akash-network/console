@@ -14,6 +14,7 @@ import {
   formatDuration,
   formatHash,
   formatLongDate,
+  formatMonth,
   formatNumber,
   formatPercent,
   formatShare,
@@ -219,6 +220,12 @@ describe("statsFormat", () => {
   describe(formatAktChange.name, () => {
     it("puts a sign on what came and what went, but not on nothing", () => {
       expect([formatAktChange("5000000"), formatAktChange(-5_000_000), formatAktChange(0)]).toEqual(["+5 AKT", "-5 AKT", "0 AKT"]);
+    });
+  });
+
+  describe(formatMonth.name, () => {
+    it("gives the month and year in UTC", () => {
+      expect(formatMonth(Date.UTC(2026, 9, 1))).toBe("Oct 2026");
     });
   });
 
