@@ -3,11 +3,11 @@ import { inject, singleton } from "tsyringe";
 
 import { Blocks, ValidatorPowerDays, Validators } from "@src/db/schema";
 import type { NetworkPowerHistory, ValidatorPowerHistory } from "@src/http-schemas/validator-power-history.schema";
+import { addDays, listShownDays, toUtcDay } from "@src/lib/shown-days/shown-days";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { PowerDay } from "@src/services/validator-power-history/power-days";
-import { addDays, listShownDays, toNetworkPoint, toPowerDays, toValidatorPoint } from "@src/services/validator-power-history/power-days";
-import { toUtcDay } from "@src/staking/validator-power";
+import { toNetworkPoint, toPowerDays, toValidatorPoint } from "@src/services/validator-power-history/power-days";
 
 /** Voting power over time. A day's row exists only where a power changed, so each period also reads the last row of every validator before it. */
 @singleton()

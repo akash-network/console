@@ -486,6 +486,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/addresses/{address}/balance-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the balance an address ended each day with */
+    get: operations["listAddressBalanceDays"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/balance-summary": {
     parameters: {
       query?: never;
@@ -2215,6 +2232,24 @@ export interface operations {
         from?: string;
         /** @description Block time the window ends at, exclusive */
         to?: string;
+        /** @description Only the changes with this reason */
+        reason?:
+          | "genesis"
+          | "transfer"
+          | "fee"
+          | "reward"
+          | "commission"
+          | "slash"
+          | "gov"
+          | "ibc"
+          | "escrow"
+          | "bme"
+          | "mint"
+          | "burn"
+          | "staking"
+          | "unrecorded_history";
+        /** @description Only the changes that added to the balance, or only those that took from it */
+        direction?: "in" | "out";
         /** @description Balance changes to return */
         limit?: number;
         /** @description The `nextCursor` of the previous page: lists the changes older than it */
@@ -2270,8 +2305,45 @@ export interface operations {
                 /** @description The account on the other side of the movement, when it has one */
                 counterparty: string | null;
               }[];
-              /** @description Pass as `before` to read older changes; null once no older change follows */
+              /** @description Pass as `before` to read older changes; null once no older change follows. A page filtered by `reason` or `direction` can hold fewer changes than asked for, or none, and still have one */
               nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressBalanceDays: {
+    parameters: {
+      query?: {
+        /** @description The token to follow */
+        denom?: string;
+        /** @description How many days back to go; a long period is thinned out to at most 366 points */
+        days?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address's balance of one token over time, without its stake; empty for a token it never held */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              denom: string;
+              /** @description The balance each day ended with, oldest first and from the day of the first change on; the last one is the balance now */
+              points: {
+                day: string;
+                balance: string;
+              }[];
             };
           };
         };

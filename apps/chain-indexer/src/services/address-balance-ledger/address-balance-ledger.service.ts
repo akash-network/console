@@ -33,6 +33,9 @@ interface BalanceChangeRow extends Record<string, unknown> {
   counterparty: string | null;
 }
 
+/** How far back a filter looks for its matches in one request: the busiest accounts change millions of times. */
+const MAX_SCANNED_CHANGES = 20_000;
+
 interface BalanceSummaryRow extends Record<string, unknown> {
   reason: BalanceSummaryTotal["reason"];
   denom: string;
@@ -55,7 +58,11 @@ export class AddressBalanceLedgerService {
     this.#db = db;
   }
 
-  async listHistory(address: string, { denom, from, to, limit, before }: ListAddressBalanceHistoryQuery): Promise<ListAddressBalanceHistoryResponse["data"]> {
+  async listHistory(
+    address: string,
+    { denom, from, to, reason, direction, limit, before }: ListAddressBalanceHistoryQuery,
+    maxScannedChanges = MAX_SCANNED_CHANGES
+  ): Promise<ListAddressBalanceHistoryResponse["data"]> {
     const accountId = await this.#findAccountId(address);
     if (accountId === undefined) {
       return { changes: [], nextCursor: null };
@@ -67,14 +74,23 @@ export class AddressBalanceLedgerService {
     const onlyBeforeCursor =
       before === undefined ? sql`` : sql`AND (${BalanceChanges.height}, ${BalanceChanges.eventIndex}) < (${sql.join(toCursorKey(before), sql`, `)})`;
 
+    const changesBeforeCursor = sql`FROM ${BalanceChanges} WHERE ${BalanceChanges.accountId} = ${accountId} ${onlyDenom} ${onlyFrom} ${onlyTo} ${onlyBeforeCursor}
+      ORDER BY ${BalanceChanges.height} DESC, ${BalanceChanges.eventIndex} DESC`;
+    const isFiltered = reason !== undefined || direction !== undefined;
+    const onlyReason = reason === undefined ? sql`` : sql`AND scanned.reason = ${reason}`;
+    const onlyDirection = direction === undefined ? sql`` : direction === "in" ? sql`AND scanned.delta > 0` : sql`AND scanned.delta < 0`;
+
     const rows = await this.#db.execute<BalanceChangeRow>(sql`
       WITH page AS (
+        SELECT * FROM (
         SELECT ${BalanceChanges.height} AS height, ${BalanceChanges.eventIndex} AS event_index, ${BalanceChanges.txIndex} AS tx_index,
                ${BalanceChanges.denom} AS denom, ${BalanceChanges.delta} AS delta, ${BalanceChanges.balanceAfter} AS balance_after,
                ${BalanceChanges.reason} AS reason, ${BalanceChanges.counterpartyAccountId} AS counterparty_account_id
-        FROM ${BalanceChanges}
-        WHERE ${BalanceChanges.accountId} = ${accountId} ${onlyDenom} ${onlyFrom} ${onlyTo} ${onlyBeforeCursor}
-        ORDER BY ${BalanceChanges.height} DESC, ${BalanceChanges.eventIndex} DESC
+        ${changesBeforeCursor}
+        LIMIT ${isFiltered ? maxScannedChanges : limit + 1}
+        ) scanned
+        WHERE true ${onlyReason} ${onlyDirection}
+        ORDER BY scanned.height DESC, scanned.event_index DESC
         LIMIT ${limit + 1}
       )
       SELECT page.height, page.event_index, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash, page.denom, page.delta::text AS amount,
@@ -85,9 +101,18 @@ export class AddressBalanceLedgerService {
       LEFT JOIN ${Accounts} ON ${Accounts.id} = page.counterparty_account_id
       ORDER BY page.height DESC, page.event_index DESC
     `);
-    const page = rows.slice(0, limit);
+    if (rows.length > limit) {
+      const page = rows.slice(0, limit);
+      return { changes: page.map(toBalanceChange), nextCursor: toCursor(page[page.length - 1]) };
+    }
 
-    return { changes: page.map(toBalanceChange), nextCursor: rows.length > limit ? toCursor(page[page.length - 1]) : null };
+    const [lastScanned] = isFiltered
+      ? await this.#db.execute<Pick<BalanceChangeRow, "height" | "event_index">>(sql`
+          SELECT ${BalanceChanges.height} AS height, ${BalanceChanges.eventIndex} AS event_index ${changesBeforeCursor}
+          OFFSET ${maxScannedChanges - 1} LIMIT 1
+        `)
+      : [];
+    return { changes: rows.map(toBalanceChange), nextCursor: lastScanned ? toCursor(lastScanned) : null };
   }
 
   async summarize(address: string, { from, to }: BalanceSummaryWindow): Promise<GetAddressBalanceSummaryResponse["data"]> {
@@ -138,7 +163,7 @@ export function resolveBalanceSummaryWindow(query: { from?: string; to?: string 
   return { from, to };
 }
 
-function toCursor(row: BalanceChangeRow): string {
+function toCursor(row: Pick<BalanceChangeRow, "height" | "event_index">): string {
   return `${row.height}-${row.event_index}`;
 }
 

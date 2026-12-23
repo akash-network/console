@@ -151,7 +151,15 @@ export const operations = {
       method: "get",
       operationId: "listAddressBalanceHistory",
       pathParams: ["address"],
-      queryParams: ["denom", "from", "to", "limit", "before"],
+      queryParams: ["denom", "from", "to", "reason", "direction", "limit", "before"],
+      hasBody: false
+    },
+    listAddressBalanceDays: {
+      path: "/v1/addresses/{address}/balance-days",
+      method: "get",
+      operationId: "listAddressBalanceDays",
+      pathParams: ["address"],
+      queryParams: ["denom", "days"],
       hasBody: false
     },
     getAddressBalanceSummary: {
