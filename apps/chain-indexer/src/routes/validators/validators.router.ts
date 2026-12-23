@@ -2,6 +2,11 @@ import createError from "http-errors";
 import { container } from "tsyringe";
 
 import {
+  GetValidatorPowerHistoryResponseSchema,
+  ListNetworkPowerHistoryResponseSchema,
+  PowerHistoryQuerySchema
+} from "@src/http-schemas/validator-power-history.schema";
+import {
   ListValidatorDelegatorsQuerySchema,
   ListValidatorDelegatorsResponseSchema,
   ListValidatorStakeChangesQuerySchema,
@@ -21,6 +26,7 @@ import {
 import { createRoute } from "@src/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
 import { ValidatorBlocksService } from "@src/services/validator-blocks/validator-blocks.service";
+import { ValidatorPowerHistoryService } from "@src/services/validator-power-history/validator-power-history.service";
 import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
 import { ValidatorStakeService } from "@src/services/validator-stake/validator-stake.service";
 import { ValidatorVotingRecordService } from "@src/services/validator-voting-record/validator-voting-record.service";
@@ -216,6 +222,64 @@ validatorsRouter.openapi(listValidatorStakeFlowsRoute, async function routeListV
     throw createError(404, "Validator not found");
   }
   return c.json({ data: flows }, 200);
+});
+
+const listValidatorPowerHistoryRoute = createRoute({
+  method: "get",
+  path: "/v1/validators/{operatorAddress}/power-history",
+  operationId: "listValidatorPowerHistory",
+  summary: "Follow a validator's voting power over time",
+  tags: ["Validators"],
+  request: {
+    params: GetValidatorParamsSchema,
+    query: PowerHistoryQuerySchema
+  },
+  responses: {
+    200: {
+      description: "The validator's voting power at the end of each day, oldest first",
+      content: {
+        "application/json": {
+          schema: GetValidatorPowerHistoryResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed validator has that operator address"
+    }
+  }
+});
+
+validatorsRouter.openapi(listValidatorPowerHistoryRoute, async function routeListValidatorPowerHistory(c) {
+  const history = await container.resolve(ValidatorPowerHistoryService).getByOperatorAddress(c.req.valid("param").operatorAddress, c.req.valid("query").days);
+  if (!history) {
+    throw createError(404, "Validator not found");
+  }
+  return c.json({ data: history }, 200);
+});
+
+const listPowerHistoryRoute = createRoute({
+  method: "get",
+  path: "/v1/validator-power-history",
+  operationId: "listPowerHistory",
+  summary: "Follow how the active set's voting power is spread over time",
+  tags: ["Validators"],
+  request: {
+    query: PowerHistoryQuerySchema
+  },
+  responses: {
+    200: {
+      description: "The total voting power and the share of the largest validators at the end of each day, oldest first",
+      content: {
+        "application/json": {
+          schema: ListNetworkPowerHistoryResponseSchema
+        }
+      }
+    }
+  }
+});
+
+validatorsRouter.openapi(listPowerHistoryRoute, async function routeListPowerHistory(c) {
+  return c.json({ data: await container.resolve(ValidatorPowerHistoryService).listNetwork(c.req.valid("query").days) }, 200);
 });
 
 const listValidatorProposalVotesRoute = createRoute({

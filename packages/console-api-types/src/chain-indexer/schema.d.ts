@@ -622,6 +622,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/validators/{operatorAddress}/power-history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Follow a validator's voting power over time */
+    get: operations["listValidatorPowerHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validator-power-history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Follow how the active set's voting power is spread over time */
+    get: operations["listPowerHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/validators/{operatorAddress}/proposal-votes": {
     parameters: {
       query?: never;
@@ -2783,6 +2817,100 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listValidatorPowerHistory: {
+    parameters: {
+      query?: {
+        /** @description How many days back to go; a long period is thinned out to at most 366 points */
+        days?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validator's voting power at the end of each day, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * @description The first day with a recorded voting power; null before anything is recorded
+               * @example 2021-03-08
+               */
+              startsOn: string | null;
+              points: {
+                /** @example 2026-12-22 */
+                day: string;
+                /** @description Voting power at the end of the day in whole AKT; zero while outside the active set */
+                power: number;
+                /** @description Part of the whole active set's power, from 0 to 1 */
+                share: number | null;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listPowerHistory: {
+    parameters: {
+      query?: {
+        /** @description How many days back to go; a long period is thinned out to at most 366 points */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The total voting power and the share of the largest validators at the end of each day, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * @description The first day with a recorded voting power; null before anything is recorded
+               * @example 2021-03-08
+               */
+              startsOn: string | null;
+              points: {
+                /** @example 2026-12-22 */
+                day: string;
+                /** @description Voting power of the whole active set at the end of the day, in whole AKT */
+                power: number;
+                /** @description Validators in the active set */
+                validators: number;
+                /** @description Part of the power the largest validator holds, from 0 to 1 */
+                top1: number;
+                top5: number;
+                top10: number;
+                /** @description The fewest validators that together hold a third of the power, enough to halt the chain */
+                validatorsToHalt: number;
+              }[];
+            };
+          };
+        };
       };
     };
   };
