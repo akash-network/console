@@ -12,6 +12,7 @@ import { type DeploymentLaunch, useDeploymentStatus } from "@src/hooks/useDeploy
 import type { ProviderTokenMode, UseProviderCredentialsResult } from "@src/hooks/useProviderCredentials/useProviderCredentials";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";
 import type { LeaseServiceStatus, LeaseStatusDto } from "@src/queries/useLeaseQuery";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { DeploymentDto, DeploymentGroup, LeaseDto } from "@src/types/deployment";
 import type { ApiProviderList } from "@src/types/provider";
 import { ASK_ABOUT_DEPLOYMENT_QUESTION, DEPENDENCIES, DeploymentDetailHeader, diagnoseQuestionOf } from "./DeploymentDetailHeader";
@@ -29,6 +30,25 @@ describe(DeploymentDetailHeader.name, () => {
 
     expect(DeploymentProjectBreadcrumb.mock.lastCall?.[0]).toEqual({ dseq: "1786440078202" });
     expect(screen.getByText("breadcrumb")).toBeInTheDocument();
+  });
+
+  it("titles the hardware with the reservation the deployment runs on, asking with its dseq and leases", () => {
+    const useDeploymentReservation = vi.fn(() => ({ reservation: mock<TeamReservation>({ gpuCount: 32, gpuModel: "H100" }), gpuCount: 8 }));
+    const leases = [mock<LeaseDto>({ id: "1", provider: "akash1provider", state: "active" })];
+    setup({ leases, dependencies: { useDeploymentReservation } });
+
+    expect(screen.getByText("HARDWARE · ON 32× H100")).toBeInTheDocument();
+    expect(screen.getByText("Included in the reservation")).toBeInTheDocument();
+    expect(screen.getByText("Preview data")).toBeInTheDocument();
+    expect(useDeploymentReservation).toHaveBeenCalledWith("1786440078202", leases);
+  });
+
+  it("titles no hardware and shows no included cost for a deployment off any reservation", () => {
+    setup({});
+
+    expect(screen.queryByText(/^HARDWARE/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Included in the reservation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
   });
 
   it("names who deployed it", () => {

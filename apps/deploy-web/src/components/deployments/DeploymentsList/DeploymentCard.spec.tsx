@@ -3,7 +3,9 @@ import { mock } from "vitest-mock-extended";
 
 import type { ResolvedDeploymentStatus } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { LeaseDto, ListedDeploymentDto } from "@src/types/deployment";
+import type { ApiProviderList } from "@src/types/provider";
 import type { VisitEndpoint } from "../DeploymentDetail/DeploymentVisitControl/visitEndpoints";
 import { DEPENDENCIES, DeploymentCard } from "./DeploymentCard";
 import type { DeploymentReachability } from "./useDeploymentReachability";
@@ -20,6 +22,25 @@ describe("DeploymentCard", () => {
 
     expect(DeploymentProjectChip.mock.lastCall?.[0]).toEqual({ projectId: "project-1" });
     expect(screen.getByText("project chip")).toBeInTheDocument();
+  });
+
+  it("names the provider of a deployment on the team's reservation, asking with the card's dseq and leases", () => {
+    const leases = [mock<LeaseDto>({ provider: "akash1provider", state: "active" })];
+    const { useDeploymentReservation } = setup({
+      deployment: { dseq: "100" },
+      leases,
+      reservation: mock<TeamReservation>({ providerAddress: "akash1provider" }),
+      providers: [mock<ApiProviderList>({ owner: "akash1provider", hostUri: "https://provider.example.com:8443" })]
+    });
+
+    expect(useDeploymentReservation).toHaveBeenCalledWith("100", leases);
+    expect(screen.getByText("provider.example.com")).toBeInTheDocument();
+  });
+
+  it("shows no provider chip for a deployment off any reservation", () => {
+    setup({ deployment: { dseq: "100" }, providers: [mock<ApiProviderList>({ owner: "akash1provider", hostUri: "https://provider.example.com:8443" })] });
+
+    expect(screen.queryByText("provider.example.com")).not.toBeInTheDocument();
   });
 
   it("marks the git repository the deployment is built from", () => {
@@ -283,6 +304,8 @@ describe("DeploymentCard", () => {
     canManage?: boolean;
     isRenderingStatus?: boolean;
     activities?: Activity[];
+    reservation?: TeamReservation;
+    providers?: ApiProviderList[];
   }) {
     const leases = input.leases ?? [];
     let endpoints = input.reachability?.endpoints ?? [];
@@ -315,7 +338,10 @@ describe("DeploymentCard", () => {
     const DeploymentProjectChip = vi.fn<typeof DEPENDENCIES.DeploymentProjectChip>(() => <span>project chip</span>);
     const DeploymentGitSource = vi.fn<typeof DEPENDENCIES.DeploymentGitSource>(() => <span>git source</span>);
     const DeploymentBadges = vi.fn<typeof DEPENDENCIES.DeploymentBadges>(() => <div>badges</div>);
-    const providers: never[] = [];
+    const providers = input.providers ?? [];
+    const useDeploymentReservation = vi.fn<typeof DEPENDENCIES.useDeploymentReservation>(() =>
+      input.reservation ? { reservation: input.reservation, gpuCount: 8 } : undefined
+    );
     const onSelect = vi.fn();
     const deployment = { state: "active", cpuAmount: 1, memoryAmount: 1, storageAmount: 1, ...input.deployment } as ListedDeploymentDto;
 
@@ -331,6 +357,7 @@ describe("DeploymentCard", () => {
         onDeploymentClosed={input.onDeploymentClosed}
         dependencies={MockComponents(DEPENDENCIES, {
           useDeploymentReachability,
+          useDeploymentReservation,
           useDeploymentStatus: input.isRenderingStatus
             ? params => DEPENDENCIES.useDeploymentStatus({ ...params, dependencies: activityFeedOf(input.activities ?? []) })
             : useDeploymentStatus,
@@ -366,6 +393,7 @@ describe("DeploymentCard", () => {
       DeploymentBadges,
       useDeploymentReachability,
       useDeploymentStatus,
+      useDeploymentReservation,
       providers,
       deployment
     };

@@ -1,13 +1,15 @@
 "use client";
 import type { FC, ReactNode } from "react";
 import { useMemo } from "react";
-import { Button, Card, CardContent, CustomTooltip, Skeleton } from "@akashnetwork/ui/components";
+import { Badge, Button, Card, CardContent, CustomTooltip, Skeleton } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { Info, Pencil } from "lucide-react";
 
 import { AskAssistantButton } from "@src/components/assistant/AskAssistantButton/AskAssistantButton";
 import { useLocalNotes } from "@src/components/LocalNoteManager";
 import { DeploymentProjectBreadcrumb } from "@src/components/projects/DeploymentProjectBreadcrumb/DeploymentProjectBreadcrumb";
+import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
 import { ConfidentialComputeBadge } from "@src/components/shared/ConfidentialComputeBadge";
 import { CostBreakdownTooltip } from "@src/components/shared/CostBreakdownTooltip";
 import { CostRate } from "@src/components/shared/CostRate";
@@ -58,6 +60,7 @@ export const DEPENDENCIES = {
   useLeaseStatuses,
   useCanManageDeployment,
   useProviderCredentials,
+  useDeploymentReservation,
   CostRate,
   CostBreakdownTooltip,
   DeploymentVisitControl,
@@ -107,6 +110,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
   const teeTypes = d.useDeclaredTeeTypes(deployment);
   const interconnect = d.useDeclaredGpuInterconnect(deployment);
   const { canManage } = d.useCanManageDeployment(deployment.dseq);
+  const reservation = d.useDeploymentReservation(deployment.dseq, leases)?.reservation;
 
   const liveLeases = useMemo(() => leases?.filter(isLeaseLive) ?? [], [leases]);
   const liveLeaseItems = useMemo(
@@ -189,7 +193,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
               label={
                 <span className="inline-flex items-center gap-1">
                   COST
-                  {!!costPerBlockUDenom && (
+                  {!!costPerBlockUDenom && !reservation && (
                     <d.CostBreakdownTooltip perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount}>
                       <Info width={12} height={12} className="text-muted-foreground" />
                     </d.CostBreakdownTooltip>
@@ -197,7 +201,16 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
                 </span>
               }
             >
-              {costPerBlockUDenom ? <d.CostRate perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount} hideBreakdownTooltip /> : "—"}
+              {reservation ? (
+                <span className="inline-flex items-center gap-2">
+                  Included in the reservation
+                  <Badge variant="outline">Preview data</Badge>
+                </span>
+              ) : costPerBlockUDenom ? (
+                <d.CostRate perBlockUDenom={costPerBlockUDenom} denom={denom} gpuCount={liveGpuCount} hideBreakdownTooltip />
+              ) : (
+                "—"
+              )}
             </SummaryItem>
             {runtimeLimitCountdown && (
               <SummaryItem
@@ -227,6 +240,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
               </div>
             )}
           </div>
+          {reservation && <div className="-mb-2 text-xs font-medium text-muted-foreground">HARDWARE · ON {describeHardware(reservation)}</div>}
           <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4 sm:gap-x-10">
             <SummaryItem label="GPU">
               <GpuLabel
