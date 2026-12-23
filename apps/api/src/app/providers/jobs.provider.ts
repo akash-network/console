@@ -9,6 +9,7 @@ import { CancelAbandonedAuthenticationHandler } from "@src/billing/services/aban
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";
 import { CardPaymentInvoiceHandler } from "@src/billing/services/card-payment-invoice/card-payment-invoice.handler";
 import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
+import { FollowUpTrialActivationHandler } from "@src/billing/services/follow-up-trial-activation/follow-up-trial-activation.handler";
 import { GpuWinBackCheckHandler } from "@src/billing/services/gpu-win-back/gpu-win-back-check.handler";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
@@ -135,6 +136,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(CreditsAddedSlackAlertHandler),
     container.resolve(CardPaymentInvoiceHandler),
     container.resolve(ActivateTrialHandler),
+    container.resolve(FollowUpTrialActivationHandler),
     container.resolve(DeleteUnbackedDeploymentSettingHandler),
     container.resolve(CloseDeploymentHandler),
     container.resolve(ReconcileDeploymentCloseHandler),

@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ const SPACE_AGENT_ID = "akash-network-awesome-akash-Space-Agent";
 
 type SheetProps = Parameters<typeof DEPENDENCIES.AddCreditsSheet>[0];
 type IntentFirstPickerProps = Parameters<typeof DEPENDENCIES.IntentFirstPicker>[0];
+type TrialActivationStatusProps = Parameters<typeof DEPENDENCIES.TrialActivationStatus>[0];
 
 describe(OnboardingPickerPage.name, () => {
   it("renders the question-first picker", () => {
@@ -59,13 +61,107 @@ describe(OnboardingPickerPage.name, () => {
     expect(analyticsService.flush).toHaveBeenCalled();
   });
 
-  it("tracks and flushes the custom image deploy click", () => {
+  it("tracks and flushes the custom image deploy click, leaving the link to navigate", () => {
     const { IntentFirstPicker, analyticsService } = setup({});
+    const click = mock<MouseEvent<HTMLAnchorElement>>();
 
-    act(() => pickerProps(IntentFirstPicker).onDeployImage());
+    act(() => pickerProps(IntentFirstPicker).onDeployImage(click));
 
     expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: "custom-image" });
     expect(analyticsService.flush).toHaveBeenCalled();
+    expect(click.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("shows no activation status once the trial is active", () => {
+    const { TrialActivationStatus } = setup({});
+
+    expect(TrialActivationStatus).not.toHaveBeenCalled();
+  });
+
+  it("shows the activation status above the picker while the trial is activating", () => {
+    const { TrialActivationStatus, IntentFirstPicker } = setup({ isActivating: true, isSlow: true });
+
+    expect(TrialActivationStatus.mock.calls.at(-1)![0]).toEqual({ isSlow: true });
+    expect(IntentFirstPicker).toHaveBeenCalled();
+  });
+
+  it("holds a deploy picked during activation instead of sending it on, then starts it once the trial is active", () => {
+    const { IntentFirstPicker, TrialActivationStatus, SkipOnboardingButton, push, markAutoDeployStart, analyticsService, update } = setup({
+      isActivating: true
+    });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID, "question"));
+
+    expect(push).not.toHaveBeenCalled();
+    expect(markAutoDeployStart).not.toHaveBeenCalled();
+    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: HELLO_WORLD_ID, via: "question" });
+    expect(statusProps(TrialActivationStatus)).toMatchObject({ hasQueuedDeploy: true, isSlow: false });
+    expect(SkipOnboardingButton.mock.calls.at(-1)![0]).toEqual({ source: "picker", label: "Skip for now" });
+
+    update({ isActivating: false, hasWallet: true });
+
+    expect(markAutoDeployStart).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: HELLO_WORLD_ID, sdlStrategy: "default", bidStrategy: "auto" }));
+  });
+
+  it("holds a custom image deploy picked during activation and opens it once the trial is active", () => {
+    const { IntentFirstPicker, push, update } = setup({ isActivating: true });
+    const click = mock<MouseEvent<HTMLAnchorElement>>();
+
+    act(() => pickerProps(IntentFirstPicker).onDeployImage(click));
+
+    expect(click.preventDefault).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+
+    update({ isActivating: false, hasWallet: true });
+
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ exampleImage: true }));
+  });
+
+  it("asks for credits instead of deploying when the held sign-up turns out to have no trial", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push, update } = setup({ isActivating: true });
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    update({ isActivating: false, isTrialUnavailable: true, hasWallet: false });
+
+    expect(sheetProps(AddCreditsSheet)).toMatchObject({ open: true, context: "trial-unavailable" });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("forgets the held deploy when the user chooses something else", () => {
+    const { IntentFirstPicker, TrialActivationStatus, push, update } = setup({ isActivating: true });
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    act(() => statusProps(TrialActivationStatus).onCancelQueuedDeploy!());
+    expect(statusProps(TrialActivationStatus).hasQueuedDeploy).toBeUndefined();
+
+    update({ isActivating: false, hasWallet: true });
+
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("shows the picker again, and deploys nothing, when the wallet can no longer be looked up", () => {
+    const { IntentFirstPicker, push, update } = setup({ isActivating: true });
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+    IntentFirstPicker.mockClear();
+
+    update({ isActivating: false, hasWallet: false });
+
+    expect(IntentFirstPicker).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("does not revive the held deploy when a failed wallet lookup later recovers", () => {
+    const { IntentFirstPicker, TrialActivationStatus, push, update } = setup({ isActivating: true });
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    update({ isActivating: false, hasWallet: false });
+    update({ isActivating: true });
+    expect(statusProps(TrialActivationStatus).hasQueuedDeploy).toBeUndefined();
+    update({ isActivating: false, hasWallet: true });
+
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("opens the add-credits sheet for the out-of-credit funnel instead of redirecting when a template is deployed without credit", () => {
@@ -217,37 +313,60 @@ describe(OnboardingPickerPage.name, () => {
     return AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps;
   }
 
-  function setup(input: { searchParams?: string; isTrialing?: boolean; isHackathonsEnabled?: boolean; isOutOfCredit?: boolean; isTrialUnavailable?: boolean }) {
+  function statusProps(TrialActivationStatus: ReturnType<typeof vi.fn>) {
+    return TrialActivationStatus.mock.calls.at(-1)![0] as TrialActivationStatusProps;
+  }
+
+  function setup(initial: {
+    searchParams?: string;
+    isTrialing?: boolean;
+    isHackathonsEnabled?: boolean;
+    isOutOfCredit?: boolean;
+    isTrialUnavailable?: boolean;
+    isActivating?: boolean;
+    isSlow?: boolean;
+    hasWallet?: boolean;
+  }) {
+    let input = initial;
     const push = vi.fn();
     const replace = vi.fn();
     const markAutoDeployStart = vi.fn();
     const IntentFirstPicker = vi.fn(ComponentMock);
     const AddCreditsSheet = vi.fn(ComponentMock);
+    const TrialActivationStatus = vi.fn(ComponentMock);
+    const SkipOnboardingButton = vi.fn(ComponentMock);
     const analyticsService = mock<AnalyticsService>();
 
     const useRouter: typeof DEPENDENCIES.useRouter = () => mock<AppRouterInstance>({ push, replace });
     const useSearchParams: typeof DEPENDENCIES.useSearchParams = () => new URLSearchParams(input.searchParams ?? "") as ReadonlyURLSearchParams;
-    const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? true });
+    const useWallet: typeof DEPENDENCIES.useWallet = () =>
+      mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? true, hasWallet: input.hasWallet ?? !input.isActivating });
     const useFlag: typeof DEPENDENCIES.useFlag = flag => flag === "hackathons" && !!input.isHackathonsEnabled;
     const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ urlService: UrlService, analyticsService });
 
-    render(
-      <OnboardingPickerPage
-        dependencies={MockComponents(DEPENDENCIES, {
-          useRouter,
-          useSearchParams,
-          useWallet,
-          useFlag,
-          useServices,
-          useIsOutOfDeployCredit: () => input.isOutOfCredit ?? false,
-          useIsTrialUnavailable: () => input.isTrialUnavailable ?? false,
-          useMarkAutoDeployStart: () => markAutoDeployStart,
-          IntentFirstPicker,
-          AddCreditsSheet
-        })}
-      />
-    );
+    const dependencies = MockComponents(DEPENDENCIES, {
+      useRouter,
+      useSearchParams,
+      useWallet,
+      useFlag,
+      useServices,
+      useIsOutOfDeployCredit: () => input.isOutOfCredit ?? false,
+      useIsTrialUnavailable: () => input.isTrialUnavailable ?? false,
+      useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false }),
+      useMarkAutoDeployStart: () => markAutoDeployStart,
+      IntentFirstPicker,
+      AddCreditsSheet,
+      TrialActivationStatus,
+      SkipOnboardingButton
+    });
 
-    return { IntentFirstPicker, AddCreditsSheet, push, replace, analyticsService, markAutoDeployStart };
+    const { rerender } = render(<OnboardingPickerPage dependencies={dependencies} />);
+
+    function update(next: typeof initial) {
+      input = next;
+      rerender(<OnboardingPickerPage dependencies={dependencies} />);
+    }
+
+    return { IntentFirstPicker, AddCreditsSheet, TrialActivationStatus, SkipOnboardingButton, push, replace, analyticsService, markAutoDeployStart, update };
   }
 });

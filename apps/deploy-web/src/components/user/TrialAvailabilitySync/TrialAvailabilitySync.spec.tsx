@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CustomUserProfile } from "@src/types/user";
-import { type DEPENDENCIES, MAX_PROFILE_RECHECKS, PROFILE_RECHECK_DELAY_MS, TrialAvailabilitySync } from "./TrialAvailabilitySync";
+import {
+  type DEPENDENCIES,
+  MAX_PROFILE_RECHECKS,
+  MAX_QUICK_PROFILE_RECHECKS,
+  PROFILE_RECHECK_DELAY_MS,
+  SLOW_PROFILE_RECHECK_DELAY_MS,
+  TrialAvailabilitySync
+} from "./TrialAvailabilitySync";
 
 import { act, render } from "@testing-library/react";
 
@@ -84,15 +91,29 @@ describe(TrialAvailabilitySync.name, () => {
     expect(checkSession).toHaveBeenCalledTimes(1);
   });
 
+  it("re-reads less often once the quick re-reads are spent", async () => {
+    const { checkSession, advance } = setup({});
+    await advance(PROFILE_RECHECK_DELAY_MS * MAX_QUICK_PROFILE_RECHECKS);
+    expect(checkSession).toHaveBeenCalledTimes(MAX_QUICK_PROFILE_RECHECKS);
+
+    await advance(SLOW_PROFILE_RECHECK_DELAY_MS - PROFILE_RECHECK_DELAY_MS);
+    expect(checkSession).toHaveBeenCalledTimes(MAX_QUICK_PROFILE_RECHECKS);
+
+    await advance(PROFILE_RECHECK_DELAY_MS);
+    expect(checkSession).toHaveBeenCalledTimes(MAX_QUICK_PROFILE_RECHECKS + 1);
+  });
+
   it("gives up after the maximum number of re-reads, even across re-renders", async () => {
     const { checkSession, advance, rerender } = setup({});
+    const slowRechecks = MAX_PROFILE_RECHECKS - MAX_QUICK_PROFILE_RECHECKS;
 
-    await advance(PROFILE_RECHECK_DELAY_MS * (MAX_PROFILE_RECHECKS - 1));
+    await advance(PROFILE_RECHECK_DELAY_MS * MAX_QUICK_PROFILE_RECHECKS);
+    await advance(SLOW_PROFILE_RECHECK_DELAY_MS * (slowRechecks - 1));
     expect(checkSession).toHaveBeenCalledTimes(MAX_PROFILE_RECHECKS - 1);
 
     rerender({ isInitializing: true });
     rerender({});
-    await advance(PROFILE_RECHECK_DELAY_MS * 5);
+    await advance(SLOW_PROFILE_RECHECK_DELAY_MS * 5);
 
     expect(checkSession).toHaveBeenCalledTimes(MAX_PROFILE_RECHECKS);
   });

@@ -1,5 +1,6 @@
 "use client";
 
+import type { MouseEvent } from "react";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import type { LucideIcon } from "lucide-react";
@@ -59,7 +60,7 @@ export const DEPENDENCIES = {
 type IntentFirstPickerProps = {
   isOutOfCredit: boolean;
   onDeployTemplate: (templateId: string, via?: DeployClickVia) => void;
-  onDeployImage: () => void;
+  onDeployImage: (event: MouseEvent<HTMLAnchorElement>) => void;
   onRedeemCoupon?: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
