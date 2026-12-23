@@ -1,6 +1,7 @@
 import { Staking_QueryParamsResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { fromHex, toBase64, toUtf8 } from "@cosmjs/encoding";
 import { QueryTotalSupplyRequest, QueryTotalSupplyResponse } from "cosmjs-types/cosmos/bank/v1beta1/query";
+import { GetNodeInfoResponse } from "cosmjs-types/cosmos/base/tendermint/v1beta1/query";
 import { QueryCommunityPoolResponse } from "cosmjs-types/cosmos/distribution/v1beta1/query";
 import { QueryAnnualProvisionsResponse, QueryInflationResponse } from "cosmjs-types/cosmos/mint/v1beta1/query";
 import { QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
@@ -12,6 +13,7 @@ import {
   ANNUAL_PROVISIONS_PATH,
   COMMUNITY_POOL_PATH,
   INFLATION_PATH,
+  NODE_INFO_PATH,
   PARAMS_QUERIES,
   STAKING_POOL_PATH,
   TOTAL_SUPPLY_PATH
@@ -22,6 +24,10 @@ import type { NetworkInfoRepository } from "@src/services/network-info/network-i
 
 const HEIGHT = 30_046_056;
 const NEXT_PAGE_KEY = new Uint8Array([9]);
+const NODE_INFO = {
+  defaultNodeInfo: { network: "akashnet-2", version: "0.38.26" },
+  applicationVersion: { version: "v2.4.1", cosmosSdkVersion: "v0.53.9-akash.0" }
+};
 
 describe(NetworkInfoJob.name, () => {
   it("saves the supply, staking pool, inflation, community pool and params read at the tip height", async () => {
@@ -43,7 +49,8 @@ describe(NetworkInfoJob.name, () => {
       inflation: "0.040000000000000000",
       annualProvisions: "12.000000000000000000",
       communityPool: [{ denom: "uakt", amount: "5.500000000000000000" }],
-      params: expect.objectContaining({ staking: { bond_denom: "uakt" }, bank: {}, wasm: {} })
+      params: expect.objectContaining({ staking: { bond_denom: "uakt" }, bank: {}, wasm: {} }),
+      software: { chainId: "akashnet-2", akash: "2.4.1", cosmosSdk: "0.53.9-akash.0", cometBft: "0.38.26" }
     });
   });
 
@@ -65,6 +72,14 @@ describe(NetworkInfoJob.name, () => {
       .filter(([path]) => path === TOTAL_SUPPLY_PATH)
       .map(([, dataHex]) => QueryTotalSupplyRequest.decode(fromHex(dataHex)).pagination?.key);
     expect(supplyPageKeys).toEqual([new Uint8Array(), NEXT_PAGE_KEY]);
+  });
+
+  it("fails the run when the node does not say what it runs", async () => {
+    const { job, repository } = setup({ hasNodeInfo: false });
+
+    await expect(job.run(new AbortController().signal)).rejects.toThrow("does not say what it runs");
+
+    expect(repository.save).not.toHaveBeenCalled();
   });
 
   it("logs the written snapshot", async () => {
@@ -102,13 +117,14 @@ describe(NetworkInfoJob.name, () => {
     expect(repository.save).not.toHaveBeenCalled();
   });
 
-  function setup(input: { failingPath?: string; superseded?: boolean } = {}) {
+  function setup(input: { failingPath?: string; superseded?: boolean; hasNodeInfo?: boolean } = {}) {
     const responses = new Map<string, (dataHex: string) => string | null>([
       [TOTAL_SUPPLY_PATH, totalSupplyPage],
       [STAKING_POOL_PATH, () => encode(QueryPoolResponse, { pool: { bondedTokens: "75", notBondedTokens: "20" } })],
       [INFLATION_PATH, () => encode(QueryInflationResponse, { inflation: toUtf8("40000000000000000") })],
       [ANNUAL_PROVISIONS_PATH, () => encode(QueryAnnualProvisionsResponse, { annualProvisions: toUtf8("12000000000000000000") })],
       [COMMUNITY_POOL_PATH, () => encode(QueryCommunityPoolResponse, { pool: [{ denom: "uakt", amount: "5500000000000000000" }] })],
+      [NODE_INFO_PATH, () => (input.hasNodeInfo === false ? null : encode(GetNodeInfoResponse, NODE_INFO))],
       ["/cosmos.staking.v1beta1.Query/Params", () => encode(Staking_QueryParamsResponse, { params: { bondDenom: "uakt" } })]
     ]);
     const rpc = mock<RpcClientPool>();

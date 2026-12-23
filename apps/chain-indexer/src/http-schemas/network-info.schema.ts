@@ -40,7 +40,16 @@ export const GetNetworkInfoResponseSchema = z.object({
       .openapi({
         description:
           "Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out"
+      }),
+    software: z
+      .object({
+        chainId: z.string().openapi({ example: "akashnet-2" }),
+        akash: z.string().openapi({ example: "2.4.1" }),
+        cosmosSdk: z.string().openapi({ example: "0.53.9-akash.0" }),
+        cometBft: z.string().openapi({ example: "0.38.26" })
       })
+      .nullable()
+      .openapi({ description: "What the queried node runs; null until the first snapshot that read it" })
   })
 });
 

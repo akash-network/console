@@ -9,10 +9,12 @@ import {
   decodeAnnualProvisions,
   decodeCommunityPool,
   decodeInflation,
+  decodeSoftware,
   decodeStakingPool,
   decodeTotalSupply,
   encodeTotalSupplyRequest,
   INFLATION_PATH,
+  NODE_INFO_PATH,
   PARAMS_QUERIES,
   STAKING_POOL_PATH,
   TOTAL_SUPPLY_PATH
@@ -55,6 +57,7 @@ export class NetworkInfoJob {
     const annualProvisions = decodeAnnualProvisions(await this.#query(ANNUAL_PROVISIONS_PATH, EMPTY_REQUEST, height, signal));
     const communityPool = decodeCommunityPool(await this.#query(COMMUNITY_POOL_PATH, EMPTY_REQUEST, height, signal));
     const params = await this.#fetchParams(height, signal);
+    const software = decodeSoftware(await this.#query(NODE_INFO_PATH, EMPTY_REQUEST, height, signal));
     const bondDenom = bondDenomOf(params);
 
     const saved = await this.#repository.save({
@@ -67,7 +70,8 @@ export class NetworkInfoJob {
       inflation,
       annualProvisions,
       communityPool,
-      params
+      params,
+      software
     });
 
     this.#logger.info({ event: saved ? "NETWORK_INFO_SNAPSHOT_WRITTEN" : "NETWORK_INFO_SNAPSHOT_SUPERSEDED", height, denoms: supply.length });

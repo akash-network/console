@@ -5,6 +5,8 @@ import { mock } from "vitest-mock-extended";
 import { createApp } from "@src/app";
 import { NetworkInfoRepository } from "@src/services/network-info/network-info.repository";
 
+const SOFTWARE = { chainId: "akashnet-2", akash: "2.4.1", cosmosSdk: "0.53.9-akash.0", cometBft: "0.38.26" };
+
 describe("networkInfoRouter", () => {
   it("returns the latest network info snapshot", async () => {
     const { app, repository } = setup();
@@ -19,7 +21,8 @@ describe("networkInfoRouter", () => {
       inflation: "0.040000000000000000",
       annualProvisions: "12.000000000000000000",
       communityPool: [{ denom: "uakt", amount: "5.500000000000000000" }],
-      params: { staking: { bond_denom: "uakt" } }
+      params: { staking: { bond_denom: "uakt" } },
+      software: SOFTWARE
     });
 
     const response = await app.request("/v1/network-info");
@@ -37,7 +40,8 @@ describe("networkInfoRouter", () => {
         inflation: "0.040000000000000000",
         annualProvisions: "12.000000000000000000",
         communityPool: [{ denom: "uakt", amount: "5.500000000000000000" }],
-        params: { staking: { bond_denom: "uakt" } }
+        params: { staking: { bond_denom: "uakt" } },
+        software: SOFTWARE
       }
     });
   });

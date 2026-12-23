@@ -29,6 +29,7 @@ const EXPLORER_READS = [
   "getAccountDistribution",
   "listActiveAccounts",
   "listAddressNames",
+  "getNetworkInfo",
   "listTokens",
   "listTokenHolders",
   "listAddressBalanceDays",

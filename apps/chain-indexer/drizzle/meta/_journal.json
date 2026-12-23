@@ -372,6 +372,13 @@
       "when": 1797995853479,
       "tag": "0052_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797998023139,
+      "tag": "0053_network_info_software",
+      "breakpoints": true
     }
   ]
 }

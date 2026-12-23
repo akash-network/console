@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import type { FeeCoin, NetworkParams } from "@src/db/schema";
+import type { ChainSoftware, FeeCoin, NetworkParams } from "@src/db/schema";
 import { NetworkInfo } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -19,7 +19,8 @@ const SNAPSHOT_COLUMNS = {
   inflation: NetworkInfo.inflation,
   annualProvisions: NetworkInfo.annualProvisions,
   communityPool: NetworkInfo.communityPool,
-  params: NetworkInfo.params
+  params: NetworkInfo.params,
+  software: NetworkInfo.software
 };
 
 export interface NetworkInfoSnapshot {
@@ -34,6 +35,8 @@ export interface NetworkInfoSnapshot {
   annualProvisions: string;
   communityPool: FeeCoin[];
   params: NetworkParams;
+  /** Null in a snapshot taken before versions were read. */
+  software: ChainSoftware | null;
 }
 
 /** The single latest network-info snapshot: each run replaces it, and an older height never overwrites a newer one. */

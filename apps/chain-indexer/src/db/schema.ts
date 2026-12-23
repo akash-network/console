@@ -506,6 +506,14 @@ export const ProposalDeposits = cosmosSchema.table(
 /** Each module's params as the chain renders them to JSON, keyed by module name. */
 export type NetworkParams = Record<string, Record<string, unknown>>;
 
+/** What the queried node runs, each version without a leading `v`. */
+export interface ChainSoftware {
+  chainId: string;
+  akash: string;
+  cosmosSdk: string;
+  cometBft: string;
+}
+
 /** The chain's latest supply, staking pool, inflation, community pool and module params, replaced by each `network-info` job run; no history is kept. */
 export const NetworkInfo = cosmosSchema.table(
   "network_info",
@@ -522,6 +530,7 @@ export const NetworkInfo = cosmosSchema.table(
     annualProvisions: numeric("annual_provisions", { precision: 38, scale: 18 }).notNull(),
     communityPool: jsonb("community_pool").$type<FeeCoin[]>().notNull(),
     params: jsonb("params").$type<NetworkParams>().notNull(),
+    software: jsonb("software").$type<ChainSoftware>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },
   t => [check("network_info_singleton_check", sql`${t.id} = 1`)]

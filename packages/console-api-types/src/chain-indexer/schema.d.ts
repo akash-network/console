@@ -442,7 +442,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the network's supply, staking pool, inflation, community pool and module params */
+    /** Get the network's supply, staking pool, inflation, community pool, module params and software versions */
     get: operations["getNetworkInfo"];
     put?: never;
     post?: never;
@@ -2323,6 +2323,17 @@ export interface operations {
                   [key: string]: unknown;
                 };
               };
+              /** @description What the queried node runs; null until the first snapshot that read it */
+              software: {
+                /** @example akashnet-2 */
+                chainId: string;
+                /** @example 2.4.1 */
+                akash: string;
+                /** @example 0.53.9-akash.0 */
+                cosmosSdk: string;
+                /** @example 0.38.26 */
+                cometBft: string;
+              } | null;
             };
           };
         };
