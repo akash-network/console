@@ -68,6 +68,19 @@ describe("deploymentChanges", () => {
       );
     });
 
+    it.each(["sha_", "v1.2.", "main-"])("shortens a commit hash that follows %s in the tag", prefix => {
+      expect(describeDeploymentChanges({ services: [{ service: "web", image: `acme/web:${prefix}e8b364967dc90d8ae12b820f50785c24e5f119cf` }] })).toBe(
+        `Set the image to acme/web:${prefix}e8b3649 in web.`
+      );
+    });
+
+    it.each([
+      ["a repository named like a commit hash", "localhost:5000/acme/e8b364967dc90d8ae12b820f50785c24e5f119cf"],
+      ["a tag ending in more hex characters than a commit hash has", "acme/web:ae8b364967dc90d8ae12b820f50785c24e5f119cf"]
+    ])("leaves %s in full", (_, image) => {
+      expect(describeDeploymentChanges({ services: [{ service: "web", image }] })).toBe(`Set the image to ${image} in web.`);
+    });
+
     it("names both images of a digest-pinned change by their short digests", () => {
       const detail = describeDeploymentChanges({
         services: [

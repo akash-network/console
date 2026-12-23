@@ -97,11 +97,11 @@ function repositoryOf(image: string): string {
 function shortImageOf(image: string): string {
   const digest = image.match(/@sha256:([0-9a-f]{12})[0-9a-f]{52}$/)?.[1];
 
-  return digest ? `sha256:${digest}` : withShortCommitHash(image);
+  return digest ? `sha256:${digest}` : withShortTagCommitHash(image);
 }
 
-function withShortCommitHash(image: string): string {
-  return image.replace(/\b([0-9a-f]{7})[0-9a-f]{33}$/, "$1");
+function withShortTagCommitHash(image: string): string {
+  return image.replace(/(:(?:[\w.-]*[_.-])?[0-9a-f]{7})[0-9a-f]{33}$/, "$1");
 }
 
 function joinedClauses(clauses: string[]): string {
