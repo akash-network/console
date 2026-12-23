@@ -31,21 +31,22 @@ describe(ReviewAndDeployModal.name, () => {
     screen.getAllByTestId("price").forEach(price => expect(price).toHaveTextContent("monthly"));
   });
 
-  it("shows the price as included in the reservation when deploying on one", () => {
+  it("keeps the real prices and the funding impact on a reservation, and says the deploy still pays as usual", () => {
     setup({ isOnReservation: true });
 
-    expect(screen.getByText("Included")).toBeInTheDocument();
-    expect(screen.getByText("Included in your reservation")).toBeInTheDocument();
-    expect(screen.getByText("No deposit and no credits used")).toBeInTheDocument();
-    expect(screen.queryByTestId("price")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("funding-impact-section")).not.toBeInTheDocument();
-    expect(screen.queryByText(/placements? priced/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("price").length).toBeGreaterThan(0);
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservationPreview data");
+    expect(screen.getByRole("note")).toHaveTextContent("this deploy takes a deposit and pays the price above");
+    expect(screen.queryByText(/Included/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No deposit/)).not.toBeInTheDocument();
   });
 
-  it("keeps prices and the funding impact without a reservation", () => {
+  it("keeps prices and the funding impact without a reservation, with no reservation note", () => {
     setup({ isOnReservation: false });
 
-    expect(screen.queryByText("Included in your reservation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
     expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
   });
@@ -577,7 +578,20 @@ describe(ReviewAndDeployModal.name, () => {
           useUpdateDeploymentSettingMutation,
           useSnackbar,
           Snackbar,
-          useReservationDeploy: () => (input.isOnReservation ? mock<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>() : null)
+          useReservationDeploy: () =>
+            input.isOnReservation
+              ? mock<NonNullable<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>>({
+                  reservation: {
+                    id: "r1",
+                    providerAddress: "akash1first",
+                    gpuModel: "H100",
+                    gpuCount: 8,
+                    startsAt: "2027-01-01",
+                    endsAt: "2027-12-31",
+                    monthlyFeeCents: 100
+                  }
+                })
+              : null
         }}
       />
     );

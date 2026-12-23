@@ -18,6 +18,7 @@ import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert 
 import { useSnackbar } from "notistack";
 
 import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { describeHardware } from "@src/components/reservations/reservationFormat";
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
@@ -94,7 +95,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const { rows, pricedCount, totalCount } = d.useReviewRows({ dseq, placements, selections });
   /** Match the marketplace's cost unit: hourly for GPU (meaningful at that scale), monthly for CPU-only (so a cheap deployment reads as e.g. `$30/month` rather than rounding to `$0.00/hr`). */
   const showAsHourly = d.useDeploymentHasGpu();
-  const isOnReservation = !!d.useReservationDeploy();
+  const reservation = d.useReservationDeploy()?.reservation;
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
@@ -218,9 +219,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Price</p>
-                  {isOnReservation ? (
-                    <span className="text-sm font-medium">Included</span>
-                  ) : row.price ? (
+                  {row.price ? (
                     <d.PricePerTimeUnit
                       denom={row.price.denom}
                       perBlockValue={udenomToDenom(row.price.amount, PRICE_DISPLAY_PRECISION)}
@@ -235,21 +234,19 @@ export const ReviewAndDeployModal: FC<Props> = ({
             ))}
           </ul>
 
-          {isOnReservation ? (
-            <ReservationCost />
-          ) : (
-            <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
-                <p className="text-xs text-muted-foreground">
-                  {pricedCount} of {totalCount} {totalCount === 1 ? "placement" : "placements"} priced
-                </p>
-              </div>
-              <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
+          <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
+              <p className="text-xs text-muted-foreground">
+                {pricedCount} of {totalCount} {totalCount === 1 ? "placement" : "placements"} priced
+              </p>
             </div>
-          )}
+            <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
+          </div>
 
-          {!isOnReservation && <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />}
+          {reservation && <ReservationPaymentNote hardware={describeHardware(reservation)} />}
+
+          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -323,17 +320,17 @@ function TrialShortfallNotice({ shortfall, onAddCredits }: { shortfall: TrialSho
   );
 }
 
-function ReservationCost() {
+/** Deploying draws on the reservation only once its billing exists; until then the deposit and the price above are what this deploy pays. */
+function ReservationPaymentNote({ hardware }: { hardware: string }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-lg border bg-muted p-4">
-      <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">Total deployment cost</p>
-      <div className="flex flex-col items-end gap-0.5 text-right">
-        <p className="flex items-center gap-2 text-sm font-semibold">
-          Included in your reservation
-          <Badge variant="outline">Preview data</Badge>
-        </p>
-        <p className="text-xs text-muted-foreground">No deposit and no credits used</p>
-      </div>
+    <div role="note" className="flex flex-col gap-1 rounded-lg border p-4">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        On your {hardware} reservation
+        <Badge variant="outline">Preview data</Badge>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Billing from your reservation isn&apos;t live yet, so this deploy takes a deposit and pays the price above.
+      </p>
     </div>
   );
 }
