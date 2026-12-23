@@ -2733,6 +2733,152 @@ describe(AddCreditsForm.name, () => {
       expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual. You can keep waiting for it below, or retry.");
     });
 
+    it("says a card form still pending after 30 seconds didn't load, keeps it loading and tracks the stall", () => {
+      let clock = 1000;
+      vi.spyOn(performance, "now").mockImplementation(() => clock);
+      const { analyticsService } = setupPendingCardForm({ context: "billing" });
+      const fields = screen.getByTestId("new-payment-method-fields");
+      act(() => vi.advanceTimersByTime(29_999));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual");
+
+      clock = 31_000;
+      act(() => vi.advanceTimersByTime(1));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load. Check your connection and retry, or try another browser.");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(loadFailedEvents(analyticsService).at(-1)).toEqual([
+        "add_credits_payment_form_load_failed",
+        { category: "billing", reason: "stalled", msSinceOpen: 30_000, context: "billing" }
+      ]);
+    });
+
+    it("points a stalled card form to express checkout when a wallet is available", () => {
+      const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onAvailabilityChange }) => {
+        useEffect(() => onAvailabilityChange?.(true), [onAvailabilityChange]);
+        return null;
+      };
+      setupPendingCardForm({ dependencies: { AddCreditsWalletButton } });
+
+      act(() => vi.advanceTimersByTime(30_000));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load. You can pay with express checkout above, or retry.");
+    });
+
+    it("lets the user pay once a stalled card form finishes loading after all", () => {
+      const { lastProps } = setupPendingCardForm();
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      act(() => vi.advanceTimersByTime(30_000));
+
+      act(() => lastProps()!.onReady?.());
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+    });
+
+    it("loads a stalled card form afresh on Retry and gives it the same time again", () => {
+      const reset = vi.fn();
+      const { analyticsService } = setupPendingCardForm({ reset });
+      act(() => vi.advanceTimersByTime(30_000));
+      const stalledFields = screen.getByTestId("new-payment-method-fields");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).not.toBe(stalledFields);
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+      expect(loadFailedEvents(analyticsService)).toHaveLength(4);
+    });
+
+    it("counts the 30 seconds from a Retry made while the card form was only slow", () => {
+      setupPendingCardForm();
+      act(() => vi.advanceTimersByTime(10_000));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      act(() => vi.advanceTimersByTime(29_999));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual");
+    });
+
+    it("does not take a slow connection for a blocked card form, however often it stalls", () => {
+      const { lastProps } = setupPendingCardForm();
+      act(() => vi.advanceTimersByTime(30_000));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      act(() => lastProps()!.onLoadFailed("load_error"));
+
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.queryByText(BLOCKED_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it("keeps a card form that reports ready just as its 30 seconds run out", () => {
+      const { analyticsService, lastProps } = setupPendingCardForm();
+      act(() => vi.advanceTimersByTime(29_999));
+
+      act(() => {
+        lastProps()!.onReady?.();
+        vi.advanceTimersByTime(1);
+      });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(loadFailedEvents(analyticsService).map(([, properties]) => properties)).toEqual([expect.objectContaining({ reason: "timeout" })]);
+    });
+
+    it("stops waiting on a card form once the user picks a saved method", () => {
+      const { analyticsService } = setupPendingCardForm({ paymentMethods: [paymentMethod()] });
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+
+      fireEvent.click(screen.getByRole("button", { name: /4242/ }));
+      act(() => vi.advanceTimersByTime(30_000));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(loadFailedEvents(analyticsService)).toEqual([]);
+    });
+
+    it("leaves a setup intent that fails after a stall to its own retry", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { rerender } = setup({ status: "pending" });
+      act(() => vi.advanceTimersByTime(30_000));
+
+      rerender({ status: "error" });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load the payment form/i);
+      expect(screen.queryByText(/card form didn't load/)).not.toBeInTheDocument();
+    });
+
+    it("gives the card form the same time again when a setup intent that failed after a stall is retried", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const mutate = vi.fn();
+      const { rerender } = setup({ status: "pending", mutate });
+      act(() => vi.advanceTimersByTime(30_000));
+      rerender({ status: "error", mutate });
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      rerender({ status: "pending", mutate });
+
+      expect(mutate).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+    });
+
+    function setupPendingCardForm(overrides: Partial<SetupInput> = {}) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        analyticsService,
+        ...overrides,
+        dependencies: { AddCreditsNewPaymentMethodFields, ...overrides.dependencies }
+      });
+      return { analyticsService, lastProps };
+    }
+
     function loadFailedEvents(analyticsService: AnalyticsService) {
       return vi.mocked(analyticsService.track).mock.calls.filter(([event]) => event === "add_credits_payment_form_load_failed");
     }
