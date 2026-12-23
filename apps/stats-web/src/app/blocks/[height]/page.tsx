@@ -1,14 +1,10 @@
 import type { Network } from "@akashnetwork/network-store";
-import { Card, CardContent, Table, TableBody, TableHead, TableHeader, TableRow } from "@akashnetwork/ui/components";
-import { SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import { z } from "zod";
 
-import { BlockInfo } from "./BlockInfo";
+import { BlockPageView } from "./BlockPageView";
 
-import { TransactionRow } from "@/components/blockchain/TransactionRow";
 import { PageContainer } from "@/components/PageContainer";
-import { Title } from "@/components/Title";
 import { serverEnvConfig } from "@/config/server-env.config";
 import { createLogger } from "@/lib/createLogger/createLogger";
 import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
@@ -63,57 +59,9 @@ export default async function BlockDetailPage(props: BlockDetailPageProps) {
   } = BlockDetailPageSchema.parse({ params, searchParams });
   const block = await fetchBlockData(height, network);
 
-  if (!block) {
-    return (
-      <PageContainer>
-        <Title className="mb-4">Details for Block #{height}</Title>
-        <div className="py-8 text-center text-muted-foreground">Block not found or not indexed yet. Please check the block height and try again.</div>
-      </PageContainer>
-    );
-  }
-
   return (
     <PageContainer>
-      <Title className="mb-4">Details for Block #{height}</Title>
-
-      <BlockInfo block={block} />
-
-      <div className="mt-6">
-        <Title subTitle className="mb-4">
-          Transactions
-        </Title>
-
-        <Card>
-          <CardContent className="pt-6">
-            {block.transactions.length === 0 ? (
-              <div className="flex items-center p-4">
-                <SearchX size="1rem" />
-                &nbsp;No transactions
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Tx Hash</TableHead>
-                    <TableHead className="text-center">Type</TableHead>
-                    <TableHead className="text-center">Result</TableHead>
-                    <TableHead className="text-center">Amount</TableHead>
-                    <TableHead className="text-center">Fee</TableHead>
-                    <TableHead className="text-center">Height</TableHead>
-                    <TableHead className="text-center">Time</TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {block.transactions.map(transaction => (
-                    <TransactionRow key={transaction.hash} transaction={transaction} blockHeight={block.height} />
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <BlockPageView height={Number(height)} block={block} />
     </PageContainer>
   );
 }

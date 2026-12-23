@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCoin, formatCoinChange, formatCoins } from "./coins";
+import { formatCoin, formatCoinChange, formatCoins, sumCoins } from "./coins";
 
 describe(formatCoin.name, () => {
   it.each([
@@ -19,6 +19,21 @@ describe(formatCoinChange.name, () => {
   it("shows whether the amount came or went", () => {
     expect(formatCoinChange({ denom: "uakt", amount: "2500000" })).toBe("+2.5 AKT");
     expect(formatCoinChange({ denom: "uakt", amount: "-2500000" })).toBe("-2.5 AKT");
+  });
+});
+
+describe(sumCoins.name, () => {
+  it("adds up amounts of the same denom, too large ones included", () => {
+    const fees = [
+      { denom: "uakt", amount: "9007199254740993" },
+      { denom: "uact", amount: "5" },
+      { denom: "uakt", amount: "2" }
+    ];
+
+    expect(sumCoins(fees)).toEqual([
+      { denom: "uakt", amount: "9007199254740995" },
+      { denom: "uact", amount: "5" }
+    ]);
   });
 });
 

@@ -5,7 +5,7 @@ export class UrlService {
   static home = () => "/";
   static graph = (snapshot: string) => `/graph/${snapshot}`;
   static providerGraph = (snapshot: string) => `/provider-graph/${snapshot}`;
-  static blocks = () => `/blocks`;
+  static blocks = (page: { before?: number } = {}) => `/blocks${appendSearchParams(page)}`;
   static block = (height: number) => `/blocks/${height}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static transactions = () => `/transactions`;
   static transaction = (hash: string) => `/transactions/${hash}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;

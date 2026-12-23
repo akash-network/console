@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { PROPOSER } from "./api-stub/api-responses";
+import { PROPOSER } from "./api-stub/chain";
 
 test.describe("Validators", () => {
   test("compares the active validators, most voting power first", async ({ page }) => {

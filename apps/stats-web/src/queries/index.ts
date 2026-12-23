@@ -14,6 +14,7 @@ export * from "./useSinkDashboardData";
 export * from "./useSinkTransfers";
 export * from "./useSinkUnbondings";
 export * from "./useGpuPrices";
+export * from "./useExplorerBlocksQuery";
 export * from "./useExplorerValidatorsQuery";
 export * from "./useValidatorQuery";
 export * from "./useProposalQuery";

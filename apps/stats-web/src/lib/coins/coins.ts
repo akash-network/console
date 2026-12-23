@@ -25,6 +25,17 @@ export function formatCoinChange(coin: Coin) {
   return `${coin.amount.startsWith("-") ? "" : "+"}${formatCoin(coin)}`;
 }
 
+/** Adds up amounts of the same denom, in the order each denom first appears. */
+export function sumCoins(coins: Coin[]): Coin[] {
+  const totals = new Map<string, bigint>();
+
+  for (const { denom, amount } of coins) {
+    totals.set(denom, (totals.get(denom) ?? BigInt(0)) + BigInt(amount));
+  }
+
+  return Array.from(totals, ([denom, total]) => ({ denom, amount: total.toString() }));
+}
+
 export function formatCoins(coins: Coin[]) {
   return coins.map(formatCoin).join(", ");
 }

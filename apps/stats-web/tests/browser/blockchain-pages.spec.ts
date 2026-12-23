@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { BLOCKS, LATEST_BLOCK, PROPOSER, RECIPIENT_ADDRESS, TRANSACTION } from "./api-stub/api-responses";
+import { BLOCKS, LATEST_BLOCK, RECIPIENT_ADDRESS, TRANSACTION } from "./api-stub/api-responses";
+import { PROPOSER } from "./api-stub/chain";
 
 test.describe("Blockchain pages", () => {
   test("shows the latest block and transaction on the dashboard", async ({ page }) => {
@@ -9,6 +10,12 @@ test.describe("Blockchain pages", () => {
     await expect(page.getByRole("heading", { name: "Network overview" })).toBeVisible();
     await expect(page.getByRole("link", { name: LATEST_BLOCK.height.toLocaleString("en-US") }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "6D6620…0C83" })).toBeVisible();
+  });
+});
+
+test.describe("Block pages while the explorer is off", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/unleash?*", route => route.fulfill({ json: { toggles: [] } }));
   });
 
   test("opens a block from the block list and a transaction from the block", async ({ page, context }) => {
@@ -53,7 +60,7 @@ test.describe("Search", () => {
     await page.getByRole("banner").getByRole("search").getByRole("textbox").fill(String(LATEST_BLOCK.height));
     await page.keyboard.press("Enter");
 
-    await expect(page.getByRole("heading", { name: `Details for Block #${LATEST_BLOCK.height}` })).toBeVisible();
+    await expect(page.getByRole("heading", { name: `Block ${LATEST_BLOCK.height.toLocaleString("en-US")}` })).toBeVisible();
   });
 
   test("says when nothing matches the search", async ({ page }) => {

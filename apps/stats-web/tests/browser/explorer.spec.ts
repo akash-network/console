@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { LATEST_BLOCK, PROPOSER } from "./api-stub/api-responses";
+import { LATEST_BLOCK } from "./api-stub/api-responses";
+import { PROPOSER } from "./api-stub/chain";
 import { OPEN_PROPOSAL } from "./api-stub/proposals";
 
 test.describe("Explorer", () => {
