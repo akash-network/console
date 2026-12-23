@@ -4,8 +4,17 @@
 export const operations = {
   v1: {
     getStatus: { path: "/v1/status", method: "get", operationId: "getStatus", pathParams: [], queryParams: [], hasBody: false },
-    listBlocks: { path: "/v1/blocks", method: "get", operationId: "listBlocks", pathParams: [], queryParams: ["limit"], hasBody: false },
+    listBlocks: { path: "/v1/blocks", method: "get", operationId: "listBlocks", pathParams: [], queryParams: ["limit", "before"], hasBody: false },
     getBlock: { path: "/v1/blocks/{height}", method: "get", operationId: "getBlock", pathParams: ["height"], queryParams: [], hasBody: false },
+    getBlockSignatures: {
+      path: "/v1/blocks/{height}/signatures",
+      method: "get",
+      operationId: "getBlockSignatures",
+      pathParams: ["height"],
+      queryParams: [],
+      hasBody: false
+    },
+    getBlockStats: { path: "/v1/block-stats", method: "get", operationId: "getBlockStats", pathParams: [], queryParams: [], hasBody: false },
     listTransactionFailureStats: {
       path: "/v1/transactions/failure-stats",
       method: "get",

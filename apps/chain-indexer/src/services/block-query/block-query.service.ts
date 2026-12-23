@@ -1,9 +1,9 @@
 import type { SQL } from "drizzle-orm";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, lt, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Blocks, Messages, MessageTypes, NetworkState, Transactions, Validators } from "@src/db/schema";
-import type { BlockSummary, GetBlockResponse, ListedBlock } from "@src/http-schemas/blocks.schema";
+import { Blocks, Messages, MessageTypes, NetworkRollups, NetworkState, Transactions, Validators } from "@src/db/schema";
+import type { BlockSummary, GetBlockResponse, ListBlocksQuery, ListedBlock } from "@src/http-schemas/blocks.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { withRunningTransactionTotals } from "@src/services/block-query/running-transaction-totals";
@@ -26,7 +26,7 @@ interface BlockRow {
   avatarUrl: string | null;
 }
 
-/** Read side of `cosmos.blocks`: the latest blocks walk the primary key backwards, and a block by height is one key lookup plus its transactions by key prefix. */
+/** Read side of `cosmos.blocks`: a page of blocks walks the primary key backwards, and a block by height is one key lookup plus its transactions by key prefix. */
 @singleton()
 export class BlockQueryService {
   readonly #db: ChainDatabase;
@@ -36,13 +36,14 @@ export class BlockQueryService {
   }
 
   /** Both reads share one snapshot, so the network state is never ahead of the newest listed block. */
-  async listLatest(limit: number): Promise<ListedBlock[]> {
+  async list({ limit, before }: ListBlocksQuery): Promise<ListedBlock[]> {
     return await this.#db.transaction(
       async tx => {
         const rows = await tx
           .select(BLOCK_WITH_PROPOSER_COLUMNS)
           .from(Blocks)
           .leftJoin(Validators, eq(Validators.hexAddress, Blocks.proposerAddress))
+          .where(before === undefined ? undefined : lt(Blocks.height, before))
           .orderBy(desc(Blocks.height))
           .limit(limit);
         if (rows.length === 0) {
@@ -86,17 +87,27 @@ export class BlockQueryService {
   }
 }
 
-/** The network state keeps the running count as of the block it last aggregated, so only the blocks after that one are summed. */
+/** Each closed day and the network state keep a running count, so only the blocks after the last of them at or below the height are summed. */
 function countTransactionsThrough(height: number): SQL {
   return sql`
-    WITH state AS (
-      SELECT COALESCE(max(${NetworkState.lastAggregatedHeight}), 0) AS height, COALESCE(max(${NetworkState.totalTxCount}), 0) AS total
-      FROM ${NetworkState}
+    WITH counted AS (
+      SELECT height, total FROM (
+        SELECT 0::bigint AS height, 0::bigint AS total
+        UNION ALL
+        SELECT ${NetworkState.lastAggregatedHeight}, ${NetworkState.totalTxCount} FROM ${NetworkState} WHERE ${NetworkState.lastAggregatedHeight} <= ${height}
+        UNION ALL
+        (
+          SELECT ${NetworkRollups.closeHeight}, ${NetworkRollups.totalTxCount} FROM ${NetworkRollups}
+          WHERE ${NetworkRollups.closeHeight} <= ${height} ORDER BY ${NetworkRollups.closeHeight} DESC LIMIT 1
+        )
+      ) AS known
+      ORDER BY height DESC
+      LIMIT 1
     )
     SELECT (
-      state.total + COALESCE((SELECT sum(${Blocks.txCount}) FROM ${Blocks} WHERE ${Blocks.height} > state.height AND ${Blocks.height} <= ${height}), 0)
+      counted.total + COALESCE((SELECT sum(${Blocks.txCount}) FROM ${Blocks} WHERE ${Blocks.height} > counted.height AND ${Blocks.height} <= ${height}), 0)
     )::bigint AS total
-    FROM state
+    FROM counted
   `;
 }
 

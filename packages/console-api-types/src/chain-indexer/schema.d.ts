@@ -85,7 +85,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List the most recent blocks */
+    /** List blocks, newest first */
     get: operations["listBlocks"];
     put?: never;
     post?: never;
@@ -104,6 +104,40 @@ export interface paths {
     };
     /** Get a block with its transactions */
     get: operations["getBlock"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/blocks/{height}/signatures": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the validators that signed or missed a block */
+    get: operations["getBlockSignatures"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/block-stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Count the blocks and transactions of the latest 24 hours */
+    get: operations["getBlockStats"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1065,8 +1099,10 @@ export interface operations {
   listBlocks: {
     parameters: {
       query?: {
-        /** @description Number of most recent blocks to return */
+        /** @description Number of blocks to return */
         limit?: number;
+        /** @description Return the blocks below this height; the most recent blocks when absent */
+        before?: number;
       };
       header?: never;
       path?: never;
@@ -1074,7 +1110,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The most recent blocks, newest first */
+      /** @description The most recent blocks, or those below a height, newest first */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1173,6 +1209,98 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  getBlockSignatures: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Block height */
+        height: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validators of the block's set by whether they signed it; signatures are kept for recent blocks only */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * @description `pending` for the newest block, whose signatures arrive with the block after it; `not_kept` for a block older than the window signatures are kept for
+               * @enum {string}
+               */
+              status: "recorded" | "pending" | "not_kept";
+              signed: {
+                /** @description Consensus (hex) address of the validator */
+                hexAddress: string;
+                operatorAddress: string | null;
+                moniker: string | null;
+                avatarUrl: string | null;
+              }[];
+              /** @description Validators that signed, but for no block */
+              votedNil: {
+                /** @description Consensus (hex) address of the validator */
+                hexAddress: string;
+                operatorAddress: string | null;
+                moniker: string | null;
+                avatarUrl: string | null;
+              }[];
+              missed: {
+                /** @description Consensus (hex) address of the validator */
+                hexAddress: string;
+                operatorAddress: string | null;
+                moniker: string | null;
+                avatarUrl: string | null;
+              }[];
+              /** @description Missing signatures that could not be tied to a validator */
+              unidentifiedMissedCount: number;
+            };
+          };
+        };
+      };
+      /** @description The height is not indexed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getBlockStats: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The newest block, and the blocks, transactions and average block time of the 24 hours before it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Null before any block is indexed */
+            data: {
+              latestHeight: number;
+              latestDatetime: string;
+              blockCount: number;
+              transactionCount: number;
+              /** @description Null while the window holds a single block */
+              averageBlockSeconds: number | null;
+            } | null;
+          };
+        };
       };
     };
   };

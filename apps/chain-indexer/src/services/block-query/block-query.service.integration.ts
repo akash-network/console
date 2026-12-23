@@ -1,7 +1,7 @@
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
-import { Blocks, Messages, MessageTypes, NetworkState, Transactions, Validators } from "@src/db/schema";
+import { Blocks, Messages, MessageTypes, NetworkRollups, NetworkState, Transactions, Validators } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { BlockQueryService } from "@src/services/block-query/block-query.service";
@@ -18,7 +18,7 @@ describe(BlockQueryService.name, () => {
   it("lists the most recent blocks newest first with their proposer resolved to a validator", async () => {
     const { service } = await setup();
 
-    const blocks = await service.listLatest(2);
+    const blocks = await service.list({ limit: 2 });
 
     expect(blocks).toEqual([
       {
@@ -43,7 +43,7 @@ describe(BlockQueryService.name, () => {
   it("counts the transactions of blocks the network state has not aggregated yet", async () => {
     const { service } = await setup({ lastAggregatedHeight: 1, totalTxCount: 7 });
 
-    const blocks = await service.listLatest(3);
+    const blocks = await service.list({ limit: 3 });
 
     expect(blocks.map(block => [block.height, block.totalTransactionCount])).toEqual([
       [3, 9],
@@ -55,9 +55,37 @@ describe(BlockQueryService.name, () => {
   it("counts from the first block when no network state exists", async () => {
     const { service } = await setup({ lastAggregatedHeight: null });
 
-    const blocks = await service.listLatest(3);
+    const blocks = await service.list({ limit: 3 });
 
     expect(blocks.map(block => block.totalTransactionCount)).toEqual([2, 2, 0]);
+  });
+
+  it("lists the blocks below a height with the count as of each, not as of the newest block", async () => {
+    const { service } = await setup();
+
+    const blocks = await service.list({ limit: 5, before: 3 });
+
+    expect(blocks.map(block => [block.height, block.totalTransactionCount])).toEqual([
+      [2, 2],
+      [1, 0]
+    ]);
+  });
+
+  it("counts an older block's transactions from the last day that closed before it", async () => {
+    const { service, db } = await setup();
+    await db
+      .insert(NetworkRollups)
+      .values([buildRollup({ date: "2026-08-09", closeHeight: 0, totalTxCount: 50 }), buildRollup({ date: "2026-08-10", closeHeight: 1, totalTxCount: 100 })]);
+
+    const blocks = await service.list({ limit: 1, before: 3 });
+
+    expect(blocks.map(block => [block.height, block.totalTransactionCount])).toEqual([[2, 102]]);
+  });
+
+  it("lists nothing below the first block", async () => {
+    const { service } = await setup();
+
+    expect(await service.list({ limit: 5, before: 1 })).toEqual([]);
   });
 
   it("lists nothing before any block is indexed", async () => {
@@ -66,7 +94,7 @@ describe(BlockQueryService.name, () => {
     await db.delete(Transactions);
     await db.delete(Blocks);
 
-    expect(await service.listLatest(5)).toEqual([]);
+    expect(await service.list({ limit: 5 })).toEqual([]);
   });
 
   it("returns a block with its transactions, their error and memo, and each message's type and amount by height", async () => {
@@ -110,6 +138,7 @@ describe(BlockQueryService.name, () => {
   async function setup(input: { lastAggregatedHeight?: number | null; totalTxCount?: number } = {}) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(NetworkState);
+    await db.delete(NetworkRollups);
     await db.delete(Messages);
     await db.delete(MessageTypes);
     await db.delete(Transactions);
@@ -163,5 +192,27 @@ describe(BlockQueryService.name, () => {
 
     const service = container.resolve(BlockQueryService);
     return { service, db };
+  }
+
+  function buildRollup(input: { date: string; closeHeight: number; totalTxCount: number }): typeof NetworkRollups.$inferInsert {
+    return {
+      ...input,
+      closeAt: new Date(`${input.date}T23:59:59Z`),
+      activeLeaseCount: 0,
+      totalLeaseCount: 0,
+      dailyLeaseCount: 0,
+      activeProviderCount: 0,
+      activeCpuUnits: 0,
+      activeGpuUnits: 0,
+      activeMemoryBytes: 0,
+      activeEphemeralStorageBytes: 0,
+      activePersistentStorageBytes: 0,
+      totalUaktSpent: "0",
+      totalUusdcSpent: "0",
+      totalUactSpent: "0",
+      dailyUaktSpent: "0",
+      dailyUusdcSpent: "0",
+      dailyUactSpent: "0"
+    };
   }
 });
