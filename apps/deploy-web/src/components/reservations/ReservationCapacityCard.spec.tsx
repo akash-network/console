@@ -6,11 +6,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 describe(ReservationCapacityCard.name, () => {
-  it("lists free GPUs per reserved model, marked as a preview", () => {
+  it("lists free GPUs per reserved provider, never adding two up, marked as a preview", () => {
     setup();
 
-    expect(screen.getByText("H100").nextSibling).toHaveTextContent("12 of 12");
-    expect(screen.getByText("A100").nextSibling).toHaveTextContent("2 of 2");
+    expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual(["H1008 of 8", "H1004 of 4", "A1002 of 2"]);
     expect(screen.getByText("Preview data")).toBeInTheDocument();
   });
 

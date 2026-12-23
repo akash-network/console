@@ -11,7 +11,7 @@ import Layout from "@src/components/layout/Layout";
 import { DeployTargetChip } from "@src/components/projects/DeployTargetChip/DeployTargetChip";
 import { ReservationCapacityCard } from "@src/components/reservations/ReservationCapacityCard";
 import { useReservationDeploy, useUnavailableReservation } from "@src/components/reservations/ReservationDeployContext";
-import { capacityByModel, templateFit } from "@src/components/reservations/reservationDeployPreview";
+import { templateFit } from "@src/components/reservations/reservationDeployPreview";
 import { describeHardware } from "@src/components/reservations/reservationFormat";
 import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
 import { TemplateFitBadge } from "@src/components/reservations/TemplateFitBadge";
@@ -83,7 +83,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const reservationDeploy = d.useReservationDeploy();
   const unavailableReservation = d.useUnavailableReservation();
   const reservationId = reservationDeploy?.reservation.id ?? unavailableReservation?.reservationId;
-  const reservedCapacity = reservationDeploy ? capacityByModel(reservationDeploy.providers) : undefined;
+  const reservedProviders = reservationDeploy?.providers;
 
   const chooseDeployTarget = (projectId: string) => {
     deployTarget.chooseProject(projectId);
@@ -232,7 +232,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
                   key={template.id}
                   template={template}
                   isPopular={isPopularTemplate(template)}
-                  badge={reservedCapacity && <TemplateFitBadge fit={templateFit(template.hardware, reservedCapacity)} />}
+                  badge={reservedProviders && <TemplateFitBadge fit={templateFit(template.hardware, reservedProviders)} />}
                 />
               ))}
               {isLoadingTemplates &&

@@ -2,6 +2,7 @@
 import type { FC, ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
 import { useWatch } from "react-hook-form";
+import type { ReadonlyURLSearchParams } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 
 import { useFlag } from "@src/hooks/useFlag";
@@ -10,7 +11,8 @@ import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery"
 import type { SdlBuilderFormValuesType } from "@src/types";
 import type { GpuRequest, ReservedProvider } from "./reservationDeployPreview";
 import { mockReservedProviders, providerFits } from "./reservationDeployPreview";
-import { hasEnded, useNow } from "./reservationFormat";
+import { useNow } from "./reservationFormat";
+import { isReservationActive } from "./reservedDeployments";
 
 export type ReservationDeploy = {
   reservation: TeamReservation;
@@ -39,20 +41,25 @@ export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useRequestedRes
 
 type Props = { children: ReactNode; dependencies?: typeof DEPENDENCIES };
 
-/** Deploys on the reservation the URL names, else the active team's first active one; keeps it once the configure step drops the param. */
+/**
+ * Deploys only on the running reservation the URL names, and only on that reservation's providers. Without one in the URL nothing changes,
+ * so reconfiguring or recovering an open-market deployment never turns into a reservation deploy. Keeps the id if a later URL drops it.
+ */
 export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d = DEPENDENCIES }) => {
   const isEnabled = d.useFlag("reservations");
   const requestedId = d.useRequestedReservationId();
-  const [reservationId] = useState(requestedId);
+  const [firstRequestedId] = useState(requestedId);
+  const reservationId = requestedId ?? firstRequestedId;
   const { data: reservations, isError, isDeniedToRole } = d.useTeamReservationsQuery();
   const now = d.useNow();
   const [chosenAddress, setChosenAddress] = useState<string>();
-  const activeReservations = isEnabled ? (reservations ?? []).filter(({ endsAt }) => !hasEnded(endsAt, now)) : [];
-  const reservation = activeReservations.find(({ id }) => id === reservationId) ?? activeReservations[0];
+  const reservation =
+    isEnabled && reservationId ? reservations?.find(candidate => candidate.id === reservationId && isReservationActive(candidate, now)) : undefined;
 
-  const value = reservation ? { reservation, providers: mockReservedProviders(activeReservations), chosenAddress, chooseProvider: setChosenAddress } : null;
+  const value = reservation ? { reservation, providers: mockReservedProviders([reservation]), chosenAddress, chooseProvider: setChosenAddress } : null;
   const unavailableReason = isDeniedToRole ? "denied" : isError ? "failed" : reservations ? "not-found" : undefined;
-  const unavailable: UnavailableReservation | null = isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
+  const unavailable: UnavailableReservation | null =
+    isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
 
   return (
     <ReservationDeployContext.Provider value={value}>
@@ -86,12 +93,20 @@ export function useReservedProviderPick(): ReservedProviderPick | null {
 
 export function gpuRequestOf(services: SdlBuilderFormValuesType["services"]): GpuRequest {
   const withGpu = services.filter(service => service.profile?.hasGpu && (service.profile.gpu ?? 0) > 0);
+  const serviceModels = withGpu.map(service => (service.profile.gpuModels ?? []).map(model => model.name).filter((name): name is string => !!name));
   return {
     units: withGpu.reduce((sum, service) => sum + (service.profile.gpu ?? 0) * (service.count || 1), 0),
-    models: withGpu.flatMap(service => (service.profile.gpuModels ?? []).map(model => model.name).filter((name): name is string => !!name))
+    models: serviceModels.flat(),
+    serviceModels
   };
 }
 
+/** Authoring a template never deploys, so a template screen gets no reservation even when the URL names one. */
+export function requestedReservationIdOf(searchParams: Pick<ReadonlyURLSearchParams, "get"> | null): string | undefined {
+  if (searchParams?.get("templateMode")) return undefined;
+  return searchParams?.get("reservation") || undefined;
+}
+
 function useRequestedReservationId(): string | undefined {
-  return useSearchParams()?.get("reservation") ?? undefined;
+  return requestedReservationIdOf(useSearchParams());
 }

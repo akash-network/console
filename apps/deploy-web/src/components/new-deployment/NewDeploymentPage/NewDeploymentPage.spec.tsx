@@ -306,6 +306,19 @@ describe(NewDeploymentPage.name, () => {
       expect(screen.getByText("Fits your reservation · 8 H100 free")).toBeInTheDocument();
     });
 
+    it("fits a template against each reserved provider on its own", () => {
+      const gpuTemplate = { ...template("llm"), hardware: { cpu: 8, memoryBytes: 1, storageBytes: 1, gpu: { units: 10, models: ["h100"] } } };
+      const reservationDeploy = aReservationDeploy();
+      const twoProviders = {
+        ...reservationDeploy,
+        providers: [...reservationDeploy.providers, { ...reservationDeploy.providers[0], address: "akash1second" }]
+      };
+      const { TemplateCard } = setup({ reservationDeploy: twoProviders, templates: [gpuTemplate] });
+
+      render(<>{TemplateCard.mock.lastCall![0].badge}</>);
+      expect(screen.getByText("Needs 10 GPUs · more than your reservation has free")).toBeInTheDocument();
+    });
+
     it("leaves templates unbadged and shows no reservation without one", () => {
       const { TemplateCard } = setup({ templates: [template("llm")] });
 

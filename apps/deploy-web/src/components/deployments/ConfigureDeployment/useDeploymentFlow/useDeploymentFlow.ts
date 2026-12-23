@@ -1469,6 +1469,7 @@ export function buildConfigureUrl(intent: DeploymentIntent, dseq: string | undef
     gpuCount: intent.gpu?.count,
     gpuMemory: intent.gpu?.memory,
     gpuInterface: intent.gpu?.interface,
-    org: intent.organizationId
+    org: intent.organizationId,
+    reservation: intent.reservationId
   });
 }

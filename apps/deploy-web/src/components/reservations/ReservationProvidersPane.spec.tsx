@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 
 describe(ReservationProvidersPane.name, () => {
   it("counts the reserved providers that can run the request and lists each with its free GPUs", () => {
-    setup({ providers: [FIRST, { ...SECOND, fits: false }], request: { units: 2, models: ["h100"] } });
+    setup({ providers: [FIRST, { ...SECOND, fits: false }], request: { units: 2, models: ["h100"], serviceModels: [["h100"]] } });
 
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("of your 2 reserved providers can run 2× H100")).toBeInTheDocument();
@@ -19,13 +19,13 @@ describe(ReservationProvidersPane.name, () => {
   });
 
   it("describes a request without GPUs and a single provider", () => {
-    setup({ providers: [FIRST], request: { units: 0, models: [] } });
+    setup({ providers: [FIRST], request: { units: 0, models: [], serviceModels: [] } });
 
     expect(screen.getByText("of your 1 reserved provider can run this deployment")).toBeInTheDocument();
   });
 
   it("names any GPU when the request has no model", () => {
-    setup({ providers: [FIRST], request: { units: 3, models: [] } });
+    setup({ providers: [FIRST], request: { units: 3, models: [], serviceModels: [] } });
 
     expect(screen.getByText("of your 1 reserved provider can run 3× GPU")).toBeInTheDocument();
   });
@@ -60,7 +60,7 @@ describe(ReservationProvidersPane.name, () => {
   it("deploys on the picked provider once the configuration is ready", async () => {
     const { onDeploy } = setup({ providers: [FIRST], picked: FIRST });
 
-    expect(screen.getByText("Included in your reservation. Starts right away.")).toBeInTheDocument();
+    expect(screen.getByText("Deploys and pays as usual until reservation billing is live.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Deploy" }));
     expect(onDeploy).toHaveBeenCalled();
   });
@@ -98,7 +98,7 @@ describe(ReservationProvidersPane.name, () => {
           providers: input.providers,
           picked: input.picked,
           isAutoPicked: input.isAutoPicked ?? false,
-          request: input.request ?? { units: 1, models: [] },
+          request: input.request ?? { units: 1, models: [], serviceModels: [] },
           choose
         }}
         isReady={input.isReady ?? true}

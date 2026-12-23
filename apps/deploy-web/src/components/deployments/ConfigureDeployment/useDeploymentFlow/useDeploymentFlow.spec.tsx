@@ -4958,6 +4958,12 @@ describe(buildConfigureUrl.name, () => {
     expect(url).toBe("/new-deployment/configure?userTemplateId=tpl-9&templateVersion=3&bid-strategy=select&draftId=draft-1");
   });
 
+  it("keeps the reservation to deploy on when the draft id is written back", () => {
+    const url = buildConfigureUrl({ sdlStrategy: "edit", bidStrategy: "select", draftId: "draft-1", reservationId: "r-1", vm: false }, undefined, "select");
+
+    expect(url).toBe("/new-deployment/configure?bid-strategy=select&draftId=draft-1&reservation=r-1");
+  });
+
   it("preserves the draft id alongside the dseq and bid strategy", () => {
     const url = buildConfigureUrl({ sdlStrategy: "edit", bidStrategy: "select", templateId: "tpl", draftId: "draft-1", vm: false }, "999", "auto");
 

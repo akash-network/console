@@ -24,6 +24,21 @@ describe(parseDeploymentIntent.name, () => {
     });
   });
 
+  it("reads the reservation to deploy on, and leaves it out when the param is blank or missing", () => {
+    expect(parseDeploymentIntent({ dseqSegment: undefined, searchParams: new URLSearchParams("reservation=r-1") }).reservationId).toBe("r-1");
+    expect(parseDeploymentIntent({ dseqSegment: undefined, searchParams: new URLSearchParams("reservation=") })).not.toHaveProperty("reservationId");
+    expect(parseDeploymentIntent({ dseqSegment: undefined, searchParams: new URLSearchParams() })).not.toHaveProperty("reservationId");
+  });
+
+  it("never reads a reservation while authoring a template", () => {
+    const intent = parseDeploymentIntent(
+      { dseqSegment: undefined, searchParams: new URLSearchParams("templateMode=new&reservation=r-1") },
+      { isTemplateModeEnabled: true, isGpuAlertsEnabled: false }
+    );
+
+    expect(intent).not.toHaveProperty("reservationId");
+  });
+
   it("reads the draft id alongside the other params", () => {
     const intent = parseDeploymentIntent({
       dseqSegment: "12345",

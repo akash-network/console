@@ -31,6 +31,8 @@ export interface DeploymentIntent {
   gpu?: GpuIntent;
   /** The organization a link asks to open in (`?org=`), carried through URL rewrites until the organization provider has switched to it and dropped it. */
   organizationId?: string;
+  /** The team reservation to deploy on (`?reservation=`), carried through URL rewrites so a reload keeps deploying on it. */
+  reservationId?: string;
   /** Authoring a template (`?templateMode=`) rather than deploying: `edit` saves a new version of `userTemplateId`. */
   templateMode?: TemplateMode;
   /** A new template copied from this template's `copyFromVersion`. */
@@ -120,6 +122,7 @@ function parseDeployIntent(dseqSegment: string | undefined, searchParams: URLSea
   const exampleImage = !vm && searchParams.get("exampleImage") === "true";
   const gpu = !isGpuAlertsEnabled || vm || templateId || userTemplateId ? undefined : toGpuIntent(searchParams);
   const organizationId = searchParams.get("org") || undefined;
+  const reservationId = searchParams.get("reservation") || undefined;
   return {
     templateId,
     userTemplateId,
@@ -130,7 +133,8 @@ function parseDeployIntent(dseqSegment: string | undefined, searchParams: URLSea
     vm,
     exampleImage,
     ...(gpu ? { gpu } : {}),
-    ...(organizationId ? { organizationId } : {})
+    ...(organizationId ? { organizationId } : {}),
+    ...(reservationId ? { reservationId } : {})
   };
 }
 

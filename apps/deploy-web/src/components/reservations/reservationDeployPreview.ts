@@ -9,9 +9,8 @@ export type ProviderFeature = (typeof PROVIDER_FEATURES)[number];
 
 export type ReservedProvider = { reservationId: string; address: string; gpuModel: string; reserved: number; free: number; features: ProviderFeature[] };
 
-export type ModelCapacity = { gpuModel: string; reserved: number; free: number };
-
-export type GpuRequest = { models: string[]; units: number };
+/** `models` lists every model asked for; `serviceModels` holds each GPU service's own list, any one of which it can run on. */
+export type GpuRequest = { models: string[]; serviceModels: string[][]; units: number };
 
 export type TemplateFit = { tone: "fits" | "substitute" | "short"; label: string };
 
@@ -35,37 +34,36 @@ export function providerFeatures(address: string): ProviderFeature[] {
   return PROVIDER_FEATURES.filter(feature => feature !== lacking);
 }
 
-export function capacityByModel(providers: ReservedProvider[]): ModelCapacity[] {
-  const byModel = new Map<string, ModelCapacity>();
-  for (const provider of providers) {
-    const current = byModel.get(provider.gpuModel) ?? { gpuModel: provider.gpuModel, reserved: 0, free: 0 };
-    byModel.set(provider.gpuModel, { ...current, reserved: current.reserved + provider.reserved, free: current.free + provider.free });
-  }
-  return [...byModel.values()];
-}
-
+/** Compares the model itself: vendor names, form factors and memory sizes are ignored, so `NVIDIA H100 SXM` is `h100` but `GB300` is not `B300`. */
 export function isSameModel(reservedModel: string, requestedModel: string): boolean {
-  const reserved = normalizeModel(reservedModel);
-  const requested = normalizeModel(requestedModel);
-  return reserved.includes(requested) || requested.includes(reserved);
+  const reserved = modelCore(reservedModel);
+  return reserved !== "" && reserved === modelCore(requestedModel);
 }
 
+/** A provider fits when it can run every GPU service of the request and has enough GPUs free for all of them. */
 export function providerFits(provider: Pick<ReservedProvider, "gpuModel" | "free">, request: GpuRequest): boolean {
   if (request.units === 0) return true;
-  const isModelHeld = request.models.length === 0 || request.models.some(model => isSameModel(provider.gpuModel, model));
-  return isModelHeld && provider.free >= request.units;
+  const isEveryServiceHeld = request.serviceModels.every(models => models.length === 0 || models.some(model => isSameModel(provider.gpuModel, model)));
+  return isEveryServiceHeld && provider.free >= request.units;
 }
 
-export function templateFit(hardware: TemplateHardware | undefined, capacity: ModelCapacity[]): TemplateFit {
+export function templateFit(hardware: TemplateHardware | undefined, providers: Pick<ReservedProvider, "gpuModel" | "free">[]): TemplateFit {
   const gpu = hardware?.gpu;
   if (!gpu || gpu.units === 0) return { tone: "fits", label: "No GPU needed · runs on any of your providers" };
-  const held = capacity.find(model => providerFits(model, { models: gpu.models, units: gpu.units }));
+  const request = { models: gpu.models, serviceModels: [gpu.models], units: gpu.units };
+  const held = providers.find(provider => providerFits(provider, request));
   if (held) return { tone: "fits", label: `Fits your reservation · ${held.free} ${held.gpuModel} free` };
-  const other = capacity.find(model => model.free >= gpu.units);
+  const other = providers.find(provider => provider.free >= gpu.units);
   if (other) return { tone: "substitute", label: `Made for ${gpu.models.join(" / ").toUpperCase()} · runs on your ${other.gpuModel} instead` };
   return { tone: "short", label: `Needs ${gpu.units} GPUs · more than your reservation has free` };
 }
 
-function normalizeModel(model: string): string {
-  return model.toLowerCase().replace(/[^a-z0-9]/g, "");
+const MODEL_QUALIFIER = /^(nvidia|amd|sxm\d*|pcie\d*|nvl|\d+gb)$/;
+
+function modelCore(model: string): string {
+  return model
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(token => token && !MODEL_QUALIFIER.test(token))
+    .join("");
 }

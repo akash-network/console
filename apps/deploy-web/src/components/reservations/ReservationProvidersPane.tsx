@@ -68,7 +68,7 @@ export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDis
               </span>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {isReady ? "Included in your reservation. Starts right away." : "Add a container image and hardware to every service to deploy."}
+                {isReady ? "Deploys and pays as usual until reservation billing is live." : "Add a container image and hardware to every service to deploy."}
               </span>
             )}
           </div>

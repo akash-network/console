@@ -7,13 +7,11 @@ import Link from "next/link";
 
 import { UrlService } from "@src/utils/urlUtils";
 import type { ReservedProvider } from "./reservationDeployPreview";
-import { capacityByModel } from "./reservationDeployPreview";
 
 type Props = { reservationId: string; providers: ReservedProvider[]; onRequestCapacity: () => void };
 
 export const ReservationCapacityCard: FC<Props> = ({ reservationId, providers, onRequestCapacity }) => {
   const titleId = useId();
-  const capacity = capacityByModel(providers);
 
   return (
     <section
@@ -36,11 +34,11 @@ export const ReservationCapacityCard: FC<Props> = ({ reservationId, providers, o
           </Badge>
         </div>
         <ul className="flex flex-col gap-2">
-          {capacity.map(model => (
-            <li key={model.gpuModel} className="flex justify-between text-[13.5px]">
-              <span>{model.gpuModel}</span>
+          {providers.map(provider => (
+            <li key={provider.reservationId} className="flex justify-between text-[13.5px]">
+              <span>{provider.gpuModel}</span>
               <span className="font-mono">
-                {model.free} of {model.reserved}
+                {provider.free} of {provider.reserved}
               </span>
             </li>
           ))}

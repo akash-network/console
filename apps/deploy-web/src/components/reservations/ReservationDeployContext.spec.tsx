@@ -7,33 +7,43 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultService } from "@src/utils/sdl/data";
 import type { DEPENDENCIES } from "./ReservationDeployContext";
-import { gpuRequestOf, ReservationDeployProvider, useReservationDeploy, useReservedProviderPick, useUnavailableReservation } from "./ReservationDeployContext";
+import {
+  gpuRequestOf,
+  requestedReservationIdOf,
+  ReservationDeployProvider,
+  useReservationDeploy,
+  useReservedProviderPick,
+  useUnavailableReservation
+} from "./ReservationDeployContext";
 
 import { act, renderHook } from "@testing-library/react";
 
 describe(ReservationDeployProvider.name, () => {
-  it("gives the requested reservation with the providers of the team's active reservations", () => {
+  it("gives the requested reservation with only its own provider", () => {
     const { result } = setup({ requestedId: "r1" });
 
     expect(result.current.deploy?.reservation).toEqual(FIRST);
-    expect(result.current.deploy?.providers.map(provider => provider.address)).toEqual(["akash1first", "akash1second"]);
+    expect(result.current.deploy?.providers.map(provider => provider.address)).toEqual(["akash1first"]);
   });
 
   it("gives the requested reservation even when it is not the team's first", () => {
-    expect(setup({ requestedId: "r2" }).result.current.deploy?.reservation).toEqual(SECOND);
+    const { result } = setup({ requestedId: "r2" });
+
+    expect(result.current.deploy?.reservation).toEqual(SECOND);
+    expect(result.current.deploy?.providers.map(provider => provider.address)).toEqual(["akash1second"]);
   });
 
-  it("falls back to the team's first active reservation without the param, with an unknown id or with an ended one", () => {
-    expect(setup({ requestedId: undefined }).result.current.deploy?.reservation.id).toBe("r1");
-    expect(setup({ requestedId: "missing" }).result.current.deploy?.reservation.id).toBe("r1");
-    expect(setup({ requestedId: "r3" }).result.current.deploy?.reservation.id).toBe("r1");
+  it("deploys on no reservation when the URL names none, an unknown one, an ended one or one that hasn't started", () => {
+    expect(setup({ requestedId: undefined }).result.current.deploy).toBeNull();
+    expect(setup({ requestedId: "missing" }).result.current.deploy).toBeNull();
+    expect(setup({ requestedId: "r3" }).result.current.deploy).toBeNull();
+    expect(setup({ requestedId: "r4" }).result.current.deploy).toBeNull();
   });
 
-  it("gives nothing with the flag off, without reservations, or when every reservation has ended", () => {
+  it("gives nothing with the flag off or without reservations", () => {
     expect(setup({ requestedId: "r1", isEnabled: false }).result.current.deploy).toBeNull();
-    expect(setup({ requestedId: undefined, reservations: [] }).result.current.deploy).toBeNull();
-    expect(setup({ requestedId: undefined, reservations: undefined }).result.current.deploy).toBeNull();
-    expect(setup({ requestedId: "r3", reservations: [ENDED] }).result.current.deploy).toBeNull();
+    expect(setup({ requestedId: "r1", reservations: [] }).result.current.deploy).toBeNull();
+    expect(setup({ requestedId: "r1", reservations: undefined }).result.current.deploy).toBeNull();
   });
 
   it("keeps the reservation once the URL drops the param", () => {
@@ -44,30 +54,38 @@ describe(ReservationDeployProvider.name, () => {
     expect(result.current.deploy?.reservation.id).toBe("r1");
   });
 
-  it("picks the only provider that can run the GPUs asked for", () => {
-    const { result } = setup({ requestedId: "r1", gpu: { units: 2, model: "a100" } });
+  it("follows the URL when it names another reservation", () => {
+    const { result, rerender, input } = setup({ requestedId: "r1" });
+    input.requestedId = "r2";
+    rerender();
+
+    expect(result.current.deploy?.reservation.id).toBe("r2");
+  });
+
+  it("picks the reservation's provider when it can run the GPUs asked for", () => {
+    const { result } = setup({ requestedId: "r2", gpu: { units: 2, model: "a100" } });
 
     expect(result.current.pick?.picked?.address).toBe("akash1second");
     expect(result.current.pick?.isAutoPicked).toBe(true);
-    expect(result.current.pick?.providers.map(provider => provider.fits)).toEqual([false, true]);
+    expect(result.current.pick?.request.serviceModels).toEqual([["a100"]]);
   });
 
-  it("waits for a choice when several providers fit, then keeps the one chosen", () => {
-    const { result } = setup({ requestedId: "r1" });
-    expect(result.current.pick?.picked).toBeUndefined();
-    expect(result.current.pick?.isAutoPicked).toBe(false);
-
-    act(() => result.current.pick?.choose("akash1second"));
-
-    expect(result.current.pick?.picked?.address).toBe("akash1second");
-    expect(result.current.pick?.isAutoPicked).toBe(false);
-  });
-
-  it("ignores a chosen provider that no longer fits", () => {
+  it("picks nothing when the reservation's provider can't run the GPUs asked for", () => {
     const { result } = setup({ requestedId: "r1", gpu: { units: 2, model: "a100" } });
-    act(() => result.current.pick?.choose("akash1first"));
 
-    expect(result.current.pick?.picked?.address).toBe("akash1second");
+    expect(result.current.pick?.picked).toBeUndefined();
+    expect(result.current.pick?.providers.map(provider => provider.fits)).toEqual([false]);
+  });
+
+  it("keeps the provider chosen while it fits, and drops one that doesn't", () => {
+    const fitting = setup({ requestedId: "r1" });
+    act(() => fitting.result.current.pick?.choose("akash1first"));
+    expect(fitting.result.current.pick?.picked?.address).toBe("akash1first");
+    expect(fitting.result.current.pick?.isAutoPicked).toBe(false);
+
+    const unfitting = setup({ requestedId: "r1", gpu: { units: 2, model: "a100" } });
+    act(() => unfitting.result.current.pick?.choose("akash1first"));
+    expect(unfitting.result.current.pick?.picked).toBeUndefined();
   });
 
   it("names the requested reservation as unavailable to a role that can't see the team's reservations", () => {
@@ -81,8 +99,10 @@ describe(ReservationDeployProvider.name, () => {
     expect(setup({ requestedId: "r1", reservations: undefined, isError: true }).result.current.unavailable).toEqual({ reservationId: "r1", reason: "failed" });
   });
 
-  it("names the requested reservation as not found when the team has no active reservation to deploy on", () => {
+  it("names the requested reservation as not found when the team has no running reservation with that id", () => {
     expect(setup({ requestedId: "r3", reservations: [ENDED] }).result.current.unavailable).toEqual({ reservationId: "r3", reason: "not-found" });
+    expect(setup({ requestedId: "r4" }).result.current.unavailable).toEqual({ reservationId: "r4", reason: "not-found" });
+    expect(setup({ requestedId: "missing" }).result.current.unavailable).toEqual({ reservationId: "missing", reason: "not-found" });
     expect(setup({ requestedId: "r1", reservations: [] }).result.current.unavailable).toEqual({ reservationId: "r1", reason: "not-found" });
   });
 
@@ -96,7 +116,6 @@ describe(ReservationDeployProvider.name, () => {
 
   it("names nothing as unavailable when the deploy runs on a reservation, while loading, without a requested id, or with the flag off", () => {
     expect(setup({ requestedId: "r1" }).result.current.unavailable).toBeNull();
-    expect(setup({ requestedId: "missing" }).result.current.unavailable).toBeNull();
     expect(setup({ requestedId: "r1", reservations: undefined }).result.current.unavailable).toBeNull();
     expect(setup({ requestedId: undefined, reservations: [], isDeniedToRole: true, isError: true }).result.current.unavailable).toBeNull();
     expect(setup({ requestedId: "r1", isEnabled: false, reservations: undefined, isDeniedToRole: true, isError: true }).result.current.unavailable).toBeNull();
@@ -120,7 +139,7 @@ describe(ReservationDeployProvider.name, () => {
       useRequestedReservationId: () => input.requestedId,
       useTeamReservationsQuery: () =>
         mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({
-          data: "reservations" in input ? input.reservations : [FIRST, SECOND, ENDED],
+          data: "reservations" in input ? input.reservations : [FIRST, SECOND, ENDED, UPCOMING],
           isError: !!input.isError,
           isDeniedToRole: !!input.isDeniedToRole
         }),
@@ -145,6 +164,23 @@ describe(ReservationDeployProvider.name, () => {
   }
 });
 
+describe(requestedReservationIdOf.name, () => {
+  it("reads the reservation the URL names", () => {
+    expect(requestedReservationIdOf(new URLSearchParams("reservation=r1"))).toBe("r1");
+  });
+
+  it("reads none from a blank or missing param, or without search params", () => {
+    expect(requestedReservationIdOf(new URLSearchParams("reservation="))).toBeUndefined();
+    expect(requestedReservationIdOf(new URLSearchParams())).toBeUndefined();
+    expect(requestedReservationIdOf(null)).toBeUndefined();
+  });
+
+  it("reads none while a template is being authored", () => {
+    expect(requestedReservationIdOf(new URLSearchParams("templateMode=new&reservation=r1"))).toBeUndefined();
+    expect(requestedReservationIdOf(new URLSearchParams("templateMode=edit&reservation=r1"))).toBeUndefined();
+  });
+});
+
 describe(gpuRequestOf.name, () => {
   it("adds up GPUs across services and their replicas and lists the named models", () => {
     const base = defaultService("p1");
@@ -158,13 +194,18 @@ describe(gpuRequestOf.name, () => {
       gpuRequestOf([withGpu(2, 3, ["h100"]), withGpu(1, 1, [""]), base, { ...withGpu(4, 1, ["a100"]), profile: { ...base.profile, hasGpu: false, gpu: 4 } }])
     ).toEqual({
       units: 7,
-      models: ["h100"]
+      models: ["h100"],
+      serviceModels: [["h100"], []]
     });
   });
 
   it("counts a service without replicas once", () => {
     const base = defaultService("p1");
-    expect(gpuRequestOf([{ ...base, count: 0, profile: { ...base.profile, hasGpu: true, gpu: 2, gpuModels: [] } }])).toEqual({ units: 2, models: [] });
+    expect(gpuRequestOf([{ ...base, count: 0, profile: { ...base.profile, hasGpu: true, gpu: 2, gpuModels: [] } }])).toEqual({
+      units: 2,
+      models: [],
+      serviceModels: [[]]
+    });
   });
 });
 
@@ -181,3 +222,5 @@ const FIRST: TeamReservation = {
 const SECOND: TeamReservation = { ...FIRST, id: "r2", providerAddress: "akash1second", gpuModel: "A100", gpuCount: 2 };
 
 const ENDED: TeamReservation = { ...FIRST, id: "r3", providerAddress: "akash1ended", endsAt: "2027-02-28" };
+
+const UPCOMING: TeamReservation = { ...FIRST, id: "r4", providerAddress: "akash1upcoming", startsAt: "2027-07-01" };

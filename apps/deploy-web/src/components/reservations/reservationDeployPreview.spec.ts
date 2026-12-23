@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReservedProvider } from "./reservationDeployPreview";
-import {
-  capacityByModel,
-  isSameModel,
-  mockReservedProviders,
-  PROVIDER_FEATURES,
-  providerFeatures,
-  providerFits,
-  templateFit
-} from "./reservationDeployPreview";
+import { isSameModel, mockReservedProviders, PROVIDER_FEATURES, providerFeatures, providerFits, templateFit } from "./reservationDeployPreview";
 
 describe("reservationDeployPreview", () => {
   describe(mockReservedProviders.name, () => {
@@ -34,50 +26,51 @@ describe("reservationDeployPreview", () => {
     });
   });
 
-  describe(capacityByModel.name, () => {
-    it("adds up reserved and free GPUs per model", () => {
-      expect(
-        capacityByModel([
-          provider({ gpuModel: "H100", reserved: 8, free: 6 }),
-          provider({ gpuModel: "A100", reserved: 2, free: 2 }),
-          provider({ gpuModel: "H100", reserved: 4, free: 3 })
-        ])
-      ).toEqual([
-        { gpuModel: "H100", reserved: 12, free: 9 },
-        { gpuModel: "A100", reserved: 2, free: 2 }
-      ]);
-    });
-  });
-
   describe(isSameModel.name, () => {
-    it("matches models ignoring case, spaces and suffixes on either side", () => {
+    it("matches models ignoring case, spaces, the vendor, the form factor and the memory size on either side", () => {
       expect(isSameModel("H100 SXM", "h100")).toBe(true);
       expect(isSameModel("h100", "H-100 SXM")).toBe(true);
+      expect(isSameModel("NVIDIA A100 80GB PCIe", "a100")).toBe(true);
       expect(isSameModel("A100", "h100")).toBe(false);
+    });
+
+    it("tells apart models whose names contain each other", () => {
+      expect(isSameModel("B300", "gb300")).toBe(false);
+      expect(isSameModel("GB300", "b300")).toBe(false);
+      expect(isSameModel("H100", "gh100")).toBe(false);
+      expect(isSameModel("GH200", "h200")).toBe(false);
+    });
+
+    it("matches nothing when the reserved model is blank", () => {
+      expect(isSameModel("", "")).toBe(false);
+      expect(isSameModel("NVIDIA", "nvidia")).toBe(false);
     });
   });
 
   describe(providerFits.name, () => {
     it("fits anything when no GPU is asked for", () => {
-      expect(providerFits(provider({ free: 0 }), { models: ["a100"], units: 0 })).toBe(true);
+      expect(providerFits(provider({ free: 0 }), request({ serviceModels: [["a100"]], units: 0 }))).toBe(true);
     });
 
     it("fits a request for its model, or for any model, within its free GPUs", () => {
-      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), { models: ["h100"], units: 4 })).toBe(true);
-      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), { models: [], units: 2 })).toBe(true);
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [["h100"]], units: 4 }))).toBe(true);
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [[]], units: 2 }))).toBe(true);
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [["a100", "h100"]], units: 2 }))).toBe(true);
     });
 
     it("doesn't fit another model or more GPUs than are free", () => {
-      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), { models: ["a100"], units: 1 })).toBe(false);
-      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), { models: ["h100"], units: 5 })).toBe(false);
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [["a100"]], units: 1 }))).toBe(false);
+      expect(providerFits(provider({ gpuModel: "H100", free: 4 }), request({ serviceModels: [["h100"]], units: 5 }))).toBe(false);
+    });
+
+    it("doesn't fit when one GPU service asks for a model it doesn't hold", () => {
+      expect(providerFits(provider({ gpuModel: "H100", free: 8 }), request({ serviceModels: [["h100"], ["a100"]], units: 2 }))).toBe(false);
+      expect(providerFits(provider({ gpuModel: "H100", free: 8 }), request({ serviceModels: [["h100"], []], units: 2 }))).toBe(true);
     });
   });
 
   describe(templateFit.name, () => {
-    const capacity = [
-      { gpuModel: "H100", reserved: 16, free: 16 },
-      { gpuModel: "A100", reserved: 2, free: 2 }
-    ];
+    const capacity = [provider({ gpuModel: "H100", reserved: 16, free: 16 }), provider({ gpuModel: "A100", reserved: 2, free: 2 })];
 
     it("says a template without GPUs runs anywhere", () => {
       expect(templateFit(undefined, capacity)).toEqual({ tone: "fits", label: "No GPU needed · runs on any of your providers" });
@@ -95,6 +88,15 @@ describe("reservationDeployPreview", () => {
       });
     });
 
+    it("fits each provider on its own, never adding up the free GPUs of two", () => {
+      const twoProviders = [provider({ gpuModel: "H100", free: 12 }), provider({ gpuModel: "H100", free: 12 })];
+
+      expect(templateFit(hardware({ units: 24, models: ["h100"] }), twoProviders)).toEqual({
+        tone: "short",
+        label: "Needs 24 GPUs · more than your reservation has free"
+      });
+    });
+
     it("says when no reserved model has enough free GPUs", () => {
       expect(templateFit(hardware({ units: 32, models: [] }), capacity)).toEqual({
         tone: "short",
@@ -105,6 +107,10 @@ describe("reservationDeployPreview", () => {
 
   function provider(overrides: Partial<ReservedProvider>): ReservedProvider {
     return { reservationId: "r1", address: "akash1a", gpuModel: "H100", reserved: 8, free: 8, features: [], ...overrides };
+  }
+
+  function request(input: { serviceModels: string[][]; units: number }) {
+    return { models: input.serviceModels.flat(), ...input };
   }
 
   function hardware(gpu: { units: number; models: string[] }) {
