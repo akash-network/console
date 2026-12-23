@@ -25,6 +25,7 @@ import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
 import type { AppError, PlacementType } from "@src/types";
+import { parseBidId } from "@src/utils/bids/bidId";
 import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
 import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
@@ -96,6 +97,9 @@ export const ReviewAndDeployModal: FC<Props> = ({
   /** Match the marketplace's cost unit: hourly for GPU (meaningful at that scale), monthly for CPU-only (so a cheap deployment reads as e.g. `$30/month` rather than rounding to `$0.00/hr`). */
   const showAsHourly = d.useDeploymentHasGpu();
   const reservation = d.useReservationDeploy()?.reservation;
+  const selectedBidIds = Object.values(selections);
+  const isOnReservedProvider =
+    !!reservation && selectedBidIds.length > 0 && selectedBidIds.every(bidId => parseBidId(bidId).provider === reservation.providerAddress);
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
@@ -244,7 +248,12 @@ export const ReviewAndDeployModal: FC<Props> = ({
             <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
           </div>
 
-          {reservation && <ReservationPaymentNote hardware={describeHardware(reservation)} />}
+          {reservation &&
+            (isOnReservedProvider ? (
+              <ReservationPaymentNote hardware={describeHardware(reservation)} />
+            ) : (
+              <OffReservationNote hardware={describeHardware(reservation)} />
+            ))}
 
           <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
 
@@ -330,6 +339,18 @@ function ReservationPaymentNote({ hardware }: { hardware: string }) {
       </p>
       <p className="text-xs text-muted-foreground">
         Billing from your reservation isn&apos;t live yet, so this deploy takes a deposit and pays the price above.
+      </p>
+    </div>
+  );
+}
+
+/** A provider other than the reservation's was picked, so nothing about this deploy involves the reservation. */
+function OffReservationNote({ hardware }: { hardware: string }) {
+  return (
+    <div role="note" className="flex flex-col gap-1 rounded-lg border p-4">
+      <p className="text-sm font-medium">Not on your {hardware} reservation</p>
+      <p className="text-xs text-muted-foreground">
+        The provider you picked isn&apos;t your reservation&apos;s, so this deploy runs on the open market and pays the price above.
       </p>
     </div>
   );
