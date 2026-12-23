@@ -8,6 +8,7 @@ import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compa
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import { GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
+import { IbcChannelsJob } from "@src/jobs/ibc-channels/ibc-channels.job";
 import { IbcTransfersJob } from "@src/jobs/ibc-transfers/ibc-transfers.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
@@ -41,6 +42,7 @@ export class JobsRunnerService {
   readonly #transactionDays: TransactionDaysJob;
   readonly #tokens: TokensJob;
   readonly #ibcTransfers: IbcTransfersJob;
+  readonly #ibcChannels: IbcChannelsJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -67,6 +69,7 @@ export class JobsRunnerService {
     @inject(TransactionDaysJob) transactionDays: TransactionDaysJob,
     @inject(TokensJob) tokens: TokensJob,
     @inject(IbcTransfersJob) ibcTransfers: IbcTransfersJob,
+    @inject(IbcChannelsJob) ibcChannels: IbcChannelsJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -87,6 +90,7 @@ export class JobsRunnerService {
     this.#transactionDays = transactionDays;
     this.#tokens = tokens;
     this.#ibcTransfers = ibcTransfers;
+    this.#ibcChannels = ibcChannels;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -211,6 +215,14 @@ export class JobsRunnerService {
       run: signal => this.#ibcTransfers.run(signal)
     });
     jobs.push("ibc-transfers");
+    scheduler.register({
+      name: "ibc-channels",
+      intervalMs: this.#config.IBC_CHANNELS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#ibcChannels.run(signal)
+    });
+    jobs.push("ibc-channels");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

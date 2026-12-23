@@ -386,6 +386,13 @@
       "when": 1797998965673,
       "tag": "0054_ibc_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797999646926,
+      "tag": "0055_ibc_channels",
+      "breakpoints": true
     }
   ]
 }

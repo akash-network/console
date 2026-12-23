@@ -32,6 +32,7 @@ const EXPLORER_READS = [
   "getNetworkInfo",
   "listTokens",
   "listTokenHolders",
+  "listIbcChannels",
   "listAddressBalanceDays",
   "listAddressBalanceHistory",
   "listAddressHoldings",

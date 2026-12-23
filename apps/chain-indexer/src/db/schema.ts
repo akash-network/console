@@ -563,9 +563,29 @@ export const IbcTransfers = cosmosSchema.table(
   t => [
     primaryKey({ columns: [t.direction, t.channel, t.sequence] }),
     index("ibc_transfers_height_idx").on(t.height, t.txIndex),
-    index("ibc_transfers_channel_height_idx").on(t.channel, t.direction, t.height, t.txIndex)
+    index("ibc_transfers_channel_height_idx").on(t.channel, t.direction, t.height, t.txIndex),
+    index("ibc_transfers_waiting_idx")
+      .on(t.channel, t.height)
+      .where(sql`${t.outcome} IS NULL`)
   ]
 );
+
+export const ibcChannelState = cosmosSchema.enum("ibc_channel_state", ["opening", "open", "closed"]);
+
+export const ibcClientStatus = cosmosSchema.enum("ibc_client_status", ["active", "expired", "frozen", "unknown"]);
+
+/** The channels tokens can move over, replaced as a whole by each run of the `ibc-channels` job. */
+export const IbcChannels = cosmosSchema.table("ibc_channels", {
+  channel: integer("channel").primaryKey(),
+  state: ibcChannelState("state").notNull(),
+  counterpartyChannel: text("counterparty_channel"),
+  /** The light client Akash follows the other chain with, and what that chain calls itself, which nobody checks. */
+  client: text("client").notNull(),
+  chainId: text("chain_id"),
+  /** Only asked for an open channel. Nothing can move over one whose client is not active. */
+  clientStatus: ibcClientStatus("client_status"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull()
+});
 
 /** The accounts that hold the most AKT, staked and unbonding included, replaced as a whole by each run of the `account-ranks` job. */
 export const AccountRanks = cosmosSchema.table("account_ranks", {
