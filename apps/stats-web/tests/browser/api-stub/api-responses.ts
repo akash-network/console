@@ -1,3 +1,4 @@
+import { ADDRESS_RESPONSES } from "./addresses";
 import { PROPOSAL_RESPONSES } from "./proposals";
 import { EXPLORER_VALIDATOR_RESPONSES } from "./validators";
 
@@ -124,6 +125,7 @@ const DASHBOARD_DATA: DashboardData = {
 };
 
 export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchParams) => object)> = {
+  ...ADDRESS_RESPONSES,
   ...PROPOSAL_RESPONSES,
   ...EXPLORER_VALIDATOR_RESPONSES,
   "/unleash": { toggles: [{ name: "block_explorer", enabled: true, impressionData: false, variant: { name: "disabled", enabled: false } }] },

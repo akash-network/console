@@ -2,11 +2,11 @@
 import React from "react";
 import { Address, Card, CardContent, CustomTooltip, Separator } from "@akashnetwork/ui/components";
 import { QrCode } from "lucide-react";
-import { useQRCode } from "next-qrcode";
+
+import { AddressQrCode } from "./AddressQrCode";
 
 import { AKTAmount } from "@/components/AKTAmount";
 import { LabelValue } from "@/components/LabelValue";
-import { customColors } from "@/lib/colors";
 import type { AddressDetail } from "@/types";
 
 interface IProps {
@@ -15,24 +15,7 @@ interface IProps {
 }
 
 export function AddressInfo({ address, addressDetail }: IProps) {
-  const { Canvas } = useQRCode();
-
-  const QRcode = (
-    <Canvas
-      text={address}
-      options={{
-        type: "image/jpeg",
-        quality: 0.3,
-        margin: 2,
-        scale: 4,
-        width: 175,
-        color: {
-          dark: customColors.akashRed,
-          light: customColors.black
-        }
-      }}
-    />
-  );
+  const QRcode = <AddressQrCode address={address} />;
 
   return (
     <Card>

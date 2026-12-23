@@ -2,13 +2,9 @@ import type { Network } from "@akashnetwork/network-store";
 import type { Metadata } from "next";
 import { z } from "zod";
 
-import { AddressInfo } from "./AddressInfo";
 import AddressLayout from "./AddressLayout";
-import { AssetAllocation } from "./AssetAllocation";
-import { AssetList } from "./AssetList";
-import { LatestTransactions } from "./LatestTransactions";
+import { AddressPageView } from "./AddressPageView";
 
-import { Title } from "@/components/Title";
 import { serverEnvConfig } from "@/config/server-env.config";
 import { createLogger } from "@/lib/createLogger/createLogger";
 import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
@@ -73,39 +69,9 @@ export default async function AddressDetailPage(props: AddressDetailPageProps) {
   } = AddressDetailPageSchema.parse({ params, searchParams });
   const addressDetail = await fetchAddressData(address, network);
 
-  if (!addressDetail) {
-    return (
-      <AddressLayout page="address" address={address}>
-        <div className="py-8 text-center text-muted-foreground">Address not found or not indexed yet. Please check the address and try again.</div>
-      </AddressLayout>
-    );
-  }
-
   return (
     <AddressLayout page="address" address={address}>
-      <AddressInfo address={address} addressDetail={addressDetail} />
-
-      <div className="mt-4">
-        <Title subTitle className="mb-4">
-          Assets
-        </Title>
-        <div className="grid h-full grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <div className="col-span-1">
-            <AssetList addressDetail={addressDetail} />
-          </div>
-          <div className="col-span-1 md:col-span-3">
-            <AssetAllocation addressDetail={addressDetail} />
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4">
-        <Title subTitle className="mb-4">
-          Latest Transactions
-        </Title>
-
-        <LatestTransactions addressDetail={addressDetail} />
-      </div>
+      <AddressPageView address={address} addressDetail={addressDetail} />
     </AddressLayout>
   );
 }

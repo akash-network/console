@@ -3,14 +3,14 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from "@akashnetwor
 import { SearchX } from "lucide-react";
 
 import { TransactionRow } from "@/components/blockchain/TransactionRow";
-import type { AddressDetail } from "@/types";
+import type { TransactionDetail } from "@/types";
 
 type Props = {
-  addressDetail: AddressDetail;
+  transactions: TransactionDetail[];
 };
 
-export const LatestTransactions: React.FunctionComponent<Props> = ({ addressDetail }) => {
-  return addressDetail.latestTransactions?.length === 0 ? (
+export const LatestTransactions: React.FunctionComponent<Props> = ({ transactions }) => {
+  return transactions.length === 0 ? (
     <div className="flex items-center p-4">
       <SearchX />
       &nbsp;This address has no transactions
@@ -29,7 +29,11 @@ export const LatestTransactions: React.FunctionComponent<Props> = ({ addressDeta
         </TableRow>
       </TableHeader>
 
-      <TableBody>{addressDetail.latestTransactions?.map(tx => <TransactionRow key={tx.hash} transaction={tx} blockHeight={tx.height} />)}</TableBody>
+      <TableBody>
+        {transactions.map(tx => (
+          <TransactionRow key={tx.hash} transaction={tx} blockHeight={tx.height} />
+        ))}
+      </TableBody>
     </Table>
   );
 };

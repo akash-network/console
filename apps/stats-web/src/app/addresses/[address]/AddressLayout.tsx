@@ -4,11 +4,14 @@ import React from "react";
 import { Tabs, TabsList, TabsTrigger } from "@akashnetwork/ui/components";
 import { useRouter } from "next-nprogress-bar";
 
+import type { AddressTab } from "./ExplorerAddressFrame";
+import { ExplorerAddressFrame } from "./ExplorerAddressFrame";
+
 import { PageContainer } from "@/components/PageContainer";
 import { Title } from "@/components/Title";
+import { useFlag } from "@/hooks/useFlag";
 import { UrlService } from "@/lib/urlUtils";
 
-type AddressTab = "address" | "transactions" | "deployments";
 type Props = {
   address: string;
   children?: ReactNode;
@@ -17,6 +20,7 @@ type Props = {
 
 export default function AddressLayout({ children, page, address }: Props) {
   const router = useRouter();
+  const isExplorerEnabled = useFlag("block_explorer");
 
   const handleTabChange = (newValue: string) => {
     switch (newValue) {
@@ -32,6 +36,16 @@ export default function AddressLayout({ children, page, address }: Props) {
         break;
     }
   };
+
+  if (isExplorerEnabled) {
+    return (
+      <PageContainer>
+        <ExplorerAddressFrame address={address} page={page}>
+          {children}
+        </ExplorerAddressFrame>
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer>

@@ -10,8 +10,8 @@ export class UrlService {
   static transactions = () => `/transactions`;
   static transaction = (hash: string) => `/transactions/${hash}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static address = (address: string) => `/addresses/${address}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
-  static addressTransactions = (address: string) => `/addresses/${address}/transactions`;
-  static addressDeployments = (address: string) => `/addresses/${address}/deployments`;
+  static addressTransactions = (address: string) => `/addresses/${address}/transactions${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
+  static addressDeployments = (address: string) => `/addresses/${address}/deployments${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static deployment = (owner: string, dseq: string) =>
     `/addresses/${owner}/deployments/${dseq}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static validators = () => "/validators";
