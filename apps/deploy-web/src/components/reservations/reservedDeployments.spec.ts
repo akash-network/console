@@ -37,6 +37,16 @@ describe("reservedDeployments", () => {
       expect(allocateReservations([RESERVATION], [deployment("1", [])]).size).toBe(0);
     });
 
+    it("leaves out a deployment that also has a live lease on another provider, since that lease still draws from escrow", () => {
+      const leases = [lease({ provider: "akash1provider", gpuAmount: 4 }), lease({ provider: "akash1other", gpuAmount: 0 })];
+      expect(allocateReservations([RESERVATION], [deployment("1", leases)]).size).toBe(0);
+    });
+
+    it("keeps a deployment on the reservation when its lease on another provider is closed", () => {
+      const leases = [lease({ provider: "akash1provider", gpuAmount: 4 }), lease({ provider: "akash1other", state: "closed" })];
+      expect(allocateReservations([RESERVATION], [deployment("1", leases)]).get("1")?.gpuCount).toBe(4);
+    });
+
     it("leaves out a deployment whose live lease on the reserved provider runs no GPU", () => {
       expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: 0 })])]).size).toBe(0);
       expect(allocateReservations([RESERVATION], [deployment("1", [lease({ provider: "akash1provider", gpuAmount: undefined })])]).size).toBe(0);
@@ -115,6 +125,10 @@ describe("reservedDeployments", () => {
       expect(reservationProviderName(providers, "akash1other")).toBe("akash1other");
       expect(reservationProviderName([mock<ApiProviderList>({ owner: "akash1provider", hostUri: "" })], "akash1provider")).toBe("akash1provider");
       expect(reservationProviderName(undefined, "akash1provider")).toBe("akash1provider");
+    });
+
+    it("names the provider by its address when its uri can't be parsed", () => {
+      expect(reservationProviderName([mock<ApiProviderList>({ owner: "akash1provider", hostUri: "not a uri" })], "akash1provider")).toBe("akash1provider");
     });
   });
 });
