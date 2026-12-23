@@ -30,6 +30,7 @@ export class QueryKeys {
   static getAccountsKey = () => ["EXPLORER_ACCOUNTS"];
   static getAccountDistributionKey = () => ["EXPLORER_ACCOUNTS", "DISTRIBUTION"];
   static getActiveAccountsKey = (days: number) => ["EXPLORER_ACTIVE_ACCOUNTS", days];
+  static getNetworkInfoKey = () => ["EXPLORER_NETWORK_INFO"];
   static getTokensKey = () => ["EXPLORER_TOKENS"];
   static getTokenHoldersKey = (denom: string) => ["EXPLORER_TOKENS", denom, "HOLDERS"];
   static getAddressNamesKey = () => ["EXPLORER_ADDRESS_NAMES"];

@@ -43,7 +43,8 @@ describe(isActiveNavLink.name, () => {
     ["/accounts/active", "Accounts"],
     ["/addresses/akash1abc", "Accounts"],
     ["/tokens", "Tokens"],
-    ["/tokens/ibc/AB", "Tokens"]
+    ["/tokens/ibc/AB", "Tokens"],
+    ["/network", "Network"]
   ])("marks only the explorer section of %s as active", (pathname, title) => {
     expect(EXPLORER_SECTION_LINKS.filter(link => isActiveNavLink(link, pathname)).map(link => link.title)).toEqual([title]);
   });

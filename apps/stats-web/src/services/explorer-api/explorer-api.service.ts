@@ -50,6 +50,7 @@ export type ExplorerTransaction = Awaited<ReturnType<ExplorerApi["listTransactio
 export type ExplorerTransactionDetail = Awaited<ReturnType<ExplorerApi["getTransaction"]>>["data"];
 export type TransactionDaysPoint = Awaited<ReturnType<ExplorerApi["listTransactionDays"]>>["data"]["points"][number];
 export type MessageTypeCount = Awaited<ReturnType<ExplorerApi["listMessageTypes"]>>["data"][number];
+export type NetworkInfo = Awaited<ReturnType<ExplorerApi["getNetworkInfo"]>>["data"];
 export type TokenList = Awaited<ReturnType<ExplorerApi["listTokens"]>>["data"];
 export type Token = TokenList["tokens"][number];
 export type TokenHolder = Awaited<ReturnType<ExplorerApi["listTokenHolders"]>>["data"][number];
