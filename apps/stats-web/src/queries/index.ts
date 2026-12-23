@@ -2,6 +2,7 @@ export * from "./queryKeys";
 export * from "./useMarketData";
 export * from "./useDashboardData";
 export * from "./useGraphQuery";
+export * from "./useAddressQuery";
 export * from "./useBlocksQuery";
 export * from "./useTransactionsQuery";
 export * from "./useValidatorsQuery";

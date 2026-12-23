@@ -47,6 +47,14 @@ export function formatUsd(value: number | undefined, { compact = false } = {}) {
   return `$${compact ? formatCompact(value) : formatNumber(value)}`;
 }
 
+/** For what somebody holds, where the cents count. */
+export function formatUsdAmount(value: number | undefined) {
+  if (value === undefined) return EMPTY_VALUE;
+  if (value > 0 && value < 0.01) return "< $0.01";
+
+  return value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
 export function formatUsdPrice(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : `$${value.toFixed(2)}`;
 }
@@ -67,7 +75,10 @@ export function formatPercent(value: number | undefined, { signed = false } = {}
 
 /** A share from 0 to 1, as a percentage. */
 export function formatShare(share: number | undefined) {
-  return share === undefined ? EMPTY_VALUE : `${(share * 100).toFixed(2)}%`;
+  if (share === undefined) return EMPTY_VALUE;
+  if (share > 0 && share < 0.0001) return "< 0.01%";
+
+  return `${(share * 100).toFixed(2)}%`;
 }
 
 export function formatDelta(percent: number, period: string) {

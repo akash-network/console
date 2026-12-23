@@ -20,6 +20,7 @@ import {
   formatShare,
   formatShortDate,
   formatUsd,
+  formatUsdAmount,
   formatUsdPrice
 } from "./statsFormat";
 
@@ -234,6 +235,21 @@ describe("statsFormat", () => {
       expect(formatShare(0.2539)).toBe("25.39%");
       expect(formatShare(0)).toBe("0.00%");
       expect(formatShare(undefined)).toBe("—");
+    });
+
+    it("does not round a small share down to nothing", () => {
+      expect(formatShare(0.0001)).toBe("0.01%");
+      expect(formatShare(0.00009)).toBe("< 0.01%");
+    });
+  });
+
+  describe(formatUsdAmount.name, () => {
+    it("keeps the cents", () => {
+      expect(formatUsdAmount(1234.5)).toBe("$1,234.50");
+      expect(formatUsdAmount(0.01)).toBe("$0.01");
+      expect(formatUsdAmount(0.004)).toBe("< $0.01");
+      expect(formatUsdAmount(0)).toBe("$0.00");
+      expect(formatUsdAmount(undefined)).toBe("—");
     });
   });
 
