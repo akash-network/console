@@ -1,19 +1,15 @@
 import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Accounts, ActiveAccountCounts, ActiveAccountDays, Blocks, NetworkRollups, Transactions } from "@src/db/schema";
+import { Accounts, ActiveAccountCounts, ActiveAccountDays, NetworkRollups, Transactions } from "@src/db/schema";
+import type { ClosedDay } from "@src/jobs/closed-days/closed-days";
+import { listClosedDaysAfter } from "@src/jobs/closed-days/closed-days";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
 /** A first run folds the whole chain, so it commits in steps that each stay far under the writer statement timeout. */
 export const FOLD_BATCH_DAYS = 30;
-
-interface ClosedDay extends Record<string, unknown> {
-  day: string;
-  first_height: string;
-  close_height: string;
-}
 
 /** Folds the signers of every closed UTC day (a `network_rollups` row), oldest first, and counts the accounts active in the 1, 7 and 30 days up to it. */
 @singleton()
@@ -41,20 +37,8 @@ export class ActiveAccountsJob {
     }
   }
 
-  /** The first rollup need not be the chain's first day, since a replay can start the table later, so its first height comes from the block times. */
   async #nextDays(batchDays: number): Promise<ClosedDay[]> {
-    return await this.#db.execute<ClosedDay>(sql`
-      SELECT day::text, close_height,
-             COALESCE(previous_close_height + 1, (SELECT ${Blocks.height} FROM ${Blocks} WHERE ${Blocks.datetime} >= day::timestamp AT TIME ZONE 'UTC' ORDER BY ${Blocks.datetime} LIMIT 1)) AS first_height
-      FROM (
-        SELECT ${NetworkRollups.date} AS day, ${NetworkRollups.closeHeight} AS close_height,
-               lag(${NetworkRollups.closeHeight}) OVER (ORDER BY ${NetworkRollups.date}) AS previous_close_height
-        FROM ${NetworkRollups}
-      ) days
-      WHERE day > COALESCE((SELECT max(${ActiveAccountCounts.day}) FROM ${ActiveAccountCounts}), '-infinity')
-      ORDER BY day
-      LIMIT ${batchDays}
-    `);
+    return await listClosedDaysAfter(this.#db, sql`(SELECT max(${ActiveAccountCounts.day}) FROM ${ActiveAccountCounts})`, batchDays);
   }
 }
 

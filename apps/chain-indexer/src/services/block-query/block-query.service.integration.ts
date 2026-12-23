@@ -6,6 +6,8 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { BlockQueryService } from "@src/services/block-query/block-query.service";
 
+import { buildNetworkRollup } from "@test/fakes/build-network-rollup";
+
 const ALICE_PROPOSER = {
   address: "PROPOSER-A",
   operatorAddress: "akashvaloper1a",
@@ -75,7 +77,10 @@ describe(BlockQueryService.name, () => {
     const { service, db } = await setup();
     await db
       .insert(NetworkRollups)
-      .values([buildRollup({ date: "2026-08-09", closeHeight: 0, totalTxCount: 50 }), buildRollup({ date: "2026-08-10", closeHeight: 1, totalTxCount: 100 })]);
+      .values([
+        buildNetworkRollup({ date: "2026-08-09", closeHeight: 0, totalTxCount: 50 }),
+        buildNetworkRollup({ date: "2026-08-10", closeHeight: 1, totalTxCount: 100 })
+      ]);
 
     const blocks = await service.list({ limit: 1, before: 3 });
 
@@ -192,27 +197,5 @@ describe(BlockQueryService.name, () => {
 
     const service = container.resolve(BlockQueryService);
     return { service, db };
-  }
-
-  function buildRollup(input: { date: string; closeHeight: number; totalTxCount: number }): typeof NetworkRollups.$inferInsert {
-    return {
-      ...input,
-      closeAt: new Date(`${input.date}T23:59:59Z`),
-      activeLeaseCount: 0,
-      totalLeaseCount: 0,
-      dailyLeaseCount: 0,
-      activeProviderCount: 0,
-      activeCpuUnits: 0,
-      activeGpuUnits: 0,
-      activeMemoryBytes: 0,
-      activeEphemeralStorageBytes: 0,
-      activePersistentStorageBytes: 0,
-      totalUaktSpent: "0",
-      totalUusdcSpent: "0",
-      totalUactSpent: "0",
-      dailyUaktSpent: "0",
-      dailyUusdcSpent: "0",
-      dailyUactSpent: "0"
-    };
   }
 });

@@ -358,6 +358,13 @@
       "when": 1797987295733,
       "tag": "0050_active_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797992450308,
+      "tag": "0051_transaction_days",
+      "breakpoints": true
     }
   ]
 }

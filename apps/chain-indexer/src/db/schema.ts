@@ -544,6 +544,30 @@ export const AccountDistribution = cosmosSchema.table(
   t => [check("account_distribution_singleton_check", sql`${t.id} = 1`)]
 );
 
+/** The transactions of each closed UTC day; `fees` holds one coin per denom they paid in. */
+export const TransactionDays = cosmosSchema.table("transaction_days", {
+  day: date("day", { mode: "string" }).primaryKey(),
+  transactionCount: integer("transaction_count").notNull(),
+  failedCount: integer("failed_count").notNull(),
+  gasUsed: bigint("gas_used", { mode: "number" }).notNull(),
+  gasWanted: bigint("gas_wanted", { mode: "number" }).notNull(),
+  fees: jsonb("fees").$type<FeeCoin[]>().notNull()
+});
+
+/** How many of a closed UTC day's transactions held a message of a type; one with several types counts for each of them. */
+export const MessageTypeDays = cosmosSchema.table(
+  "message_type_days",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    typeId: integer("type_id")
+      .notNull()
+      .references(() => MessageTypes.id),
+    transactionCount: integer("transaction_count").notNull(),
+    failedCount: integer("failed_count").notNull()
+  },
+  t => [primaryKey({ columns: [t.day, t.typeId] })]
+);
+
 /** The accounts that signed a transaction on a UTC day, folded from the transactions once the day has closed. */
 export const ActiveAccountDays = cosmosSchema.table(
   "active_account_days",

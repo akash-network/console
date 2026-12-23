@@ -197,6 +197,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/transaction-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the transactions, failures, gas and fees per day */
+    get: operations["listTransactionDays"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/message-types": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the message types by how many transactions held one */
+    get: operations["listMessageTypes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/messages": {
     parameters: {
       query?: never;
@@ -1499,6 +1533,89 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listTransactionDays: {
+    parameters: {
+      query?: {
+        /** @description How many days back to go; a long period is folded into at most 366 points of several days each */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The closed UTC days, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * @description The first day counted; null before any day is
+               * @example 2021-03-08
+               */
+              startsOn: string | null;
+              points: {
+                /**
+                 * @description The last day the point covers
+                 * @example 2026-12-22
+                 */
+                day: string;
+                /** @description How many days the point adds up; divide by it for a daily average */
+                dayCount: number;
+                transactionCount: number;
+                failedCount: number;
+                gasUsed: number;
+                gasWanted: number;
+                /** @description The fees paid, one coin per denom; failed transactions pay theirs too */
+                fees: {
+                  denom: string;
+                  amount: string;
+                }[];
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  listMessageTypes: {
+    parameters: {
+      query?: {
+        /** @description How many of the latest counted days the recent counts cover */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every message type seen on a closed day, the most used of late first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @example /cosmos.bank.v1beta1.MsgSend */
+              type: string;
+              /** @description Transactions of every closed day that held a message of this type */
+              transactionCount: number;
+              failedCount: number;
+              /** @description Those of the latest `days` days */
+              recentTransactionCount: number;
+              recentFailedCount: number;
+            }[];
+          };
+        };
       };
     };
   };
