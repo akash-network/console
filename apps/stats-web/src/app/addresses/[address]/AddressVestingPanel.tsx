@@ -5,12 +5,14 @@ import { toReleasedShare, toVestingReleases } from "@/lib/addressHoldings/addres
 import { formatCoins } from "@/lib/coins/coins";
 import { formatDuration, formatLongDate } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
+import { useTokenUnits } from "@/queries";
 import type { AddressVesting } from "@/services/explorer-api/explorer-api.service";
 
 const CLOCK_MS = 30_000;
 
 export function AddressVestingPanel({ vesting }: { vesting: AddressVesting }) {
   const now = useNow(CLOCK_MS);
+  const units = useTokenUnits();
   const releases = toVestingReleases(vesting, now);
   const isOver = vesting.unreleased.length === 0;
 
@@ -20,8 +22,8 @@ export function AddressVestingPanel({ vesting }: { vesting: AddressVesting }) {
         <PanelTitle>Vesting</PanelTitle>
         <p className="text-xs text-muted-foreground">
           {isOver
-            ? `All ${formatCoins(vesting.original)} have been released.`
-            : `${formatCoins(vesting.unreleased)} of ${formatCoins(vesting.original)} still held back.`}{" "}
+            ? `All ${formatCoins(vesting.original, units)} have been released.`
+            : `${formatCoins(vesting.unreleased, units)} of ${formatCoins(vesting.original, units)} still held back.`}{" "}
           {!isOver && scheduleText(vesting)}
         </p>
       </div>
@@ -39,7 +41,7 @@ export function AddressVestingPanel({ vesting }: { vesting: AddressVesting }) {
               )}
             >
               <span>{formatLongDate(time)}</span>
-              <span className="font-mono tabular-nums">{formatCoins(coins)}</span>
+              <span className="font-mono tabular-nums">{formatCoins(coins, units)}</span>
               <span>{isReleased ? "Released" : `in ${formatDuration((time - now) / 1000)}`}</span>
             </li>
           ))}

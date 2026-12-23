@@ -17,7 +17,7 @@ import { formatCoin, formatCoinChange } from "@/lib/coins/coins";
 import { formatAgo, formatDateTime, formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
-import { useAddressActivity } from "@/queries";
+import { useAddressActivity, useTokenUnits } from "@/queries";
 import type { BalanceChange, BalanceChangeDirection, BalanceChangeReason } from "@/services/explorer-api/explorer-api.service";
 
 const COLUMNS =
@@ -101,6 +101,7 @@ export function ActivityPanel({ address, tokens }: { address: string; tokens: To
 }
 
 function ActivityRow({ change: { reason, counterparty, amount, denom, balanceAfter, datetime, height, txHash } }: { change: BalanceChange }) {
+  const units = useTokenUnits();
   const time = datetime && Date.parse(datetime);
 
   return (
@@ -112,10 +113,10 @@ function ActivityRow({ change: { reason, counterparty, amount, denom, balanceAft
         {counterparty && <AccountLink address={counterparty} />}
       </span>
       <span role="cell" className={cn("truncate text-right font-mono tabular-nums", !amount.startsWith("-") && "text-emerald-600 dark:text-emerald-400")}>
-        {formatCoinChange({ denom, amount })}
+        {formatCoinChange({ denom, amount }, units)}
       </span>
       <span role="cell" className="truncate text-right font-mono tabular-nums text-muted-foreground max-md:hidden">
-        {formatCoin({ denom, amount: balanceAfter })}
+        {formatCoin({ denom, amount: balanceAfter }, units)}
       </span>
       <span role="cell" title={time ? formatDateTime(time) : undefined} className="font-mono text-faint max-md:order-4 max-md:text-right">
         {time ? formatAgo(time) : "Genesis"}

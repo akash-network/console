@@ -2,12 +2,15 @@ import { formatCoin } from "@/lib/coins/coins";
 import { toMonthlyCoin } from "@/lib/leaseTotals/leaseTotals";
 import { EMPTY_VALUE, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
+import { useTokenUnits } from "@/queries";
 import type { LeaseTotal } from "@/services/explorer-api/explorer-api.service";
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_170px_90px_90px_170px] md:gap-x-5";
 const HARDWARE_LABELS = { gpu: "GPU", cpu: "CPU only" };
 
 export function LeaseTotalsTable({ label, amountLabel, totals }: { label: string; amountLabel: string; totals: LeaseTotal[] }) {
+  const units = useTokenUnits();
+
   return (
     <div role="table" aria-label={label}>
       <div
@@ -37,7 +40,7 @@ export function LeaseTotalsTable({ label, amountLabel, totals }: { label: string
               {HARDWARE_LABELS[total.hardware]}
             </span>
             <span role="cell" className="text-right font-mono tabular-nums">
-              {formatCoin({ denom: total.denom, amount: total.amount })}
+              {formatCoin({ denom: total.denom, amount: total.amount }, units)}
             </span>
             <span role="cell" className="font-mono tabular-nums text-muted-foreground md:text-right">
               {formatNumber(total.leases)}
@@ -48,7 +51,7 @@ export function LeaseTotalsTable({ label, amountLabel, totals }: { label: string
               <span className="font-sans md:hidden"> active</span>
             </span>
             <span role="cell" className={cn("text-right font-mono tabular-nums text-muted-foreground max-md:col-span-2", !monthly && "max-md:hidden")}>
-              {monthly ? formatCoin(monthly) : EMPTY_VALUE}
+              {monthly ? formatCoin(monthly, units) : EMPTY_VALUE}
               <span className="font-sans md:hidden"> per month now</span>
             </span>
           </div>

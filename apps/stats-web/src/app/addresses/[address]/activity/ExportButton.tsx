@@ -4,11 +4,13 @@ import { useMutation } from "@tanstack/react-query";
 import type { ActivityFilters } from "@/lib/addressActivity/addressActivity";
 import { collectActivity, toActivityCsv, toActivityQuery } from "@/lib/addressActivity/addressActivity";
 import { formatNumber } from "@/lib/statsFormat/statsFormat";
+import { useTokenUnits } from "@/queries";
 import { createExplorerApi } from "@/services/explorer-api/explorer-api.service";
 
 const ROWS_PER_REQUEST = 1000;
 
 export function ExportButton({ address, filters }: { address: string; filters: ActivityFilters }) {
+  const units = useTokenUnits();
   const {
     mutate: downloadCsv,
     data: result,
@@ -21,7 +23,7 @@ export function ExportButton({ address, filters }: { address: string; filters: A
       const { changes, isCut } = await collectActivity(
         async before => (await api.listAddressBalanceHistory({ address, ...query, before, limit: ROWS_PER_REQUEST })).data
       );
-      saveFile(`${address}-activity.csv`, toActivityCsv(changes));
+      saveFile(`${address}-activity.csv`, toActivityCsv(changes, units));
       return { count: changes.length, isCut };
     }
   });

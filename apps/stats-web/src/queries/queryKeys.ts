@@ -30,6 +30,8 @@ export class QueryKeys {
   static getAccountsKey = () => ["EXPLORER_ACCOUNTS"];
   static getAccountDistributionKey = () => ["EXPLORER_ACCOUNTS", "DISTRIBUTION"];
   static getActiveAccountsKey = (days: number) => ["EXPLORER_ACTIVE_ACCOUNTS", days];
+  static getTokensKey = () => ["EXPLORER_TOKENS"];
+  static getTokenHoldersKey = (denom: string) => ["EXPLORER_TOKENS", denom, "HOLDERS"];
   static getAddressNamesKey = () => ["EXPLORER_ADDRESS_NAMES"];
   static getExplorerBlocksKey = (before: number | undefined) => ["EXPLORER_BLOCKS", "PAGE", before];
   static getBlockStatsKey = () => ["EXPLORER_BLOCKS", "STATS"];

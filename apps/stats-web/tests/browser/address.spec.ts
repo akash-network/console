@@ -9,7 +9,7 @@ test.describe("Address", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: HOLDER })).toBeVisible();
     await expect(page.getByText("Vesting account")).toBeVisible();
-    await expect(panel(page, "Total value")).toContainText("$355.00");
+    await expect(panel(page, "Total value")).toContainText("$365.50");
     await expect(panel(page, "Total value")).toContainText("Leaves out the tokens without a known price.");
     await expect(panel(page, "Total value").getByRole("link", { name: "30,074,275" })).toHaveAttribute("href", /\/blocks\/30074275/);
 
@@ -30,13 +30,23 @@ test.describe("Address", () => {
     await page.goto(`/addresses/${HOLDER}`);
 
     await expect(panel(page, "Total value")).toContainText("Total value—");
-    await expect(panel(page, "Tokens").getByRole("listitem")).toHaveText(["ACT5 ACT$5.00", "ibc/unknownu…nknown1,234", "AKT1,000 AKT"]);
+    await expect(panel(page, "Tokens").getByRole("listitem")).toHaveText([
+      "ATOM via Osmosis2.5 ATOM$10.50",
+      "ACT5 ACT$5.00",
+      "ibc/0FF00FF0…F00FF01,234",
+      "AKT1,000 AKT"
+    ]);
   });
 
   test("lists every token, the most valuable first", async ({ page }) => {
     await page.goto(`/addresses/${HOLDER}`);
 
-    await expect(panel(page, "Tokens").getByRole("listitem")).toHaveText(["AKT1,000 AKT$350.00", "ACT5 ACT$5.00", "ibc/unknownu…nknown1,234"]);
+    await expect(panel(page, "Tokens").getByRole("listitem")).toHaveText([
+      "AKT1,000 AKT$350.00",
+      "ATOM via Osmosis2.5 ATOM$10.50",
+      "ACT5 ACT$5.00",
+      "ibc/0FF00FF0…F00FF01,234"
+    ]);
   });
 
   test("lists the validators it stakes with, more on request", async ({ page }) => {

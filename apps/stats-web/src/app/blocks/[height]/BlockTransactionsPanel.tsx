@@ -8,6 +8,7 @@ import { formatCoins } from "@/lib/coins/coins";
 import { formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
+import { useTokenUnits } from "@/queries";
 import type { ExplorerBlock } from "@/services/explorer-api/explorer-api.service";
 
 const COLUMNS = "grid grid-cols-[96px_minmax(0,1fr)_60px] gap-x-3 sm:grid-cols-[110px_minmax(0,1fr)_80px_130px_130px] sm:gap-x-5";
@@ -16,6 +17,7 @@ const COLUMNS = "grid grid-cols-[96px_minmax(0,1fr)_60px] gap-x-3 sm:grid-cols-[
 const ROWS_PER_STEP = 50;
 
 export function BlockTransactionsPanel({ transactions }: { transactions: ExplorerBlock["transactions"] }) {
+  const units = useTokenUnits();
   const [rowCount, setRowCount] = useState(ROWS_PER_STEP);
 
   return (
@@ -51,7 +53,7 @@ export function BlockTransactionsPanel({ transactions }: { transactions: Explore
                 {formatNumber(gasUsed)}
               </span>
               <span role="cell" className="text-right tabular-nums max-sm:hidden">
-                {formatCoins(fee) || "None"}
+                {formatCoins(fee, units) || "None"}
               </span>
             </div>
           ))}

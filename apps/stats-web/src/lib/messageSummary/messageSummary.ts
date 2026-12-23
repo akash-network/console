@@ -17,6 +17,7 @@ export type SummaryPart =
   | { kind: "deployment"; owner: string; dseq: string }
   | { kind: "proposal"; id: number }
   | { kind: "coins"; coins: Coin[] }
+  | { kind: "arrivedToken"; amount: string; path: string }
   | { kind: "code"; text: string };
 
 type Fragment = SummaryPart | SummaryPart[] | undefined;
@@ -198,7 +199,7 @@ function quote(value: unknown): string | undefined {
   return content && `“${shorten(content)}”`;
 }
 
-function shorten(content: string) {
+export function shorten(content: string) {
   return content.length > MAX_QUOTED_LENGTH ? `${content.slice(0, MAX_QUOTED_LENGTH)}…` : content;
 }
 
@@ -278,20 +279,26 @@ function contractMethod(data: MessageData): string | undefined {
 function packetTransfer(data: MessageData, direction: "arriving" | "sent") {
   const akashPort = readPath(data, direction === "sent" ? "packet.sourcePort" : "packet.destinationPort");
   const transfer = akashPort === "transfer" ? parseBase64Json(readPath(data, "packet.data")) : undefined;
-  const returnPath = direction === "sent" ? "" : `${readPath(data, "packet.sourcePort")}/${readPath(data, "packet.sourceChannel")}/`;
+  const denom = text(readPath(transfer, "denom"));
+  const path = direction === "sent" ? denom : denom && pathOnAkash(denom, data);
 
-  return { tokens: transferredCoins(transfer, returnPath), sender: readPath(transfer, "sender"), receiver: readPath(transfer, "receiver") };
+  return { tokens: transferredTokens(path, readPath(transfer, "amount")), sender: readPath(transfer, "sender"), receiver: readPath(transfer, "receiver") };
 }
 
-/** Another chain can call its own token `uakt`, so only a token that is Akash's own, or returns the way it left, goes by its symbol here. */
-function transferredCoins(transfer: unknown, returnPath: string): SummaryPart[] | undefined {
-  const [path, amount] = [text(readPath(transfer, "denom")), text(readPath(transfer, "amount"))];
-  const coin = { denom: path?.slice(returnPath.length), amount };
-  if (!path || !isCoin(coin)) return undefined;
+/** A token that goes back the way it came loses that step of its path, and any other gains one, so nothing else can end up as plain `uakt`. */
+function pathOnAkash(denom: string, data: MessageData): string {
+  const returnPath = `${readPath(data, "packet.sourcePort")}/${readPath(data, "packet.sourceChannel")}/`;
 
-  return path.startsWith(returnPath) && !coin.denom.includes("/")
-    ? [{ kind: "coins", coins: [coin] }]
-    : [`${coin.amount} of another chain's token `, { kind: "code", text: shorten(path) }];
+  return denom.startsWith(returnPath)
+    ? denom.slice(returnPath.length)
+    : `${readPath(data, "packet.destinationPort")}/${readPath(data, "packet.destinationChannel")}/${denom}`;
+}
+
+function transferredTokens(path: string | undefined, amount: unknown): SummaryPart | undefined {
+  const coin = { denom: path, amount };
+  if (!isCoin(coin)) return undefined;
+
+  return coin.denom.includes("/") ? { kind: "arrivedToken", amount: coin.amount, path: coin.denom } : { kind: "coins", coins: [coin] };
 }
 
 /** For a packet the chain did not act on, often because another relayer was first: nothing then vouches for what the packet says. */

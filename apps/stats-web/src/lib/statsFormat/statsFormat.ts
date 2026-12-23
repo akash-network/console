@@ -64,6 +64,13 @@ export function formatUsdPrice(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : `$${value.toFixed(2)}`;
 }
 
+/** Many tokens are worth a small part of a cent, so a price keeps its first digits wherever they start. */
+export function formatTokenPrice(value: number | undefined) {
+  if (value === undefined) return EMPTY_VALUE;
+
+  return value < 1 ? `$${value.toLocaleString("en-US", { maximumSignificantDigits: 4 })}` : formatUsdAmount(value);
+}
+
 export function formatBytes(value: number | undefined) {
   if (value === undefined) return EMPTY_VALUE;
 
