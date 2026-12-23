@@ -1,9 +1,8 @@
 "use client";
-import { Link } from "@/components/Link/Link";
+import { AccountLink } from "@/components/AccountLink";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
 import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
-import { EMPTY_VALUE, formatAddress, formatAkt, formatShare } from "@/lib/statsFormat/statsFormat";
-import { UrlService } from "@/lib/urlUtils";
+import { EMPTY_VALUE, formatAkt, formatShare } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
 import { useValidatorDelegators } from "@/queries";
 import type { ValidatorDetail } from "@/services/explorer-api/explorer-api.service";
@@ -40,9 +39,7 @@ export function ValidatorDelegatorsPanel({ validator: { operatorAddress, account
                 {index + 1}
               </span>
               <span role="cell" className="truncate">
-                <Link href={UrlService.address(address)} title={address}>
-                  {formatAddress(address)}
-                </Link>
+                <AccountLink address={address} />
                 {address === accountAddress && <span className="ml-2 font-sans text-[11px] text-muted-foreground">the validator itself</span>}
               </span>
               <span role="cell" className="text-right tabular-nums">

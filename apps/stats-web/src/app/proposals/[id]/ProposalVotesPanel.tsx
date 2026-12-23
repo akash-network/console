@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel } from "@/components/stats/Panel";
 import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
@@ -121,9 +122,7 @@ function AccountVotes({ proposalId, isOpen, option }: { proposalId: number; isOp
         {votes.map(vote => (
           <div key={vote.voter} role="row" className={cn(ACCOUNT_COLUMNS, "items-center border-b border-muted py-2.5 text-xs")}>
             <span role="cell" className="truncate font-mono">
-              <Link href={UrlService.address(vote.voter)} title={vote.voter}>
-                {formatAddress(vote.voter)}
-              </Link>
+              <AccountLink address={vote.voter} />
             </span>
             <VoteCells vote={vote} />
           </div>

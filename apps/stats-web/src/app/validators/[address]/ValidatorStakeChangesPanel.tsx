@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 
+import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
 import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
@@ -82,9 +83,7 @@ function StakeChangeRow({ change }: { change: StakeChange }) {
         )}
       </span>
       <span role="cell" className="truncate font-mono max-md:order-3">
-        <Link href={UrlService.address(delegator)} title={delegator}>
-          {formatAddress(delegator)}
-        </Link>
+        <AccountLink address={delegator} />
       </span>
       <span role="cell" className="text-right font-mono tabular-nums">
         {formatAktChange(signedStakeChange(change))}
