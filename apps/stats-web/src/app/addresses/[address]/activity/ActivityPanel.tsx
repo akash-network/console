@@ -6,6 +6,7 @@ import { ExportButton } from "./ExportButton";
 
 import { AccountLink } from "@/components/AccountLink";
 import { Link } from "@/components/Link/Link";
+import { DayRangeFilter } from "@/components/stats/DayRangeFilter";
 import { FilterSelect } from "@/components/stats/FilterSelect";
 import { LoadError, Panel, PanelTitle } from "@/components/stats/Panel";
 import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
@@ -21,7 +22,6 @@ import type { BalanceChange, BalanceChangeDirection, BalanceChangeReason } from 
 
 const COLUMNS =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_72px_104px] md:gap-x-5";
-const DATE_INPUT = "h-8 rounded-md border bg-card px-2.5 text-xs outline-none focus:border-akash focus:ring-[3px] focus:ring-akash/20 dark:[color-scheme:dark]";
 
 export function ActivityPanel({ address, tokens }: { address: string; tokens: TokenOption[] }) {
   const [filters, setFilters] = useState<ActivityFilters>({});
@@ -59,25 +59,7 @@ export function ActivityPanel({ address, tokens }: { address: string; tokens: To
           value={filters.denom ?? ""}
           onChange={denom => applyFilter({ denom: denom || undefined })}
         />
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input
-            type="date"
-            aria-label="From day"
-            max={filters.lastDay}
-            value={filters.firstDay ?? ""}
-            onChange={event => applyFilter({ firstDay: event.target.value || undefined })}
-            className={DATE_INPUT}
-          />
-          to
-          <input
-            type="date"
-            aria-label="To day"
-            min={filters.firstDay}
-            value={filters.lastDay ?? ""}
-            onChange={event => applyFilter({ lastDay: event.target.value || undefined })}
-            className={DATE_INPUT}
-          />
-        </span>
+        <DayRangeFilter firstDay={filters.firstDay} lastDay={filters.lastDay} onChange={applyFilter} />
       </div>
 
       {!changes && isError && <LoadError subject="the activity" onRetry={() => refetch()} />}

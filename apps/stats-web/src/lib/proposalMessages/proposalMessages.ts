@@ -14,17 +14,6 @@ const SpendSchema = z.object({ recipient: z.string(), amount: z.array(z.object({
 const UpgradeSchema = z.object({ plan: z.object({ name: z.string(), height: z.string() }) });
 const ParameterChangesSchema = z.object({ changes: z.array(z.object({ subspace: z.string(), key: z.string(), value: z.string() })) });
 
-/** Turns `/cosmos.distribution.v1beta1.MsgCommunityPoolSpend` into `Community pool spend`. */
-export function messageTypeLabel(typeUrl: string) {
-  const name = typeUrl
-    .slice(typeUrl.lastIndexOf(".") + 1)
-    .replace(/^Msg/, "")
-    .replace(/Proposal$/, "");
-  const words = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase();
-
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /** What a message asks for, for the kinds of messages most proposals carry; the others are only shown raw. */
 export function toRequestedChanges({ content }: ProposalMessage): RequestedChange[] {
   const { data: spend } = SpendSchema.safeParse(content);

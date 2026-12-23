@@ -3,9 +3,9 @@ import { useState } from "react";
 import { Link } from "@/components/Link/Link";
 import { Panel, PanelTitle } from "@/components/stats/Panel";
 import { ShowMoreButton } from "@/components/stats/ShowMoreButton";
-import { messageTypeName } from "@/lib/chainActivity/chainActivity";
+import { TransactionResultLabel, TransactionType } from "@/components/transactions/TransactionCells";
 import { formatCoins } from "@/lib/coins/coins";
-import { EMPTY_VALUE, formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
+import { formatHash, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 import type { ExplorerBlock } from "@/services/explorer-api/explorer-api.service";
@@ -41,12 +41,11 @@ export function BlockTransactionsPanel({ transactions }: { transactions: Explore
               <span role="cell" title={hash}>
                 <Link href={UrlService.transaction(hash)}>{formatHash(hash)}</Link>
               </span>
-              <span role="cell" className="truncate font-sans text-[13px]" title={messages.map(({ type }) => messageTypeName(type)).join(", ")}>
-                {messages.length > 0 ? messageTypeName(messages[0].type) : EMPTY_VALUE}
-                {messages.length > 1 && <span className="text-faint"> +{messages.length - 1}</span>}
+              <span role="cell" className="truncate">
+                <TransactionType messages={messages} />
               </span>
-              <span role="cell" title={error ?? undefined} className={code === 0 ? "text-muted-foreground" : "text-akash"}>
-                {code === 0 ? "Success" : "Failed"}
+              <span role="cell">
+                <TransactionResultLabel code={code} error={error} />
               </span>
               <span role="cell" className="text-right tabular-nums text-muted-foreground max-sm:hidden">
                 {formatNumber(gasUsed)}

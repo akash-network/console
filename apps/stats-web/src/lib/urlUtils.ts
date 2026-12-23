@@ -1,4 +1,6 @@
 import type { ProposalFilters } from "@/lib/proposals";
+import type { TransactionFilters } from "@/lib/transactionFilters/transactionFilters";
+import { toTransactionSearchParams } from "@/lib/transactionFilters/transactionFilters";
 import { networkStore } from "@/store/network.store";
 
 export class UrlService {
@@ -7,7 +9,8 @@ export class UrlService {
   static providerGraph = (snapshot: string) => `/provider-graph/${snapshot}`;
   static blocks = (page: { before?: number } = {}) => `/blocks${appendSearchParams(page)}`;
   static block = (height: number) => `/blocks/${height}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
-  static transactions = () => `/transactions`;
+  static transactions = (filters: TransactionFilters = {}) => `/transactions${appendSearchParams(toTransactionSearchParams(filters))}`;
+  static transactionTrends = () => "/transactions/trends";
   static transaction = (hash: string) => `/transactions/${hash}${appendSearchParams({ network: networkStore.selectedNetworkId })}`;
   static accounts = () => "/accounts";
   static activeAccounts = () => "/accounts/active";

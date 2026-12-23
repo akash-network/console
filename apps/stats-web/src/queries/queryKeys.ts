@@ -35,6 +35,9 @@ export class QueryKeys {
   static getBlockStatsKey = () => ["EXPLORER_BLOCKS", "STATS"];
   static getExplorerBlockKey = (height: number) => ["EXPLORER_BLOCKS", height];
   static getBlockSignaturesKey = (height: number) => ["EXPLORER_BLOCKS", height, "SIGNATURES"];
+  static getExplorerTransactionsKey = (query: object) => ["EXPLORER_TRANSACTIONS", query];
+  static getTransactionDaysKey = (days: number) => ["EXPLORER_TRANSACTION_DAYS", days];
+  static getMessageTypesKey = (days: number) => ["EXPLORER_MESSAGE_TYPES", days];
   static getProposalsKey = (input: object) => ["PROPOSALS", input];
   static getProposalKey = (id: number) => ["PROPOSALS", id];
   static getProposalVotesKey = (id: number, option: string | undefined) => ["PROPOSALS", id, "VOTES", option];

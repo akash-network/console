@@ -3,13 +3,11 @@ import { BlockFactsPanel } from "./BlockFactsPanel";
 import { BlockSignaturesPanel } from "./BlockSignaturesPanel";
 import { BlockTransactionsPanel } from "./BlockTransactionsPanel";
 
-import { Link } from "@/components/Link/Link";
+import { PageLink } from "@/components/stats/PageLink";
 import { Eyebrow, LoadError } from "@/components/stats/Panel";
 import { formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
 import { useBlockStats, useExplorerBlock } from "@/queries";
-
-const STEP_LINK = "rounded-md border bg-nested px-3 py-2 text-xs font-medium leading-none text-muted-foreground hover:text-foreground hover:no-underline";
 
 export function ExplorerBlockView({ height }: { height: number }) {
   const { data: block, isError, refetch } = useExplorerBlock(height);
@@ -24,16 +22,8 @@ export function ExplorerBlockView({ height }: { height: number }) {
           <h1 className="text-2xl font-semibold leading-tight tracking-[-0.025em]">Block {formatNumber(height)}</h1>
         </div>
         <nav aria-label="Nearby blocks" className="flex gap-2">
-          {height > 1 && (
-            <Link href={UrlService.block(height - 1)} className={STEP_LINK}>
-              Previous
-            </Link>
-          )}
-          {hasNext && (
-            <Link href={UrlService.block(height + 1)} className={STEP_LINK}>
-              Next
-            </Link>
-          )}
+          {height > 1 && <PageLink href={UrlService.block(height - 1)}>Previous</PageLink>}
+          {hasNext && <PageLink href={UrlService.block(height + 1)}>Next</PageLink>}
         </nav>
       </header>
 

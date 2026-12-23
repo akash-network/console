@@ -3,6 +3,7 @@ import { ADDRESS_RESPONSES } from "./addresses";
 import { BLOCK_RESPONSES } from "./blocks";
 import { LATEST_BLOCK_TIME, LATEST_HEIGHT, PROPOSER, SECONDS_PER_BLOCK, TRANSACTION_HASH } from "./chain";
 import { PROPOSAL_RESPONSES } from "./proposals";
+import { TRANSACTION_RESPONSES } from "./transactions";
 import { EXPLORER_VALIDATOR_RESPONSES } from "./validators";
 
 import type { Block, BlockDetail, DashboardData, MarketData, TransactionDetail, ValidatorSummaryDetail } from "@/types";
@@ -121,6 +122,7 @@ export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchPar
   ...ADDRESS_RESPONSES,
   ...BLOCK_RESPONSES,
   ...PROPOSAL_RESPONSES,
+  ...TRANSACTION_RESPONSES,
   ...EXPLORER_VALIDATOR_RESPONSES,
   "/unleash": { toggles: [{ name: "block_explorer", enabled: true, impressionData: false, variant: { name: "disabled", enabled: false } }] },
   "/v1/blockchain-status": { isBlockchainReachable: true, latestBlockHeight: LATEST_HEIGHT },
