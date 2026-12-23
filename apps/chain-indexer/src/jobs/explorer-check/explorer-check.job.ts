@@ -1,9 +1,11 @@
 import { inject, singleton } from "tsyringe";
 
 import { BalancesCheck } from "@src/jobs/explorer-check/balances.check";
+import { BlocksCheck } from "@src/jobs/explorer-check/blocks.check";
 import type { CheckDifference, ExplorerCheck } from "@src/jobs/explorer-check/explorer-check";
 import { ProposalsCheck } from "@src/jobs/explorer-check/proposals.check";
 import { StakeCheck } from "@src/jobs/explorer-check/stake.check";
+import { TransfersCheck } from "@src/jobs/explorer-check/transfers.check";
 import { ValidatorPowerCheck } from "@src/jobs/explorer-check/validator-power.check";
 import { VotesCheck } from "@src/jobs/explorer-check/votes.check";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -25,9 +27,11 @@ export class ExplorerCheckJob {
     @inject(ProposalsCheck) proposals: ProposalsCheck,
     @inject(VotesCheck) votes: VotesCheck,
     @inject(ValidatorPowerCheck) validatorPower: ValidatorPowerCheck,
+    @inject(BlocksCheck) blocks: BlocksCheck,
+    @inject(TransfersCheck) transfers: TransfersCheck,
     @inject(LoggerService) logger: LoggerService
   ) {
-    this.#checks = [balances, stake, proposals, votes, validatorPower];
+    this.#checks = [balances, stake, proposals, votes, validatorPower, blocks, transfers];
     this.#logger = logger;
     this.#logger.setContext("EXPLORER_CHECK");
   }
