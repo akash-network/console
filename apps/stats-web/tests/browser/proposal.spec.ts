@@ -60,7 +60,8 @@ test.describe("Proposal", () => {
     await expect(description.getByRole("link", { name: "Discussion" })).toHaveAttribute("rel", "noopener noreferrer nofollow");
     await expect(description.getByRole("link", { name: "Image: Chart" })).toHaveAttribute("href", "https://tracker.example/chart.png");
     await expect(description.getByText("free tokens")).not.toHaveAttribute("href", /javascript/);
-    await expect(description.locator("img, iframe, video, script")).toHaveCount(0);
+    await expect(description.getByRole("link", { name: "Image: Wide chart" })).toHaveAttribute("href", "https://tracker.example/narrow.png");
+    await expect(description.locator("img, picture, source, iframe, video, script")).toHaveCount(0);
     await expect(page).toHaveTitle(/Proposal #/);
     expect(requestsToAuthor).toEqual([]);
   });
