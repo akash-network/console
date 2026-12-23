@@ -159,7 +159,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
               </p>
               {reservationDeploy && (
                 <p className="mt-2 text-[13px] text-muted-foreground">
-                  Deploying to <span className="font-semibold text-foreground">{describeHardware(reservationDeploy.reservation)} reservation</span>
+                  On your <span className="font-semibold text-foreground">{describeHardware(reservationDeploy.reservation)} reservation</span>
                 </p>
               )}
               <d.DeployTargetChip target={deployTarget} onChoose={chooseDeployTarget} />

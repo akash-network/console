@@ -263,7 +263,8 @@ describe(NewDeploymentPage.name, () => {
     it("says which reservation it deploys to and that everything runs on reserved GPUs", () => {
       setup({ reservationDeploy: aReservationDeploy() });
 
-      expect(screen.getByText("8× H100 reservation")).toBeInTheDocument();
+      expect(screen.getByText("8× H100 reservation").parentElement).toHaveTextContent("On your 8× H100 reservation");
+      expect(screen.queryByText(/Deploying to/)).not.toBeInTheDocument();
       expect(screen.getByText(/Everything runs on your reserved GPUs\./)).toBeInTheDocument();
       expect(screen.queryByText(/Everything is editable in the next step\./)).not.toBeInTheDocument();
     });
