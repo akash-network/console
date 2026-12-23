@@ -60,6 +60,10 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, capacityForReservationId
   const reservationToExtend = isReservationsEnabled
     ? reservations?.find(({ id, endsAt }) => id === capacityForReservationId && !hasEnded(endsAt, now))
     : undefined;
+  const startRequest = () => {
+    setIsExtendingReservation(false);
+    setIsRequesting(true);
+  };
   const newestFirst = [...(requests ?? [])].sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 
   return (
@@ -68,7 +72,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, capacityForReservationId
       <d.SettingsLayout
         title="GPU requests"
         description="Hardware your organization asked us to source, and where each request stands."
-        headerActions={newestFirst.length > 0 && <NewRequestButton onClick={() => setIsRequesting(true)} />}
+        headerActions={newestFirst.length > 0 && <NewRequestButton onClick={startRequest} />}
       >
         {isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -91,7 +95,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, capacityForReservationId
               When no provider has the hardware you need, send us a request. We&apos;ll source it and show its progress here.
             </p>
             <div className="mt-2">
-              <NewRequestButton onClick={() => setIsRequesting(true)} />
+              <NewRequestButton onClick={startRequest} />
             </div>
           </div>
         )}

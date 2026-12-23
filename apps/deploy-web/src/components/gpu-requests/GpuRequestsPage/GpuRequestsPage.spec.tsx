@@ -146,6 +146,20 @@ describe(GpuRequestsPage.name, () => {
     expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
   });
 
+  it("opens one request at a time when New request is clicked before the reservation to extend loads", async () => {
+    const { GpuQuoteRequestFlow, loadReservations } = setup({
+      capacityForReservationId: "reservation-1",
+      reservations: undefined,
+      requests: [buildHardwareRequest()]
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "New request" }));
+    loadReservations([RESERVATION]);
+
+    expect(screen.getAllByText("GPU quote request")).toHaveLength(1);
+    expect(GpuQuoteRequestFlow).not.toHaveBeenCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
+  });
+
   function setup(input: {
     capacityForReservationId?: string;
     reservations?: TeamReservation[];
@@ -158,6 +172,7 @@ describe(GpuRequestsPage.name, () => {
     requestId?: string;
     isSignedOut?: boolean;
   }) {
+    const loaded = { reservations: input.reservations };
     const GpuRequestCard = vi.fn<typeof DEPENDENCIES.GpuRequestCard>(() => null);
     const WithdrawGpuRequestDialog = vi.fn<typeof DEPENDENCIES.WithdrawGpuRequestDialog>(() => <div>Withdraw dialog</div>);
     const GpuQuoteRequestFlow = vi.fn<typeof DEPENDENCIES.GpuQuoteRequestFlow>(() => <div>GPU quote request</div>);
@@ -176,7 +191,7 @@ describe(GpuRequestsPage.name, () => {
       WithdrawGpuRequestDialog,
       GpuAlertsSection,
       useFlag: flag => (flag === "gpu_availability_alerts" ? !!input.isAlertsEnabled : flag === "reservations" && (input.isReservationsEnabled ?? true)),
-      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: input.reservations }),
+      useTeamReservationsQuery: () => mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>({ data: loaded.reservations }),
       useNow: () => new Date("2026-12-18T12:00:00.000Z"),
       useUser: () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: input.isSignedOut ? undefined : { id: "me" } }),
       useActiveOrganization: () =>
@@ -191,9 +206,14 @@ describe(GpuRequestsPage.name, () => {
         })
     });
 
-    render(<GpuRequestsPage requestId={input.requestId} capacityForReservationId={input.capacityForReservationId} dependencies={dependencies} />);
+    const page = () => <GpuRequestsPage requestId={input.requestId} capacityForReservationId={input.capacityForReservationId} dependencies={dependencies} />;
+    const { rerender } = render(page());
+    const loadReservations = (reservations: TeamReservation[]) => {
+      loaded.reservations = reservations;
+      rerender(page());
+    };
 
-    return { GpuAlertsSection, GpuRequestCard, GpuQuoteRequestFlow, SettingsLayout, WithdrawGpuRequestDialog };
+    return { GpuAlertsSection, GpuRequestCard, GpuQuoteRequestFlow, SettingsLayout, WithdrawGpuRequestDialog, loadReservations };
   }
 });
 
