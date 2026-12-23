@@ -34,6 +34,8 @@ export const MAX_EXPORTED_CHANGES = 10_000;
 const MAX_EXPORT_REQUESTS = 40;
 
 const DAY_MS = 86_400_000;
+/** A date input also accepts years of six digits, which `Date` parses differently or not at all. */
+const MAX_DAY = "9999-12-30";
 const SYMBOL_DECIMALS = 6;
 const CSV_HEADER = ["Time (UTC)", "Block", "Transaction", "Type", "Amount", "Token", "Balance after", "Other account"];
 
@@ -43,9 +45,13 @@ export function toActivityQuery({ denom, reason, direction, firstDay, lastDay }:
     denom,
     reason,
     direction,
-    from: firstDay && new Date(firstDay).toISOString(),
-    to: lastDay && new Date(Date.parse(lastDay) + DAY_MS).toISOString()
+    from: firstDay && new Date(toParsableDay(firstDay)).toISOString(),
+    to: lastDay && new Date(Date.parse(toParsableDay(lastDay)) + DAY_MS).toISOString()
   };
+}
+
+function toParsableDay(day: string) {
+  return day.length > MAX_DAY.length ? MAX_DAY : day;
 }
 
 /** Reads page after page until the activity ends or the file is full, and tells which of the two it was. */

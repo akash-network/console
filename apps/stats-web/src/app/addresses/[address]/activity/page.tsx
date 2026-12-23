@@ -4,11 +4,23 @@ import AddressLayout from "../AddressLayout";
 import { AddressActivityView } from "./AddressActivityView";
 
 import { FeatureGate } from "@/components/FeatureGate/FeatureGate";
+import { UrlService } from "@/lib/urlUtils";
 
 type AddressActivityPageProps = { params: Promise<{ address: string }> };
 
 export async function generateMetadata({ params }: AddressActivityPageProps): Promise<Metadata> {
-  return { title: `Balance and activity of ${(await params).address}` };
+  const { address } = await params;
+  const url = `https://stats.akash.network${UrlService.addressActivity(address)}`;
+
+  return {
+    title: `Balance and activity of ${address}`,
+    alternates: {
+      canonical: url
+    },
+    openGraph: {
+      url
+    }
+  };
 }
 
 export default async function AddressActivityPage({ params }: AddressActivityPageProps) {

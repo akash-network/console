@@ -18,6 +18,13 @@ describe(toActivityQuery.name, () => {
   it("leaves out what is not filtered", () => {
     expect(toActivityQuery({})).toEqual({});
   });
+
+  it("takes every day a date input accepts", () => {
+    expect(toActivityQuery({ firstDay: "275760-09-13", lastDay: "275760-09-13" })).toEqual({
+      from: "9999-12-30T00:00:00.000Z",
+      to: "9999-12-31T00:00:00.000Z"
+    });
+  });
 });
 
 describe(collectActivity.name, () => {
