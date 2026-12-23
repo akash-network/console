@@ -44,6 +44,7 @@ describe(ReservationUnavailableNotice.name, () => {
   function setup(input: { isEnabled?: boolean; isDeniedToRole?: boolean; isError?: boolean; reservations?: TeamReservation[] }) {
     const dependencies: typeof DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
+      useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isError: false }),
       useRequestedReservationId: () => ACTIVE.id,
       useDraftId: () => undefined,
       useTeamReservationsQuery: () =>

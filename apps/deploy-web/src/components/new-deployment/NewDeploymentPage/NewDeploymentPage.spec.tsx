@@ -300,6 +300,13 @@ describe(NewDeploymentPage.name, () => {
       expect(push).toHaveBeenLastCalledWith(UrlService.configureDeployment({ vm: true, reservation: "r1" }));
     });
 
+    it("hides the Git repository card, which can't deploy on a reservation", () => {
+      setup({ reservationDeploy: aReservationDeploy(), requestedReservation: { id: "r1", isPending: false }, isGitDeploymentsEnabled: true });
+
+      expect(screen.queryByRole("button", { name: "Deploy a Git repository" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Bring your own container" })).toBeInTheDocument();
+    });
+
     it("carries the reservation into configure while it is still loading", async () => {
       const { push } = setup({ requestedReservation: { id: "r1", isPending: true } });
 
@@ -506,6 +513,7 @@ describe(NewDeploymentPage.name, () => {
     const page = <NewDeploymentPage dependencies={dependencies} />;
     const reservationDependencies: typeof RESERVATION_DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && !!input.reservationsProvider?.isFlagOn,
+      useActiveOrganization: () => mock<ReturnType<typeof RESERVATION_DEPENDENCIES.useActiveOrganization>>({ isError: false }),
       useRequestedReservationId: () => ACTIVE_RESERVATION.id,
       useDraftId: () => undefined,
       useTeamReservationsQuery: () =>

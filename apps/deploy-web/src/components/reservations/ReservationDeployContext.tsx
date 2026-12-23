@@ -5,6 +5,7 @@ import { useWatch } from "react-hook-form";
 import type { ReadonlyURLSearchParams } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
@@ -43,7 +44,7 @@ const ReservationDeployContext = createContext<ReservationDeploy | null>(null);
 const UnavailableReservationContext = createContext<UnavailableReservation | null>(null);
 const RequestedReservationContext = createContext<RequestedReservation | null>(null);
 
-export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useRequestedReservationId, useDraftId, useNow };
+export const DEPENDENCIES = { useFlag, useActiveOrganization, useTeamReservationsQuery, useRequestedReservationId, useDraftId, useNow };
 
 type Props = { children: ReactNode; dependencies?: typeof DEPENDENCIES };
 
@@ -60,6 +61,7 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
   const current = retainedReservation(retained, requestedId, draftId);
   if (current !== retained) setRetained(current);
   const reservationId = current?.id;
+  const { isError: membershipsFailed } = d.useActiveOrganization();
   const { data: reservations, isError, isDeniedToRole } = d.useTeamReservationsQuery();
   const now = d.useNow();
   const [chosenAddress, setChosenAddress] = useState<string>();
@@ -67,7 +69,7 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
     isEnabled && reservationId ? reservations?.find(candidate => candidate.id === reservationId && isReservationActive(candidate, now)) : undefined;
 
   const value = reservation ? { reservation, providers: mockReservedProviders([reservation]), chosenAddress, chooseProvider: setChosenAddress } : null;
-  const unavailableReason = isDeniedToRole ? "denied" : isError ? "failed" : reservations ? "not-found" : undefined;
+  const unavailableReason = isDeniedToRole ? "denied" : isError || membershipsFailed ? "failed" : reservations ? "not-found" : undefined;
   const unavailable: UnavailableReservation | null =
     isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
   const requested: RequestedReservation | null = isEnabled && reservationId ? { id: reservationId, isPending: !reservation && !unavailableReason } : null;
