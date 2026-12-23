@@ -26,7 +26,11 @@ import type {
   PaymentMethodSourceHandle
 } from "@src/components/billing-usage/AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
 import { AddCreditsNewPaymentMethodFields } from "@src/components/billing-usage/AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
-import { AddCreditsWalletButton, type WalletPaymentSource } from "@src/components/billing-usage/AddCreditsWalletButton/AddCreditsWalletButton";
+import {
+  AddCreditsWalletButton,
+  PAYMENTS_PAUSED_CODE,
+  type WalletPaymentSource
+} from "@src/components/billing-usage/AddCreditsWalletButton/AddCreditsWalletButton";
 import { FirstPurchaseBonusAlert } from "@src/components/billing-usage/FirstPurchaseBonusAlert/FirstPurchaseBonusAlert";
 import { getPaymentMethodDisplay } from "@src/components/shared/PaymentMethodCard/PaymentMethodCard";
 import { ThreeDSecurePopup } from "@src/components/shared/PaymentMethodForm/ThreeDSecurePopup";
@@ -56,8 +60,6 @@ const CARD_ERROR_TYPE = "card_error";
 const VALIDATION_ERROR_TYPE = "validation_error";
 
 const PAYMENT_METHOD_REFUSED_CODE = "payment_method_refused";
-
-const PAYMENTS_PAUSED_CODE = "payments_paused";
 
 const SETUP_AUTHENTICATION_FAILURE_CODE = "setup_intent_authentication_failure";
 
@@ -370,6 +372,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           if ("failure" in setupResult) {
             trackPaymentFailed(analytics, "payment_method_setup", setupResult.failure);
             if (wallet && isRefusedByStripe(setupResult.failure)) recordRefusedSetup();
+            if (wallet && setupResult.failure.errorCode === PAYMENTS_PAUSED_CODE) refreshRecentRefusals();
             if (!wallet && setupResult.failure.errorCode === SPENT_SETUP_INTENT_CODE) replaceSpentCardForm();
             setIsProcessing(false);
             return;

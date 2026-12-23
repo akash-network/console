@@ -2353,6 +2353,22 @@ describe(AddCreditsForm.name, () => {
       expect(invalidateQueries).not.toHaveBeenCalled();
     });
 
+    it("rereads the pause when the API refuses a wallet because payments are paused", async () => {
+      const invalidateQueries = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "setup_request_failed", errorCode: "payments_paused" } });
+      setup({
+        status: "idle",
+        invalidateQueries,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { AddCreditsWalletButton: makeWalletButtonMock(addPaymentMethod) }
+      });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+
+      expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: expect.arrayContaining(["listPaymentMethodRefusals"]) });
+    });
+
     it("replaces a card form whose setup intent was canceled", async () => {
       const reset = vi.fn();
       const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "invalid_request_error", errorCode: "setup_intent_unexpected_state" } });
