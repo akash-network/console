@@ -23,7 +23,9 @@ interface RelayersPanelProps {
 export function RelayersPanel({ routes, period, channel }: RelayersPanelProps) {
   const [rowCount, setRowCount] = useState(ROWS_PER_STEP);
   const { days, label } = TRAFFIC_PERIODS.find(({ value }) => value === period)!;
-  const { data: relayers, isError, isPlaceholderData, refetch } = useRelayers({ channel, days });
+  const { data, isError, isPlaceholderData, refetch } = useRelayers({ channel, days });
+  const isEmptyFromAnotherPeriod = isPlaceholderData && data?.length === 0;
+  const relayers = isEmptyFromAnotherPeriod ? undefined : data;
 
   return (
     <Panel label="Relayers" className="flex flex-col gap-3 px-5 py-5 sm:px-6">

@@ -38,6 +38,8 @@ export function HistoryPanel<Point extends { day: string }>({ title, subject, me
   const { data, isError, isPlaceholderData, refetch } = history;
   const series = useMemo(() => data && toHistorySeries(data.points, metric.valueOf), [data, metric]);
   const latest = series?.at(-1);
+  const hasChart = !!series && series.length > 1;
+  const isLoading = (!data && !isError) || (isPlaceholderData && !hasChart);
 
   return (
     <Panel label={title} className="flex flex-col gap-4 px-5 py-5 sm:px-6">
@@ -52,9 +54,9 @@ export function HistoryPanel<Point extends { day: string }>({ title, subject, me
       </div>
 
       {!data && isError && <LoadError subject={subject} onRetry={() => refetch()} />}
-      {!data && !isError && <div aria-busy aria-label={`Loading ${subject}`} className="h-60 animate-pulse rounded bg-nested" />}
-      {series && series.length < 2 && <p className="py-10 text-center text-sm text-muted-foreground">There is no history to show for this period yet.</p>}
-      {series && series.length > 1 && (
+      {isLoading && <div aria-busy aria-label={`Loading ${subject}`} className="h-60 animate-pulse rounded bg-nested" />}
+      {series && !hasChart && !isLoading && <p className="py-10 text-center text-sm text-muted-foreground">There is no history to show for this period yet.</p>}
+      {hasChart && (
         <div aria-busy={isPlaceholderData} className={cn(isPlaceholderData && "opacity-60")}>
           <LineChart series={series} minHeight={CHART_HEIGHT} formatValue={metric.format} formatAxisValue={metric.formatAxis ?? metric.format} />
         </div>

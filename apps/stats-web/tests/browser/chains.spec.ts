@@ -110,6 +110,37 @@ test.describe("Chains", () => {
     await expect(page).toHaveURL(new RegExp(`/addresses/${RELAYER}`));
   });
 
+  test("says nothing about a period it is still reading, though the one before was empty", async ({ page }) => {
+    await page.goto("/chains");
+    await page.getByRole("button", { name: "24 hours" }).click();
+    const relayers = page.getByRole("region", { name: "Relayers" });
+    await expect(relayers).toContainText("Nobody carried a transfer in this period.");
+
+    const release = await holdBack(page, "**/explorer/v1/ibc-relayers?*");
+    await page.getByRole("button", { name: "7 days" }).click();
+    await expect(relayers.getByLabel("Loading the relayers")).toBeVisible();
+    await expect(relayers).not.toContainText("Nobody carried a transfer");
+
+    release();
+    await expect(rows(page, "Relayers")).toHaveCount(3);
+  });
+
+  test("tells that a chart has no history only for the range it has read", async ({ page }) => {
+    await page.route("**/explorer/v1/ibc-transfer-days?*", route => route.fulfill({ json: { data: { startsOn: null, points: [] } } }));
+    await page.goto("/chains");
+    const history = page.getByRole("region", { name: "Transfers per day" });
+    await expect(history).toContainText("There is no history to show for this period yet.");
+
+    await page.unroute("**/explorer/v1/ibc-transfer-days?*");
+    const release = await holdBack(page, "**/explorer/v1/ibc-transfer-days?*");
+    await history.getByRole("button", { name: "7D" }).click();
+    await expect(history.getByLabel("Loading the transfers per day")).toBeVisible();
+    await expect(history).not.toContainText("There is no history");
+
+    release();
+    await expect(history).toContainText("The history starts on Mar 8, 2021.");
+  });
+
   test("opens a route with its own traffic, transfers and relayers", async ({ page }) => {
     await page.goto("/chains");
     await rows(page, "Routes").nth(3).getByRole("link").click();
@@ -180,4 +211,14 @@ test.describe("Chains", () => {
 
 function rows(page: Page, table: string) {
   return page.getByRole("table", { name: table }).getByRole("row");
+}
+
+async function holdBack(page: Page, url: string) {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>(resolve => (release = resolve));
+  await page.route(url, async route => {
+    await released;
+    await route.fallback();
+  });
+  return release;
 }
