@@ -60,7 +60,9 @@ describe(ReservationProvidersPane.name, () => {
   it("deploys on the picked provider once the configuration is ready", async () => {
     const { onDeploy } = setup({ providers: [FIRST], picked: FIRST });
 
-    expect(screen.getByText("Deploys and pays as usual until reservation billing is live.")).toBeInTheDocument();
+    expect(screen.getByText("Deploy asks this provider for a bid and picks it. It pays as usual until reservation billing is live.")).toBeInTheDocument();
+    expect(screen.getByText("From your reservation")).toBeInTheDocument();
+    expect(screen.queryByText(/no bidding/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Deploy" }));
     expect(onDeploy).toHaveBeenCalled();
   });

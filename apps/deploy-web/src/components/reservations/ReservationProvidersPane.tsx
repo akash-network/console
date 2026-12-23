@@ -15,7 +15,7 @@ type Props = {
   blockedReason?: string;
 };
 
-/** Replaces the live availability view while deploying on a reservation; Deploy still runs the normal bid flow. */
+/** Replaces the live availability view while deploying on a reservation; Deploy asks for bids and picks the reservation's provider. */
 export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDisabled, onDeploy, blockedReason }) => {
   const headingId = useId();
   const { providers, picked, request, isAutoPicked, choose } = pick;
@@ -29,7 +29,7 @@ export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDis
         </h2>
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <ServerIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          From your reservation · no bidding
+          From your reservation
         </span>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -68,7 +68,9 @@ export const ReservationProvidersPane: FC<Props> = ({ pick, isReady, isDeployDis
               </span>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {isReady ? "Deploys and pays as usual until reservation billing is live." : "Add a container image and hardware to every service to deploy."}
+                {isReady
+                  ? "Deploy asks this provider for a bid and picks it. It pays as usual until reservation billing is live."
+                  : "Add a container image and hardware to every service to deploy."}
               </span>
             )}
           </div>
