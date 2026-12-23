@@ -384,6 +384,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the accounts that hold the most AKT, staked and unbonding AKT included */
+    get: operations["listAccounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/account-distribution": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get how the AKT is spread over the accounts, by size of holding and among the largest */
+    get: operations["getAccountDistribution"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/addresses/{address}/messages": {
     parameters: {
       query?: never;
@@ -1969,6 +2003,121 @@ export interface operations {
         };
       };
       /** @description The jobs role has not taken a snapshot yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listAccounts: {
+    parameters: {
+      query?: {
+        /** @description Accounts to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Up to 10,000 accounts, largest first, as last ranked by the jobs role. The two staking pools are left out, since their AKT is counted with its delegators, and so are unclaimed rewards */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The block the ranking was computed at; the staked parts are as of the last staking snapshot before it */
+              height: number;
+              /** @description Time of the block at that height */
+              time: string;
+              /** @description Total supply in uakt; null until the first network snapshot */
+              supply: string | null;
+              accounts: {
+                rank: number;
+                address: string;
+                /** @description Whether the chain itself owns the account */
+                isModuleAccount: boolean;
+                /** @description Uakt in the account, vesting included */
+                available: string;
+                /** @description Uakt staked with validators, at their exchange rates */
+                delegated: string;
+                /** @description Uakt on its way back from a validator */
+                unbonding: string;
+                total: string;
+                /** @description Part of the total supply, from 0 to 1; null while the supply is unknown */
+                share: number | null;
+              }[];
+              /** @description Pass as `before` to read on; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description The jobs role has not ranked the accounts yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAccountDistribution: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every account that holds AKT, counted as in the list of accounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The block the ranking was computed at; the staked parts are as of the last staking snapshot before it */
+              height: number;
+              /** @description Time of the block at that height */
+              time: string;
+              /** @description Total supply in uakt; null until the first network snapshot */
+              supply: string | null;
+              /** @description Accounts that hold any AKT */
+              accounts: number;
+              groups: {
+                /** @description Least uakt an account of this group holds; it holds less than the next group's */
+                minimum: string;
+                accounts: number;
+                /** @description Uakt the group holds together */
+                amount: string;
+                /** @description Part of the total supply, from 0 to 1; null while the supply is unknown */
+                share: number | null;
+              }[];
+              largest: {
+                /**
+                 * @description How many of the largest accounts are added up
+                 * @example 10
+                 */
+                accounts: number;
+                amount: string;
+                /** @description Part of the total supply, from 0 to 1; null while the supply is unknown */
+                share: number | null;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The jobs role has not ranked the accounts yet */
       404: {
         headers: {
           [name: string]: unknown;

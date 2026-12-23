@@ -513,6 +513,37 @@ export const NetworkInfo = cosmosSchema.table(
   t => [check("network_info_singleton_check", sql`${t.id} = 1`)]
 );
 
+/** The accounts that hold the most AKT, staked and unbonding included, replaced as a whole by each run of the `account-ranks` job. */
+export const AccountRanks = cosmosSchema.table("account_ranks", {
+  rank: integer("rank").primaryKey(),
+  accountId: integer("account_id")
+    .notNull()
+    .references(() => Accounts.id),
+  available: numeric("available", { precision: 38, scale: 0 }).notNull(),
+  delegated: numeric("delegated", { precision: 38, scale: 0 }).notNull(),
+  unbonding: numeric("unbonding", { precision: 38, scale: 0 }).notNull(),
+  total: numeric("total", { precision: 38, scale: 0 }).notNull()
+});
+
+/** The accounts holding at least `minimum` uakt and less than the next group's. */
+export interface HoldingGroup {
+  minimum: string;
+  accounts: number;
+  amount: string;
+}
+
+/** How the AKT is spread over every account, as of the block `account_ranks` was computed at. */
+export const AccountDistribution = cosmosSchema.table(
+  "account_distribution",
+  {
+    id: integer("id").primaryKey(),
+    height: bigint("height", { mode: "number" }).notNull(),
+    time: timestamp("time", { withTimezone: true }).notNull(),
+    groups: jsonb("groups").$type<HoldingGroup[]>().notNull()
+  },
+  t => [check("account_distribution_singleton_check", sql`${t.id} = 1`)]
+);
+
 /** Consensus (hex) addresses interned to small ids, so a block's signatures are kept as integer arrays rather than 40-character strings. */
 export const ConsensusAddresses = cosmosSchema.table(
   "consensus_addresses",

@@ -2,6 +2,7 @@ import { inject, singleton } from "tsyringe";
 
 import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
+import { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job";
 import { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
@@ -31,6 +32,7 @@ export class JobsRunnerService {
   readonly #signaturePruning: SignaturePruningJob;
   readonly #leaseMemoDeployments: LeaseMemoDeploymentsJob;
   readonly #gpuPrices: GpuPricesJob;
+  readonly #accountRanks: AccountRanksJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -52,6 +54,7 @@ export class JobsRunnerService {
     @inject(SignaturePruningJob) signaturePruning: SignaturePruningJob,
     @inject(LeaseMemoDeploymentsJob) leaseMemoDeployments: LeaseMemoDeploymentsJob,
     @inject(GpuPricesJob) gpuPrices: GpuPricesJob,
+    @inject(AccountRanksJob) accountRanks: AccountRanksJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -67,6 +70,7 @@ export class JobsRunnerService {
     this.#signaturePruning = signaturePruning;
     this.#leaseMemoDeployments = leaseMemoDeployments;
     this.#gpuPrices = gpuPrices;
+    this.#accountRanks = accountRanks;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -151,6 +155,14 @@ export class JobsRunnerService {
       run: signal => this.#gpuPrices.run(signal)
     });
     jobs.push("gpu-prices");
+    scheduler.register({
+      name: "account-ranks",
+      intervalMs: this.#config.ACCOUNT_RANKS_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: () => this.#accountRanks.run()
+    });
+    jobs.push("account-ranks");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",
