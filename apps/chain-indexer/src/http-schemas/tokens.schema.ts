@@ -1,8 +1,9 @@
 import { z } from "@hono/zod-openapi";
 
+import { DENOM_PATTERN } from "@src/http-schemas/address-balance-ledger.schema";
+
 const DEFAULT_HOLDERS = 50;
 const MAX_HOLDERS = 100;
-const MAX_DENOM_LENGTH = 128;
 
 export const TokenSchema = z.object({
   denom: z.string().openapi({ example: "ibc/2E5D0AC026AC1AFA65A23023BA4F24BB8DDF94F118EDC0BAD6F625BFC557CDED" }),
@@ -34,8 +35,7 @@ export const ListTokensResponseSchema = z.object({
 export const ListTokenHoldersQuerySchema = z.object({
   denom: z
     .string()
-    .min(1)
-    .max(MAX_DENOM_LENGTH)
+    .regex(DENOM_PATTERN, "Invalid denom")
     .refine(denom => denom !== "uakt", "AKT is staked too, so its holders are ranked by GET /v1/accounts")
     .openapi({ example: "uact" }),
   limit: z.coerce.number().int().min(1).max(MAX_HOLDERS).optional().default(DEFAULT_HOLDERS).openapi({
