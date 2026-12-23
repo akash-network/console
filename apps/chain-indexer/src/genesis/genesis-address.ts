@@ -26,6 +26,14 @@ export function operatorToAccountAddress(operatorAddress: string): string {
   return toBech32(prefix.replace(/valoper$/, ""), data);
 }
 
+export function isBech32(address: string): boolean {
+  try {
+    return Boolean(fromBech32(address));
+  } catch {
+    return false;
+  }
+}
+
 /** The reverse of `operatorToAccountAddress`. */
 export function accountToOperatorAddress(accountAddress: string): string {
   const { prefix, data } = fromBech32(accountAddress);

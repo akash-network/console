@@ -1,4 +1,5 @@
 import { fromBase64, toBase64, toHex } from "@cosmjs/encoding";
+import type { PageRequest } from "cosmjs-types/cosmos/base/query/v1beta1/pagination";
 import { PubKey as Ed25519PubKey } from "cosmjs-types/cosmos/crypto/ed25519/keys";
 import {
   QueryValidatorDelegationsRequest,
@@ -72,11 +73,17 @@ export function encodeValidatorsRequest(pageKey: Uint8Array = new Uint8Array()):
 }
 
 export function encodeValidatorDelegationsRequest(validatorAddr: string, pageKey: Uint8Array = new Uint8Array()): string {
-  return toHex(QueryValidatorDelegationsRequest.encode(QueryValidatorDelegationsRequest.fromPartial({ validatorAddr, pagination: pageRequest(pageKey) })).finish());
+  return toHex(
+    QueryValidatorDelegationsRequest.encode(QueryValidatorDelegationsRequest.fromPartial({ validatorAddr, pagination: pageRequest(pageKey) })).finish()
+  );
 }
 
 export function encodeValidatorUnbondingRequest(validatorAddr: string, pageKey: Uint8Array = new Uint8Array()): string {
-  return toHex(QueryValidatorUnbondingDelegationsRequest.encode(QueryValidatorUnbondingDelegationsRequest.fromPartial({ validatorAddr, pagination: pageRequest(pageKey) })).finish());
+  return toHex(
+    QueryValidatorUnbondingDelegationsRequest.encode(
+      QueryValidatorUnbondingDelegationsRequest.fromPartial({ validatorAddr, pagination: pageRequest(pageKey) })
+    ).finish()
+  );
 }
 
 export function decodeValidators(value: string | null): Page<SnapshotValidator> {
@@ -147,11 +154,11 @@ export function decodeValidatorUnbonding(validatorOperatorAddress: string, value
   };
 }
 
-function pageRequest(key: Uint8Array) {
+export function pageRequest(key: Uint8Array): PageRequest {
   return { key, offset: 0n, limit: PAGE_LIMIT, countTotal: false, reverse: false };
 }
 
-function nextKeyOf(key: Uint8Array | undefined): Uint8Array | null {
+export function nextKeyOf(key: Uint8Array | undefined): Uint8Array | null {
   return key && key.length > 0 ? key : null;
 }
 
@@ -210,7 +217,7 @@ export function formatDec(raw: string): string {
   return `${negative ? "-" : ""}${whole}.${fraction}`;
 }
 
-function toDate(timestamp: Timestamp): Date {
+export function toDate(timestamp: Timestamp): Date {
   return new Date(Number(timestamp.seconds) * 1000 + Math.floor(timestamp.nanos / 1_000_000));
 }
 

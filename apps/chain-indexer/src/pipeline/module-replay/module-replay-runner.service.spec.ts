@@ -33,7 +33,14 @@ describe(ModuleReplayRunnerService.name, () => {
   });
 
   it.each(["events", "staking"] as const)("refuses to reset the log of the %s module from above a stored block, before emptying anything", async module => {
-    const { runner, moduleReset, markerUpserts } = setup({ module, fromHeight: 500, toHeight: 600, reset: true, storedBlockBelowStart: 1 });
+    const { runner, moduleReset, markerUpserts } = setup({
+      module,
+      fromHeight: 500,
+      toHeight: 600,
+      reset: true,
+      genesisImportEnabled: true,
+      storedBlockBelowStart: 1
+    });
 
     await expect(runner.start()).rejects.toThrow("BACKFILL_FROM_HEIGHT 500 is above stored block 1");
     expect(moduleReset.reset).not.toHaveBeenCalled();

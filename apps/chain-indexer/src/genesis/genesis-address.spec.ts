@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accountToOperatorAddress, consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
+import { accountToOperatorAddress, consensusHexAddress, isBech32, operatorToAccountAddress } from "@src/genesis/genesis-address";
 
 const ED25519_PUBKEY_TYPE = "/cosmos.crypto.ed25519.PubKey";
 const SANDBOX_VALIDATOR_PUBKEY = "1YM8H2iPYXxzSEQeFJQipwRnWV4sB2EKgujqdeTYLJs=";
@@ -18,6 +18,13 @@ describe("consensusHexAddress", () => {
 describe(accountToOperatorAddress.name, () => {
   it("re-encodes an account address as its operator address", () => {
     expect(accountToOperatorAddress("akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg")).toBe("akashvaloper1dq9wvqemmpvanmwsdttajsn4hmtx5zk7cgw7cz");
+  });
+});
+
+describe(isBech32.name, () => {
+  it("tells an address from one with a mistyped character", () => {
+    expect(isBech32("akash1faed65xmjvzhf34ahknxhs0s47ltz3htwdas4m")).toBe(true);
+    expect(isBech32("akash1faed65xmjvzhf34ahknxhs0s47ltz3htwdas4q")).toBe(false);
   });
 });
 
