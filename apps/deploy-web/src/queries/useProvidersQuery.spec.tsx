@@ -10,7 +10,15 @@ import type { DashboardData } from "@src/types/dashboard";
 import type { ApiProviderList, ApiProviderLocation, ProviderStatus, ProviderVersion } from "@src/types/provider";
 import { ApiUrlService } from "@src/utils/apiUtils";
 import type { ProviderSearchPage, ProviderSearchParams } from "./useProvidersQuery";
-import { useDashboardData, useProviderLocations, useProvidersByAddresses, useProviderSearch, useProviderStatus } from "./useProvidersQuery";
+import {
+  useDashboardData,
+  useFirstReachableProvider,
+  useFirstReachableProviders,
+  useProviderLocations,
+  useProvidersByAddresses,
+  useProviderSearch,
+  useProviderStatus
+} from "./useProvidersQuery";
 
 import { setupQuery } from "@tests/unit/query-client";
 
@@ -228,6 +236,62 @@ describe(useProviderStatus.name, () => {
     });
 
     return { ...view, providerProxy, provider, queryClient };
+  }
+});
+
+describe(useFirstReachableProvider.name, () => {
+  it("picks whichever candidate answers its status check first", async () => {
+    const { result, providers } = setup({});
+
+    await vi.waitFor(() => expect(result.current.data).toBe(providers[1]));
+  });
+
+  it("picks the earliest listed candidate that answers when asked to prefer list order", async () => {
+    const { result, providers } = setup({ preferListOrder: true });
+
+    await vi.waitFor(() => expect(result.current.data).toBe(providers[0]));
+  });
+
+  function setup(input: { preferListOrder?: boolean }) {
+    const providers = ["slow", "quick"].map(name => mock<ApiProviderList>({ owner: name, hostUri: `https://${name}.example` }));
+    const providerProxy = mock<ProviderProxyService>();
+    providerProxy.request.mockImplementation(async (_url, options) => {
+      if (options.providerIdentity.owner === "slow") await new Promise(resolve => setTimeout(resolve, 20));
+      return mock<Awaited<ReturnType<ProviderProxyService["request"]>>>();
+    });
+    const view = setupQuery(() => useFirstReachableProvider("42/1", providers, { preferListOrder: input.preferListOrder }), {
+      services: { providerProxy: () => providerProxy }
+    });
+    return { ...view, providers };
+  }
+});
+
+describe(useFirstReachableProviders.name, () => {
+  it("answers each placement from its own providers, without one that never answers holding up another", async () => {
+    const { result, providers } = setup({ down: "dead" });
+
+    await vi.waitFor(() => expect(result.current).toEqual([null, providers[1]]));
+  });
+
+  it("probes nothing while disabled", () => {
+    const { result, providerProxy } = setup({ enabled: false });
+
+    expect(result.current).toEqual([undefined, undefined]);
+    expect(providerProxy.request).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { down?: string; enabled?: boolean }) {
+    const providers = ["dead", "alive"].map(name => mock<ApiProviderList>({ owner: name, hostUri: `https://${name}.example` }));
+    const providerProxy = mock<ProviderProxyService>();
+    providerProxy.request.mockImplementation(async (_url, options) => {
+      if (options.providerIdentity.owner === input.down) throw new Error("unreachable");
+      return mock<Awaited<ReturnType<ProviderProxyService["request"]>>>();
+    });
+    const requests = providers.map((provider, index) => ({ placementKey: `42/${index + 1}`, providers: [provider] }));
+    const view = setupQuery(() => useFirstReachableProviders(requests, { enabled: input.enabled ?? true }), {
+      services: { providerProxy: () => providerProxy }
+    });
+    return { ...view, providers, providerProxy };
   }
 });
 

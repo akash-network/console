@@ -912,6 +912,27 @@ describe(useDeploymentFlow.name, () => {
     expect(result.current.selections).toEqual({ "placement-1": "akash1c/1/1/2" });
   });
 
+  it("selects a recommended bid and records it apart from the user's picks", () => {
+    const { result, analyticsService } = renderFlow();
+
+    act(() => result.current.actions.recommendProvider("placement-1", "akash1a/1/1/1"));
+
+    expect(result.current.selections).toEqual({ "placement-1": "akash1a/1/1/1" });
+    expect(result.current.recommendedPicks).toEqual({ "placement-1": "akash1a/1/1/1" });
+    expect(analyticsService.track).toHaveBeenCalledWith("bid_recommended", "Amplitude");
+    expect(analyticsService.track).not.toHaveBeenCalledWith("bid_selected", "Amplitude");
+  });
+
+  it("keeps what it recommended for a placement once the user picks another bid", () => {
+    const { result } = renderFlow();
+
+    act(() => result.current.actions.recommendProvider("placement-1", "akash1a/1/1/1"));
+    act(() => result.current.actions.selectProvider("placement-1", "akash1c/1/1/1"));
+
+    expect(result.current.selections).toEqual({ "placement-1": "akash1c/1/1/1" });
+    expect(result.current.recommendedPicks).toEqual({ "placement-1": "akash1a/1/1/1" });
+  });
+
   it("clears a single placement's selection without touching the others", () => {
     const { result } = renderFlow();
     act(() => result.current.actions.selectProvider("placement-1", "akash1a/1/1/1"));
@@ -2175,7 +2196,7 @@ describe(useDeploymentFlow.name, () => {
 
       await act(async () => result.current.actions.deploy("sdl"));
 
-      const leaseProperties = { category: "deployments", label: "Create lease", dseq: "555", isContainerVm: false, ...resources };
+      const leaseProperties = { category: "deployments", label: "Create lease", dseq: "555", isContainerVm: false, providerSelection: "user", ...resources };
       expect(holdActivityEvents).toHaveBeenCalledWith(
         "activity-1",
         expect.objectContaining({
@@ -2212,7 +2233,15 @@ describe(useDeploymentFlow.name, () => {
           failed: [
             {
               event: "deploy_failed",
-              properties: { category: "deployments", stage: "background_lease", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true }
+              properties: {
+                category: "deployments",
+                stage: "background_lease",
+                dseq: "555",
+                isAutoDeploy: false,
+                isContainerVm: false,
+                providerSelection: "user",
+                inBackground: true
+              }
             }
           ]
         })
@@ -2308,6 +2337,65 @@ describe(useDeploymentFlow.name, () => {
       act(() => flow.result.current.actions.requestQuotes("sdl"));
       await settleSeal();
       act(() => flow.result.current.actions.selectProvider("placement-1", "akash1a/555/1/3"));
+      return flow;
+    }
+  });
+
+  describe("how a deploy's providers were chosen", () => {
+    const RECOMMENDED = "akash1a/555/1/3";
+    const OTHER_RECOMMENDED = "akash1b/555/2/3";
+    const PICKED = "akash1c/555/1/3";
+
+    it.each([
+      { expected: "recommended", picks: { "placement-1": RECOMMENDED, "placement-2": OTHER_RECOMMENDED } },
+      { expected: "mixed", picks: { "placement-1": PICKED, "placement-2": OTHER_RECOMMENDED } },
+      { expected: "user", picks: { "placement-1": PICKED, "placement-2": "akash1d/555/2/3" } }
+    ])("tags the lease as $expected", async ({ expected, picks }) => {
+      const { result, analyticsService } = await renderRecommendedFlow();
+
+      for (const [placementId, bidId] of Object.entries(picks)) {
+        act(() => result.current.actions.selectProvider(placementId, bidId));
+      }
+      await act(async () => result.current.actions.deploy("sdl"));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("create_lease", expect.objectContaining({ providerSelection: expected }));
+    });
+
+    it("counts a bid the onboarding deploy handed over as recommended", async () => {
+      const { result, analyticsService } = await renderRecommendedFlow();
+
+      act(() => result.current.actions.setBidStrategy("select", [PICKED]));
+      act(() => result.current.actions.selectProvider("placement-1", PICKED));
+      act(() => result.current.actions.selectProvider("placement-2", OTHER_RECOMMENDED));
+      await act(async () => result.current.actions.deploy("sdl"));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("create_lease", expect.objectContaining({ providerSelection: "recommended" }));
+    });
+
+    it("tags a refused deploy the same way", async () => {
+      const { result, analyticsService } = await renderRecommendedFlow();
+
+      await act(async () => result.current.actions.deploy(""));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", expect.objectContaining({ providerSelection: "recommended" }));
+    });
+
+    it("says nothing about who chose on a deploy no one chose providers for", async () => {
+      const { result, analyticsService } = await renderRecommendedFlow();
+
+      await act(async () => result.current.actions.deploy("", { isAutoDeploy: true }));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", expect.objectContaining({ providerSelection: undefined }));
+    });
+
+    async function renderRecommendedFlow() {
+      const createDeployment = mockMutation(vi.fn((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } })));
+      const createLease = mockMutation(vi.fn((_i, o) => o.onSuccess({ data: { deployment: { id: { owner: "akash1owner" } } } })));
+      const flow = renderFlow({ createDeployment, createLease, manifestFromSdl: () => "M" });
+      act(() => flow.result.current.actions.requestQuotes("sdl"));
+      await settleSeal();
+      act(() => flow.result.current.actions.recommendProvider("placement-1", RECOMMENDED));
+      act(() => flow.result.current.actions.recommendProvider("placement-2", OTHER_RECOMMENDED));
       return flow;
     }
   });
@@ -2428,6 +2516,7 @@ describe(useDeploymentFlow.name, () => {
         label: "Create lease",
         dseq: "555",
         isContainerVm: false,
+        providerSelection: "user",
         gpuAmount: 0,
         cpuAmount: 2,
         memoryAmount: 1024,
@@ -2455,6 +2544,7 @@ describe(useDeploymentFlow.name, () => {
         label: "Create lease",
         dseq: "555",
         isContainerVm: false,
+        providerSelection: "user",
         gpuAmount: 1,
         cpuAmount: 4,
         memoryAmount: 2048,
@@ -2507,7 +2597,7 @@ describe(useDeploymentFlow.name, () => {
   });
 
   describe("deploy failure analytics", () => {
-    const FAILED_DEPLOY = { category: "deployments", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true };
+    const FAILED_DEPLOY = { category: "deployments", dseq: "555", isAutoDeploy: false, isContainerVm: false, providerSelection: "user", inBackground: true };
 
     it("tracks deploy_failed at the manifest_build stage when the manifest cannot be built", () => {
       const { result, analyticsService } = renderFlow({ intent: { dseq: "555" }, manifestFromSdl: () => null });
@@ -2523,7 +2613,7 @@ describe(useDeploymentFlow.name, () => {
 
       act(() => result.current.actions.deploy("sdl"));
 
-      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", { ...FAILED_DEPLOY, stage: "no_selection" });
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", { ...FAILED_DEPLOY, stage: "no_selection", providerSelection: undefined });
     });
 
     it("tracks deploy_failed at the unresolved_secret stage without naming the secret", () => {
@@ -2614,6 +2704,7 @@ describe(useDeploymentFlow.name, () => {
         ...FAILED_DEPLOY,
         stage: "lease_create",
         isAutoDeploy: true,
+        providerSelection: undefined,
         errorKind: "unknown"
       });
     });
@@ -2627,6 +2718,7 @@ describe(useDeploymentFlow.name, () => {
         ...FAILED_DEPLOY,
         stage: "lease_create",
         isContainerVm: true,
+        providerSelection: "user",
         errorKind: "unknown"
       });
     });
@@ -2664,7 +2756,12 @@ describe(useDeploymentFlow.name, () => {
 
       act(() => result.current.actions.deploy("sdl"));
 
-      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", { ...FAILED_DEPLOY, dseq: null, stage: "not_started" });
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", {
+        ...FAILED_DEPLOY,
+        dseq: null,
+        stage: "not_started",
+        providerSelection: undefined
+      });
       expect(createLease.mutate).not.toHaveBeenCalled();
       expect(result.current.phase).toBe("configuring");
     });
@@ -2705,7 +2802,15 @@ describe(useDeploymentFlow.name, () => {
   });
 
   describe("when a deploy the user confirmed takes too long", () => {
-    const TIMED_OUT_DEPLOY = { category: "deployments", stage: "lease_timeout", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true };
+    const TIMED_OUT_DEPLOY = {
+      category: "deployments",
+      stage: "lease_timeout",
+      dseq: "555",
+      isAutoDeploy: false,
+      isContainerVm: false,
+      providerSelection: "user",
+      inBackground: true
+    };
     const LEASE_REQUEST = { async: "true", manifest: "M", leases: [{ dseq: "555", gseq: 1, oseq: 3, provider: "akash1a" }] };
 
     it("reports the timeout and tells the user once 30 s pass with neither a lease nor an activity", async () => {

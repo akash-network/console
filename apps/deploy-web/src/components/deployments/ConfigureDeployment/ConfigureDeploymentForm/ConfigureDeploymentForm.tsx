@@ -49,6 +49,7 @@ import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow, FlowError, FlowErrorKind } from "../useDeploymentFlow/useDeploymentFlow";
 import { useDeploymentName } from "../useDeploymentName/useDeploymentName";
 import { useForceSshForVmServices } from "../useForceSshForVmServices/useForceSshForVmServices";
+import { useRecommendedProviders } from "../useRecommendedProviders/useRecommendedProviders";
 import { useResumeAfterCredits } from "../useResumeAfterCredits/useResumeAfterCredits";
 import { useSyncLogCollectors } from "../useSyncLogCollectors/useSyncLogCollectors";
 
@@ -65,6 +66,7 @@ export const DEPENDENCIES = {
   useConfigureDraft,
   useDeploymentName,
   usePlacementsWithBids,
+  useRecommendedProviders,
   useServices,
   useSnackbar,
   useActiveOrganization,
@@ -227,6 +229,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const lastToastedFlowError = useRef<typeof flow.error>(undefined);
   const hasAutoFocusedFirstBids = useRef(false);
   const hasSelectedRecommendedBids = useRef(false);
+  const { rememberUserPick } = d.useRecommendedProviders({ flow, sdl: liveSdl, placements, isPaused: isReviewOpen });
 
   useEffect(
     function toastDeployFailure() {
@@ -423,6 +426,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
    * Deploy button. Picking the selected provider again only advances, which reopens a dismissed review.
    */
   function selectProviderAndAdvance(placementId: string, bidId: string) {
+    rememberUserPick(placementId);
     if (flow.selections[placementId] !== bidId) {
       flow.actions.selectProvider(placementId, bidId);
     }

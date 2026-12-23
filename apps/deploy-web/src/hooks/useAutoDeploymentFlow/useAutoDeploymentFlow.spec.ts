@@ -888,6 +888,7 @@ describe(useAutoDeploymentFlow.name, () => {
       requestQuotes: vi.fn(),
       requestQuotesAgain: vi.fn(),
       selectProvider: vi.fn(),
+      recommendProvider: vi.fn(),
       deploy: vi.fn(),
       cancelAndEdit: vi.fn(),
       closeAndFail: vi.fn(),
@@ -1023,6 +1024,7 @@ describe(useAutoDeploymentFlow.name, () => {
         isLeaseInFlight: false,
         autoLeasedDseq,
         recommendedBidIds: [],
+        recommendedPicks: {},
         actions: { ...actions, requestQuotes, selectProvider, clearSelection, deploy, retry, cancelAndEdit, closeAndFail }
       };
     }

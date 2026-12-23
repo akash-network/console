@@ -1246,6 +1246,23 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  it("remembers that the user picked a provider for the placement, so none is recommended over it", async () => {
+    const { rememberUserPick } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+
+    expect(rememberUserPick).toHaveBeenCalledWith(screen.getByTestId("focused-placement").textContent);
+  });
+
+  it("holds recommendations back while the review is open", async () => {
+    const { useRecommendedProviders, flow } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
+    expect(useRecommendedProviders).toHaveBeenLastCalledWith(expect.objectContaining({ flow, isPaused: false }));
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+
+    expect(useRecommendedProviders).toHaveBeenLastCalledWith(expect.objectContaining({ flow, isPaused: true }));
+  });
+
   it("tracks the review modal opening from the workspace deploy action", () => {
     const { ConfigureWorkspace, analyticsService } = setup({ initialSdl: VALID_SDL });
 
@@ -1976,12 +1993,15 @@ describe(ConfigureDeploymentForm.name, () => {
         noBidsReceived: input.noBidsReceived ?? false,
         pendingClose: input.pendingClose ?? null,
         recommendedBidIds: input.recommendedBidIds ?? [],
+        recommendedPicks: {},
         actions: mock<DeploymentFlow["actions"]>({ requestQuotes })
       }),
       { error: input.flowError }
     );
     const analyticsService = mock<AnalyticsService>();
     const usePublishConfigureForm = vi.fn();
+    const rememberUserPick = vi.fn();
+    const useRecommendedProviders = vi.fn<typeof DEPENDENCIES.useRecommendedProviders>(() => ({ rememberUserPick }));
     const dependencies: typeof DEPENDENCIES = {
       NeedsFundsAlert,
       ProjectBudgetRefusal: vi.fn(() => <></>),
@@ -2005,6 +2025,7 @@ describe(ConfigureDeploymentForm.name, () => {
       DeployProgressOverlay,
       SdlImportChangesBanner,
       usePlacementsWithBids: () => new Set<string>(),
+      useRecommendedProviders,
       usePublishConfigureForm,
       useAddCredits: () => openAddCredits,
       useWallet: walletWith(input.isTrialing ?? false),
@@ -2043,6 +2064,8 @@ describe(ConfigureDeploymentForm.name, () => {
     const { rerender, unmount } = render(formWith(initialFunding));
 
     return {
+      rememberUserPick,
+      useRecommendedProviders,
       unmount,
       rerenderWith: (funding: Partial<typeof initialFunding>) => rerender(formWith({ ...initialFunding, ...funding })),
       ConfigureWorkspace,

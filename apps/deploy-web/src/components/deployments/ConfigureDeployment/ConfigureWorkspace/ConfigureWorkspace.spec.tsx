@@ -842,9 +842,27 @@ describe(ConfigureWorkspace.name, () => {
     expect(dependencies.SdlPreviewPane).toHaveBeenCalledWith(expect.objectContaining({ sdl: "preview-sdl" }), expect.anything());
   });
 
+  it("marks in the marketplace both what the onboarding deploy handed over and what it recommended itself", () => {
+    const { marketplaceProps } = setup({
+      phase: "quoting",
+      recommendedBidIds: ["bid-handed"],
+      recommendedPicks: { p2: "bid-second", "another-placement": "bid-other" }
+    });
+
+    expect(marketplaceProps().recommendedBidIds).toEqual(["bid-handed", "bid-second", "bid-other"]);
+    expect(marketplaceProps().cheapestRecommendedBidId).toBe("bid-second");
+    expect((marketplaceProps().chips as ReactElement<{ recommendedBidIds: string[] }>).props.recommendedBidIds).toEqual([
+      "bid-handed",
+      "bid-second",
+      "bid-other"
+    ]);
+  });
+
   function setup(input: {
     phase?: DeploymentFlow["phase"];
     selections?: Record<string, string>;
+    recommendedBidIds?: string[];
+    recommendedPicks?: Record<string, string>;
     allPlacementsHaveBids?: boolean;
     cost?: DeploymentCost | null;
     expired?: boolean;
@@ -928,6 +946,8 @@ describe(ConfigureWorkspace.name, () => {
         deployError: undefined,
         noBidsReceived: input.noBidsReceived ?? false,
         bids: Array.from({ length: input.bidCount ?? 0 }, () => mock<DeploymentFlow["bids"][number]>()),
+        recommendedBidIds: input.recommendedBidIds ?? [],
+        recommendedPicks: input.recommendedPicks ?? {},
         actions: mock<DeploymentFlowActions>({ cancelAndEdit })
       });
       flow.selections = input.selections ?? {};

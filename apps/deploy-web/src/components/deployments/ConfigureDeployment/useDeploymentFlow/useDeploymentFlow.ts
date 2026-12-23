@@ -92,6 +92,8 @@ export interface DeploymentFlowState {
   autoLeasedDseq: string | null;
   /** The bids the onboarding autopilot would have leased, one per placement, handed to the manual pick to start with them selected. */
   recommendedBidIds: string[];
+  /** The bid Console last recommended for each placement while the user chose, keyed by placement id. */
+  recommendedPicks: Record<string, string>;
 }
 
 export interface RequestQuotesOptions {
@@ -138,6 +140,8 @@ export interface DeploymentFlowActions {
   refreshQuotes: () => void;
   retry: () => void;
   selectProvider: (placementId: string, bidId: string) => void;
+  /** Selects the bid Console recommends, which analytics tell apart from a bid the user selected. */
+  recommendProvider: (placementId: string, bidId: string) => void;
   clearSelection: (placementId: string) => void;
   /** Creates the lease(s) and sends the manifest. The caller passes the current SDL so the manifest can be
    * rederived when it wasn't captured in this session (e.g. after a reload that resumed straight into quoting). */
@@ -299,6 +303,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const [noBidsReceived, setNoBidsReceived] = useState(false);
   const [autoLeasedDseq, setAutoLeasedDseq] = useState<string | null>(null);
   const [recommendedBidIds, setRecommendedBidIds] = useState<string[]>([]);
+  const [recommendedPicks, setRecommendedPicks] = useState<Record<string, string>>({});
 
   /** A close the api took on in the background, followed through the activity feed until it settles; `token` is the close that started it. */
   const [backgroundClose, setBackgroundClose] = useState<{ dseq: string; token: number; activityId: string } | null>(null);
@@ -959,6 +964,15 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     [analyticsService]
   );
 
+  const recommendProvider = useCallback(
+    function recommendProvider(placementId: string, bidId: string) {
+      setSelections(previous => ({ ...previous, [placementId]: bidId }));
+      setRecommendedPicks(previous => ({ ...previous, [placementId]: bidId }));
+      analyticsService.track("bid_recommended", "Amplitude");
+    },
+    [analyticsService]
+  );
+
   const clearSelection = useCallback(function clearSelection(placementId: string) {
     setSelections(function omitPlacement(previous) {
       const next = { ...previous };
@@ -976,7 +990,10 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const deploy = useCallback(
     function deploy(sdl: string, options: DeployOptions = {}) {
       if (discardedRef.current) return;
-      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy, isContainerVm: runsContainerVm(sdl) };
+      const providerSelection = options.isAutoDeploy
+        ? undefined
+        : providerSelectionOf(Object.values(selections), [...recommendedBidIds, ...Object.values(recommendedPicks)]);
+      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy, isContainerVm: runsContainerVm(sdl), providerSelection };
 
       function trackDeployFailed(stage: DeployFailureStage, cause?: unknown) {
         const { event, properties } = deployFailedEventOf(stage, attempt, cause);
@@ -1183,6 +1200,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       dseq,
       manifest,
       selections,
+      recommendedBidIds,
+      recommendedPicks,
       router,
       dependencies,
       queryClient,
@@ -1213,6 +1232,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     isLeaseInFlight,
     autoLeasedDseq,
     recommendedBidIds,
+    recommendedPicks,
     actions: {
       requestQuotes,
       requestQuotesAgain,
@@ -1224,6 +1244,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       refreshQuotes,
       retry,
       selectProvider,
+      recommendProvider,
       clearSelection,
       deploy
     }
@@ -1344,8 +1365,12 @@ function missingImageMessage(services: string[]): string {
   return `${subject} no image, so there's nothing to deploy. Set the image and try again.`;
 }
 
-function deployEventsOf({ isContainerVm }: DeployAttempt, dseq: string, resources: ReturnType<typeof deploymentResourcesFromSdl>): HeldActivityEvent[] {
-  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, isContainerVm, ...resources };
+function deployEventsOf(
+  { isContainerVm, providerSelection }: DeployAttempt,
+  dseq: string,
+  resources: ReturnType<typeof deploymentResourcesFromSdl>
+): HeldActivityEvent[] {
+  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, isContainerVm, providerSelection, ...resources };
 
   return [
     { event: "create_lease", properties: leaseProperties },
@@ -1368,7 +1393,17 @@ type DeployFailureStage =
   | "background_lease"
   | "lease_timeout";
 
-type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean; isContainerVm: boolean };
+type ProviderSelection = "recommended" | "user" | "mixed";
+
+type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean; isContainerVm: boolean; providerSelection?: ProviderSelection };
+
+/** Tells a deploy on the providers Console recommended apart from one on providers the user picked over them. */
+function providerSelectionOf(selectedBidIds: string[], recommendedBidIds: string[]): ProviderSelection | undefined {
+  if (selectedBidIds.length === 0) return undefined;
+  const recommendedCount = selectedBidIds.filter(bidId => recommendedBidIds.includes(bidId)).length;
+  if (recommendedCount === 0) return "user";
+  return recommendedCount === selectedBidIds.length ? "recommended" : "mixed";
+}
 
 /** Leaves the api's error message out, since it can echo what the user typed. */
 function deployFailedEventOf(stage: DeployFailureStage, attempt: DeployAttempt, cause?: unknown): HeldActivityEvent {

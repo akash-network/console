@@ -240,6 +240,26 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(screen.getByRole("table").closest("[aria-busy]")).toBeNull();
   });
 
+  it("marks the recommended offer's row, whichever offer is selected", () => {
+    setup({
+      providers: [
+        submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", organization: "Alpha" }),
+        submittedOffer({ owner: "akash1b", bidId: "akash1b/1/1/1", organization: "Beta" })
+      ],
+      selectedBidId: "akash1a/1/1/1",
+      recommendedBidIds: ["akash1b/1/1/1"]
+    });
+
+    expect(within(screen.getByRole("row", { name: /Beta/ })).getByText("Recommended")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Alpha/ })).queryByText("Recommended")).not.toBeInTheDocument();
+  });
+
+  it("marks no offer without a bid as recommended", () => {
+    setup({ providers: [buildOffer()], recommendedBidIds: ["akash1b/1/1/1"] });
+
+    expect(screen.queryByText("Recommended")).not.toBeInTheDocument();
+  });
+
   it("marks the selected offer's row and makes its button non-clickable", () => {
     setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })], selectedBidId: "akash1a/1/1/1" });
     expect(screen.getByRole("button", { name: /selected/i })).toBeDisabled();
@@ -547,6 +567,7 @@ describe(MarketplaceProvidersTable.name, () => {
     emptyMessage?: string;
     gpuVendors?: GpuVendor[];
     selectOnRowClick?: boolean;
+    recommendedBidIds?: string[];
   }) {
     const onSelect = vi.fn();
     const user = userEvent.setup();
@@ -561,6 +582,7 @@ describe(MarketplaceProvidersTable.name, () => {
               isSearchActive={input.isSearchActive}
               onClearSearch={input.onClearSearch}
               selectedBidId={selectedBidId}
+              recommendedBidIds={input.recommendedBidIds}
               onSelect={onSelect}
               isSelectable={input.isSelectable}
               gpuCount={input.gpuCount}
