@@ -18,6 +18,7 @@ export const INDEX_DEFERRAL_LOCK_KEY = 7_431_003;
 export const DEFERRABLE_INDEXES: ReadonlyArray<{ schema: string; name: string }> = [
   { schema: "cosmos", name: "blocks_datetime_idx" },
   { schema: "cosmos", name: "blocks_hash_idx" },
+  { schema: "cosmos", name: "blocks_proposer_address_height_idx" },
   { schema: "cosmos", name: "transactions_hash_idx" },
   { schema: "cosmos", name: "transactions_memo_height_idx" },
   { schema: "cosmos", name: "transactions_failed_height_idx" },
