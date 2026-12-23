@@ -223,7 +223,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
                 >
                   Try hello world
                 </Link>
-                <Link href={UrlService.templates()} className={SECTION_LINK_CLASSES}>
+                <Link href={UrlService.templates(null, "", { reservation: reservationId })} className={SECTION_LINK_CLASSES}>
                   View all templates
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
                 </Link>

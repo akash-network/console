@@ -92,8 +92,14 @@ export const UrlService = {
   gpuRequest: (id: string) => `/gpu-requests/${id}`,
   activity: () => "/activity",
   deploymentDetails: (dseq: string, tab?: string, logsMode?: string) => `/deployments/${dseq}${appendSearchParams({ tab, logsMode })}`,
-  templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort } = {}) =>
-    `/templates${appendSearchParams({ category, search, source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
+  templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort; reservation?: string } = {}) =>
+    `/templates${appendSearchParams({
+      category,
+      search,
+      source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source,
+      sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort,
+      reservation: view.reservation
+    })}`,
   templateDetails: (templateId: string, { reservation }: { reservation?: string } = {}) => `/templates/${templateId}${appendSearchParams({ reservation })}`,
   myTemplates: () => "/templates/mine",
   templatePublisher: (handle: string, view: { search?: string; sort?: GallerySort } = {}) =>

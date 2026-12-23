@@ -318,6 +318,7 @@ describe(NewDeploymentPage.name, () => {
         UrlService.configureDeployment({ templateId: "hello-world", reservation: "r1" })
       );
       expect(TemplateCard.mock.lastCall![0].reservationId).toBe("r1");
+      expect(screen.getByRole("link", { name: "View all templates" })).toHaveAttribute("href", UrlService.templates(null, "", { reservation: "r1" }));
       expect(ImportSdlButton.mock.lastCall![0].configureUrl?.("draft-1")).toBe(UrlService.configureDeployment({ draftId: "draft-1", reservation: "r1" }));
 
       await userEvent.click(screen.getByRole("button", { name: "choose project-2" }));

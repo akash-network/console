@@ -147,6 +147,7 @@ describe(UrlService.templates.name, () => {
 
   it("leaves the default source and sort out of the link", () => {
     expect(UrlService.templates(null, "", { source: "all", sort: "popular" })).toBe("/templates");
+    expect(UrlService.templates("Games", "", { reservation: "r1" })).toBe("/templates?category=Games&reservation=r1");
     expect(UrlService.templates(null, "x", { source: "all", sort: "newest" })).toBe("/templates?search=x&sort=newest");
     expect(UrlService.templates(null, "x", { source: "official", sort: "popular" })).toBe("/templates?search=x&source=official");
   });
