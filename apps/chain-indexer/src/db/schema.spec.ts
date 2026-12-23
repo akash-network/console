@@ -16,6 +16,7 @@ import {
   DeploymentGroupResources,
   DeploymentGroups,
   Deployments,
+  IbcTransfers,
   Leases,
   MessageDeadLetters,
   Messages,
@@ -345,6 +346,25 @@ describe("akash provider schema", () => {
         name: "deployment_events_lease_created_idx",
         columns: ["height", "tx_index", "msg_index", "deployment_id"],
         where: `"akash"."deployment_events"."type" = 'lease_created'`
+      }
+    ]);
+  });
+
+  it("reads transfers with other chains by height or channel, and the waiting and failed ones from indexes of their own", () => {
+    const indexes = getTableConfig(IbcTransfers).indexes.map(({ config: { name, columns, where } }) => ({
+      name,
+      columns: columns.map(column => ("name" in column ? column.name : undefined)),
+      where: where && new PgDialect().sqlToQuery(where).sql
+    }));
+
+    expect(indexes).toEqual([
+      { name: "ibc_transfers_height_idx", columns: ["height", "tx_index"], where: undefined },
+      { name: "ibc_transfers_channel_height_idx", columns: ["channel", "direction", "height", "tx_index"], where: undefined },
+      { name: "ibc_transfers_waiting_idx", columns: ["channel", "height"], where: `"cosmos"."ibc_transfers"."outcome" IS NULL` },
+      {
+        name: "ibc_transfers_failed_idx",
+        columns: ["height", "tx_index"],
+        where: `"cosmos"."ibc_transfers"."outcome" IN ('refused', 'timed_out')`
       }
     ]);
   });
