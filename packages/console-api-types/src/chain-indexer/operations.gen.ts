@@ -106,6 +106,15 @@ export const operations = {
       hasBody: false
     },
     getNetworkInfo: { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
+    listAccounts: { path: "/v1/accounts", method: "get", operationId: "listAccounts", pathParams: [], queryParams: ["limit", "before"], hasBody: false },
+    getAccountDistribution: {
+      path: "/v1/account-distribution",
+      method: "get",
+      operationId: "getAccountDistribution",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
     listAddressMessages: {
       path: "/v1/addresses/{address}/messages",
       method: "get",

@@ -2866,6 +2866,256 @@
         }
       }
     },
+    "/v1/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "summary": "List the accounts that hold the most AKT, staked and unbonding AKT included",
+        "tags": [
+          "Accounts"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Accounts to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Accounts to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "50"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 10,000 accounts, largest first, as last ranked by the jobs role. The two staking pools are left out, since their AKT is counted with its delegators, and so are unclaimed rewards",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block the ranking was computed at; the staked parts are as of the last staking snapshot before it"
+                        },
+                        "time": {
+                          "type": "string",
+                          "description": "Time of the block at that height"
+                        },
+                        "supply": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Total supply in uakt; null until the first network snapshot"
+                        },
+                        "accounts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rank": {
+                                "type": "number"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "isModuleAccount": {
+                                "type": "boolean",
+                                "description": "Whether the chain itself owns the account"
+                              },
+                              "available": {
+                                "type": "string",
+                                "description": "Uakt in the account, vesting included"
+                              },
+                              "delegated": {
+                                "type": "string",
+                                "description": "Uakt staked with validators, at their exchange rates"
+                              },
+                              "unbonding": {
+                                "type": "string",
+                                "description": "Uakt on its way back from a validator"
+                              },
+                              "total": {
+                                "type": "string"
+                              },
+                              "share": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Part of the total supply, from 0 to 1; null while the supply is unknown"
+                              }
+                            },
+                            "required": [
+                              "rank",
+                              "address",
+                              "isModuleAccount",
+                              "available",
+                              "delegated",
+                              "unbonding",
+                              "total",
+                              "share"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read on; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "time",
+                        "supply",
+                        "accounts",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The jobs role has not ranked the accounts yet"
+          }
+        }
+      }
+    },
+    "/v1/account-distribution": {
+      "get": {
+        "operationId": "getAccountDistribution",
+        "summary": "Get how the AKT is spread over the accounts, by size of holding and among the largest",
+        "tags": [
+          "Accounts"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every account that holds AKT, counted as in the list of accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block the ranking was computed at; the staked parts are as of the last staking snapshot before it"
+                        },
+                        "time": {
+                          "type": "string",
+                          "description": "Time of the block at that height"
+                        },
+                        "supply": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Total supply in uakt; null until the first network snapshot"
+                        },
+                        "accounts": {
+                          "type": "number",
+                          "description": "Accounts that hold any AKT"
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "minimum": {
+                                "type": "string",
+                                "description": "Least uakt an account of this group holds; it holds less than the next group's"
+                              },
+                              "accounts": {
+                                "type": "number"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "Uakt the group holds together"
+                              },
+                              "share": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Part of the total supply, from 0 to 1; null while the supply is unknown"
+                              }
+                            },
+                            "required": [
+                              "minimum",
+                              "accounts",
+                              "amount",
+                              "share"
+                            ]
+                          }
+                        },
+                        "largest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accounts": {
+                                "type": "number",
+                                "description": "How many of the largest accounts are added up",
+                                "example": 10
+                              },
+                              "amount": {
+                                "type": "string"
+                              },
+                              "share": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Part of the total supply, from 0 to 1; null while the supply is unknown"
+                              }
+                            },
+                            "required": [
+                              "accounts",
+                              "amount",
+                              "share"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "time",
+                        "supply",
+                        "accounts",
+                        "groups",
+                        "largest"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The jobs role has not ranked the accounts yet"
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/messages": {
       "get": {
         "operationId": "listAddressMessages",

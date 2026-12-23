@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import { envSchema } from "@src/config/env.config";
+import type { AccountRanksJob } from "@src/jobs/account-ranks/account-ranks.job";
 import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
@@ -31,14 +32,26 @@ describe(JobsRunnerService.name, () => {
     expect(liveTally.run).toHaveBeenCalledTimes(2);
   });
 
-  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments and gpu prices jobs at start and stops them on dispose", async () => {
-    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, liveTally, signaturePruning, leaseMemoDeployments, gpuPrices, recorder } =
-      setup({
-        coinId: "akash-network"
-      });
+  it("runs the price, keybase, escrow check, network info, gov proposals, live tally, signature pruning, lease memo deployments, gpu prices and account ranks jobs at start and stops them on dispose", async () => {
+    const {
+      runner,
+      priceHistory,
+      keybase,
+      escrowCheck,
+      networkInfo,
+      govProposals,
+      liveTally,
+      signaturePruning,
+      leaseMemoDeployments,
+      gpuPrices,
+      accountRanks,
+      recorder
+    } = setup({
+      coinId: "akash-network"
+    });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(9));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(10));
     await runner.dispose();
     await started;
 
@@ -51,6 +64,7 @@ describe(JobsRunnerService.name, () => {
     expect(signaturePruning.run).toHaveBeenCalledTimes(1);
     expect(leaseMemoDeployments.run).toHaveBeenCalledTimes(1);
     expect(gpuPrices.run).toHaveBeenCalledTimes(1);
+    expect(accountRanks.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
@@ -60,6 +74,7 @@ describe(JobsRunnerService.name, () => {
     expect(recorder.onStart).toHaveBeenCalledWith("signature-pruning");
     expect(recorder.onStart).toHaveBeenCalledWith("lease-memo-deployments");
     expect(recorder.onStart).toHaveBeenCalledWith("gpu-prices");
+    expect(recorder.onStart).toHaveBeenCalledWith("account-ranks");
   });
 
   it("reconciles the gov proposals again after their own interval", async () => {
@@ -114,6 +129,19 @@ describe(JobsRunnerService.name, () => {
     expect(gpuPrices.run).toHaveBeenCalledTimes(2);
   });
 
+  it("ranks the accounts again after its own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, accountRanks } = setup({ coinId: "", accountRanksIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(accountRanks.run).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the network info again after its own interval", async () => {
     vi.useFakeTimers();
     const { runner, networkInfo } = setup({ coinId: "", networkInfoIntervalMs: 1_000 });
@@ -152,7 +180,17 @@ describe(JobsRunnerService.name, () => {
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "JOBS_STARTED",
-        jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "live-tally", "signature-pruning", "lease-memo-deployments", "gpu-prices"]
+        jobs: [
+          "keybase-identities",
+          "escrow-check",
+          "network-info",
+          "gov-proposals",
+          "live-tally",
+          "signature-pruning",
+          "lease-memo-deployments",
+          "gpu-prices",
+          "account-ranks"
+        ]
       })
     );
   });
@@ -180,6 +218,7 @@ describe(JobsRunnerService.name, () => {
           "signature-pruning",
           "lease-memo-deployments",
           "gpu-prices",
+          "account-ranks",
           "archive-compaction"
         ]
       })
@@ -208,6 +247,7 @@ describe(JobsRunnerService.name, () => {
     signaturePruneIntervalMs?: number;
     leaseMemoDeploymentsIntervalMs?: number;
     gpuPricesIntervalMs?: number;
+    accountRanksIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -220,7 +260,8 @@ describe(JobsRunnerService.name, () => {
       LIVE_TALLY_INTERVAL_MS: input.liveTallyIntervalMs,
       VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS: input.signaturePruneIntervalMs,
       LEASE_MEMO_DEPLOYMENTS_INTERVAL_MS: input.leaseMemoDeploymentsIntervalMs,
-      GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs
+      GPU_PRICES_INTERVAL_MS: input.gpuPricesIntervalMs,
+      ACCOUNT_RANKS_INTERVAL_MS: input.accountRanksIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -246,6 +287,8 @@ describe(JobsRunnerService.name, () => {
     leaseMemoDeployments.run.mockResolvedValue(undefined);
     const gpuPrices = mock<GpuPricesJob>();
     gpuPrices.run.mockResolvedValue(undefined);
+    const accountRanks = mock<AccountRanksJob>();
+    accountRanks.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
@@ -262,6 +305,7 @@ describe(JobsRunnerService.name, () => {
       signaturePruning,
       leaseMemoDeployments,
       gpuPrices,
+      accountRanks,
       archive,
       config,
       logger
@@ -279,6 +323,7 @@ describe(JobsRunnerService.name, () => {
       signaturePruning,
       leaseMemoDeployments,
       gpuPrices,
+      accountRanks,
       logger
     };
   }
