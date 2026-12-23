@@ -25,6 +25,14 @@ test.describe("Address", () => {
     ]);
   });
 
+  test("gives no total while the price of AKT is unknown, rather than one without the AKT", async ({ page }) => {
+    await page.route("**/v1/market-data*", route => route.fulfill({ status: 503, json: {} }));
+    await page.goto(`/addresses/${HOLDER}`);
+
+    await expect(panel(page, "Total value")).toContainText("Total value—");
+    await expect(panel(page, "Tokens").getByRole("listitem")).toHaveText(["ACT5 ACT$5.00", "ibc/unknownu…nknown1,234", "AKT1,000 AKT"]);
+  });
+
   test("lists every token, the most valuable first", async ({ page }) => {
     await page.goto(`/addresses/${HOLDER}`);
 

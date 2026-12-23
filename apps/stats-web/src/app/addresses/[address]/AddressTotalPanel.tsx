@@ -27,7 +27,8 @@ export function AddressTotalPanel({ holdings, tokens }: { holdings: AddressHoldi
   const { isLoaded: isPriceLoaded, price } = usePricing();
   const now = useNow(1000);
   const akt = holdings.tokens.find(({ denom }) => denom === UAKT_DENOM);
-  const totalUsd = sumUsd(tokens);
+  const isAktPriceMissing = !!akt && !isPriceLoaded;
+  const totalUsd = isAktPriceMissing ? undefined : sumUsd(tokens);
   const hasUnpricedTokens = isPriceLoaded && tokens.some(({ usd }) => usd === undefined);
 
   return (
