@@ -1,27 +1,18 @@
 import { ACCOUNT_RESPONSES } from "./accounts";
 import { ADDRESS_RESPONSES } from "./addresses";
+import { BLOCK_RESPONSES } from "./blocks";
+import { LATEST_BLOCK_TIME, LATEST_HEIGHT, PROPOSER, SECONDS_PER_BLOCK, TRANSACTION_HASH } from "./chain";
 import { PROPOSAL_RESPONSES } from "./proposals";
 import { EXPLORER_VALIDATOR_RESPONSES } from "./validators";
 
 import type { Block, BlockDetail, DashboardData, MarketData, TransactionDetail, ValidatorSummaryDetail } from "@/types";
-
-const LATEST_HEIGHT = 30_074_277;
-const LATEST_BLOCK_TIME = Date.UTC(2026, 11, 22, 18, 16, 23);
-const SECONDS_PER_BLOCK = 6;
-
-export const PROPOSER = {
-  address: "akash1gp957czryfgyvxwn3tfnyy2f0t9g2p4pgkqfnw",
-  operatorAddress: "akashvaloper1gp957czryfgyvxwn3tfnyy2f0t9g2p4pz5w0ry",
-  moniker: "Aurora Validators",
-  avatarUrl: ""
-};
 
 export const RECIPIENT_ADDRESS = "akash1qvsus5qg8yhre7k2c78xkkw4nvqqgev7gv6gj6";
 
 export const TRANSACTION: TransactionDetail = {
   height: LATEST_HEIGHT,
   datetime: new Date(LATEST_BLOCK_TIME).toISOString(),
-  hash: "6D662050DFFACDCD333BD2F9EC55FD420C06575AB55BAA1527AE42690DB90C83",
+  hash: TRANSACTION_HASH,
   isSuccess: true,
   error: "",
   gasUsed: 139_900,
@@ -128,6 +119,7 @@ const DASHBOARD_DATA: DashboardData = {
 export const API_RESPONSES: Record<string, object | ((searchParams: URLSearchParams) => object)> = {
   ...ACCOUNT_RESPONSES,
   ...ADDRESS_RESPONSES,
+  ...BLOCK_RESPONSES,
   ...PROPOSAL_RESPONSES,
   ...EXPLORER_VALIDATOR_RESPONSES,
   "/unleash": { toggles: [{ name: "block_explorer", enabled: true, impressionData: false, variant: { name: "disabled", enabled: false } }] },
