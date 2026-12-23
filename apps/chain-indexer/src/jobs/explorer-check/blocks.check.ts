@@ -12,6 +12,7 @@ import { diffValues } from "@src/jobs/explorer-check/explorer-check";
 import { readAtCheckpoint } from "@src/jobs/explorer-check/read-at-checkpoint";
 import { mapWithConcurrency } from "@src/lib/map-with-concurrency/map-with-concurrency";
 import { SYNC_STREAM } from "@src/pipeline/block-committer.service";
+import { parseGas } from "@src/pipeline/parse-gas";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
@@ -104,8 +105,8 @@ function chainValues({ block_id, block }: RpcBlockResult, { txs_results: results
       return {
         hash: createHash("sha256").update(raw).digest("hex"),
         code: result?.code ?? 0,
-        gasUsed: Number(result?.gas_used ?? 0),
-        gasWanted: Number(result?.gas_wanted ?? 0),
+        gasUsed: parseGas(result?.gas_used),
+        gasWanted: parseGas(result?.gas_wanted),
         fee: authInfo.fee?.amount ?? [],
         messageTypes: body.messages.map(({ typeUrl }) => typeUrl)
       };

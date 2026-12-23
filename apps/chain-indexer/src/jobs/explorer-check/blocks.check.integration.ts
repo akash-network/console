@@ -38,6 +38,16 @@ describe(BlocksCheck.name, () => {
     expect(await check.run(signal)).toMatchObject({ differences: [] });
   });
 
+  it("takes an absurd gas limit for the amount it is stored as", async () => {
+    const { check, signal } = await setup({
+      heights: [HEIGHT],
+      transaction: { gasWanted: Number.MAX_SAFE_INTEGER },
+      chainResult: { gas_used: "90", gas_wanted: "18446744073709551615" }
+    });
+
+    expect(await check.run(signal)).toMatchObject({ differences: [] });
+  });
+
   it("finds what differs in a block and in its transactions", async () => {
     const { check, signal } = await setup({
       heights: [HEIGHT],
