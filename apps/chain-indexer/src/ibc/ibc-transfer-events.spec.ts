@@ -135,6 +135,15 @@ describe(readIbcTransferChanges.name, () => {
     expect(transfer.receiver).toBe("x".repeat(128));
   });
 
+  it("keeps a denom another chain made up within what can be stored", () => {
+    const denom = `\u0000${"x".repeat(200)}`;
+    const returning = acknowledged({ ...ARRIVAL, denom: `transfer/channel-1/${denom}` }, { error: "refused" });
+
+    const { started } = readIbcTransferChanges([returning, sendPacket({ ...SEND, denom })]);
+
+    expect(started.map(transfer => transfer.denom)).toEqual(["x".repeat(128), "x".repeat(128)]);
+  });
+
   function sendPacket(data: unknown, options: { asHex?: boolean; attributes?: Record<string, string> } = {}) {
     return packetEvent("send_packet", { packet_src_channel: "channel-9", ...jsonAttribute("packet_data", data, options.asHex), ...options.attributes });
   }

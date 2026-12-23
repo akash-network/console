@@ -35,8 +35,8 @@ export const IBC_TRANSFER_EVENT_TYPES = ["send_packet", "write_acknowledgement",
 
 /** Contracts open channels from ports of their own, whose packets can hold anything. */
 const TRANSFER_PORT = "transfer";
-/** Another chain may write addresses of any length into a packet. */
-const MAX_ADDRESS_LENGTH = 128;
+/** Another chain may write addresses and denoms of any length into a packet, and Akash allows neither to be longer. */
+const MAX_STORED_LENGTH = 128;
 
 const PacketDataSchema = z.object({
   denom: z.string().min(1),
@@ -59,12 +59,14 @@ export function readIbcTransferChanges(events: readonly ExplorerEvent[]): IbcTra
     if (type === "send_packet") {
       const key = toKey("out", values);
       const packet = readPacketData(values);
-      if (key && packet) changes.started.push({ ...key, ...packet, denom: denomOfPath(packet.denom), outcome: null });
+      if (key && packet) changes.started.push({ ...key, ...packet, denom: toStoredText(denomOfPath(packet.denom)), outcome: null });
     } else if (type === "write_acknowledgement") {
       const key = toKey("in", values);
       const packet = readPacketData(values);
-      if (key && packet)
-        changes.started.push({ ...key, ...packet, denom: denomOfPath(pathOnAkash(packet.denom, values)), outcome: readAcknowledgement(values) });
+      if (key && packet) {
+        const denom = toStoredText(denomOfPath(pathOnAkash(packet.denom, values)));
+        changes.started.push({ ...key, ...packet, denom, outcome: readAcknowledgement(values) });
+      }
     } else if (type === "recv_packet") {
       confirmed = undefined;
     } else if (type === "acknowledge_packet") {
@@ -94,11 +96,11 @@ function readPacketData(values: Map<string, string>) {
   const { data } = PacketDataSchema.safeParse(readJson(values, "packet_data"));
   if (!data) return undefined;
 
-  return { ...data, sender: toStoredAddress(data.sender), receiver: toStoredAddress(data.receiver) };
+  return { ...data, sender: toStoredText(data.sender), receiver: toStoredText(data.receiver) };
 }
 
-function toStoredAddress(address: string) {
-  return stripNulCharacters(address).slice(0, MAX_ADDRESS_LENGTH);
+function toStoredText(text: string) {
+  return stripNulCharacters(text).slice(0, MAX_STORED_LENGTH);
 }
 
 function readAcknowledgement(values: Map<string, string>): IbcTransferOutcome {
