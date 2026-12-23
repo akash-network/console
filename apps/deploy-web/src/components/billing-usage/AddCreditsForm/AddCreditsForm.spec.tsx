@@ -2245,6 +2245,142 @@ describe(AddCreditsForm.name, () => {
       expect(screen.getByRole("button", { name: /4242/ })).toBeDisabled();
     });
 
+    describe("when a pause is in force before the card form loads", () => {
+      const pause = () => ({ refusedPaymentMethodIds: [], pausedUntil: new Date(Date.now() + 10 * 60_000).toISOString() });
+
+      it("creates no setup intent until the pause ends", () => {
+        const mutate = vi.fn();
+        const input: SetupInput = { status: "idle", mutate, recentRefusals: pause() };
+        const { rerender } = setup(input);
+
+        expect(mutate).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("new-payment-method-fields")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+
+        rerender({ ...input, recentRefusals: { refusedPaymentMethodIds: [], pausedUntil: null } });
+
+        expect(mutate).toHaveBeenCalledOnce();
+        expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
+      });
+
+      it.each([
+        { state: "slow", waitedMs: 10_000, notice: /taking longer than usual/ },
+        { state: "stalled", waitedMs: 30_000, notice: /The card form didn't load/ }
+      ])("shows no $state card form when the pause arrives after a $state setup intent", ({ waitedMs, notice }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const input: SetupInput = { status: "pending" };
+        const { rerender } = setup(input);
+        act(() => vi.advanceTimersByTime(waitedMs));
+        expect(screen.getByText(notice)).toBeInTheDocument();
+
+        rerender({ status: "idle", recentRefusals: pause() });
+
+        expect(screen.queryByText(notice)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      });
+
+      it("keeps the card form the payer already had open", () => {
+        setup({ status: "success", clientSecret: "seti_secret", recentRefusals: pause() });
+
+        expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
+      });
+
+      it("discards a setup intent the API refused so the form is prepared once the pause ends", () => {
+        const reset = vi.fn();
+        const invalidateQueries = vi.fn();
+        setup({ status: "error", reset, invalidateQueries, recentRefusals: pause() });
+
+        expect(reset).toHaveBeenCalledOnce();
+        expect(invalidateQueries).not.toHaveBeenCalled();
+      });
+    });
+
+    it("rereads the refusals when the setup intent could not be created", () => {
+      const reset = vi.fn();
+      const invalidateQueries = vi.fn();
+      setup({ status: "error", reset, invalidateQueries });
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["listPaymentMethodRefusals"]) });
+      expect(reset).not.toHaveBeenCalled();
+    });
+
+    it("rereads the recent refusals after a new card is refused while it is being added", async () => {
+      const invalidateQueries = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "card_error", errorCode: "card_declined" } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", invalidateQueries, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["listPaymentMethodRefusals"]) });
+    });
+
+    it("counts a refused wallet toward the pause and rereads the recent refusals", async () => {
+      const invalidateQueries = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "card_error", errorCode: "card_declined" } });
+      setup({
+        status: "idle",
+        invalidateQueries,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { AddCreditsWalletButton: makeWalletButtonMock(addPaymentMethod) }
+      });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      for (let attempt = 0; attempt < MAX_REFUSALS_PER_WINDOW; attempt++) {
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+      }
+
+      expect(screen.getByText(/Too many payments were refused in a short time/)).toBeInTheDocument();
+      expect(invalidateQueries).toHaveBeenCalledTimes(MAX_REFUSALS_PER_WINDOW);
+    });
+
+    it("does not count a wallet that failed without being refused", async () => {
+      const invalidateQueries = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "setup_request_failed" } });
+      setup({
+        status: "idle",
+        invalidateQueries,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { AddCreditsWalletButton: makeWalletButtonMock(addPaymentMethod) }
+      });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      for (let attempt = 0; attempt < MAX_REFUSALS_PER_WINDOW; attempt++) {
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+      }
+
+      expect(screen.queryByText(/Too many payments were refused in a short time/)).not.toBeInTheDocument();
+      expect(invalidateQueries).not.toHaveBeenCalled();
+    });
+
+    it("rereads the pause when the API refuses a wallet because payments are paused", async () => {
+      const invalidateQueries = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "setup_request_failed", errorCode: "payments_paused" } });
+      setup({
+        status: "idle",
+        invalidateQueries,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { AddCreditsWalletButton: makeWalletButtonMock(addPaymentMethod) }
+      });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+
+      expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: expect.arrayContaining(["listPaymentMethodRefusals"]) });
+    });
+
+    it("replaces a card form whose setup intent was canceled", async () => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "invalid_request_error", errorCode: "setup_intent_unexpected_state" } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.getByText("The card form expired. Please enter your card again.")).toBeInTheDocument();
+    });
+
     it("pauses payments while the API reports a pause", () => {
       setup({
         status: "idle",
@@ -2971,6 +3107,15 @@ describe(AddCreditsForm.name, () => {
       Mock,
       lastProps: () => propsLog.at(-1)
     };
+  }
+
+  function makeWalletButtonMock(addPaymentMethod: PaymentMethodSourceHandle["addPaymentMethod"]) {
+    const Mock: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+      <button type="button" onClick={() => void onSubmit({ type: "apple_pay", addPaymentMethod })}>
+        Express checkout
+      </button>
+    );
+    return Mock;
   }
 
   const MockSelectContext = React.createContext<{ value?: string; onValueChange?: (value: string) => void }>({});

@@ -7,6 +7,7 @@ import { CreditsAdded } from "@src/billing/events/credits-added";
 import { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";
 import { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import type { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
+import type { PaymentRefusalService } from "@src/billing/services/payment-refusal/payment-refusal.service";
 import type { StripeService } from "@src/billing/services/stripe/stripe.service";
 import type { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { StripeWebhookService } from "@src/billing/services/stripe-webhook/stripe-webhook.service";
@@ -184,6 +185,25 @@ describe(StripeWebhookService.name, () => {
       expect(domainEventsService.publish).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["id", "cus_1"],
+      ["expanded customer", { id: "cus_1" }]
+    ])("cancels the open setups of a paused customer on a failed setup naming it by %s", async (_, customer) => {
+      const { service, paymentRefusalService } = setup("setup_intent.setup_failed", { customer });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(paymentRefusalService.cancelOpenSetupsWhilePaused).toHaveBeenCalledExactlyOnceWith("cus_1");
+    });
+
+    it("ignores a failed setup that belongs to no customer", async () => {
+      const { service, paymentRefusalService } = setup("setup_intent.setup_failed", { customer: null });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(paymentRefusalService.cancelOpenSetupsWhilePaused).not.toHaveBeenCalled();
+    });
+
     it("rethrows when a handler fails", async () => {
       const { service, stripeTransaction } = setup("charge.refunded");
       const error = new Error("boom");
@@ -193,7 +213,7 @@ describe(StripeWebhookService.name, () => {
     });
   });
 
-  function setup(type: Stripe.Event["type"]) {
+  function setup(type: Stripe.Event["type"], object: Record<string, unknown> = {}) {
     const stripe = mock<StripeService>();
     const stripeTransaction = mock<StripeTransactionService>({
       settlePaymentIntent: vi.fn().mockResolvedValue({}),
@@ -202,11 +222,13 @@ describe(StripeWebhookService.name, () => {
     const paymentMethodService = mock<PaymentMethodService>();
     const domainEventsService = mock<DomainEventsService>();
 
-    const event = { id: "evt_1", type, data: { object: { object: "obj" } } } as unknown as Stripe.Event;
+    const paymentRefusalService = mock<PaymentRefusalService>();
+
+    const event = { id: "evt_1", type, data: { object: { object: "obj", ...object } } } as unknown as Stripe.Event;
     stripe.constructWebhookEvent.mockReturnValue(event);
 
-    const service = new StripeWebhookService(stripe, stripeTransaction, paymentMethodService, domainEventsService);
+    const service = new StripeWebhookService(stripe, stripeTransaction, paymentMethodService, paymentRefusalService, domainEventsService);
 
-    return { service, event, stripe, stripeTransaction, paymentMethodService, domainEventsService };
+    return { service, event, stripe, stripeTransaction, paymentMethodService, paymentRefusalService, domainEventsService };
   }
 });

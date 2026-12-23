@@ -151,6 +151,17 @@ describe(StripeController.name, () => {
       expect(result).toEqual({ data: { clientSecret } });
     });
 
+    it("creates no setup intent while the payer's payments are paused", async () => {
+      const { controller, stripe, customerService, paymentRefusalService, user } = setup();
+      customerService.getStripeCustomerId.mockResolvedValue(user.stripeCustomerId!);
+      const pausedError = createError(429, "Too many payments were refused in a short time. Please try again later.");
+      paymentRefusalService.assertMayAddPaymentMethod.mockRejectedValue(pausedError);
+
+      await expect(controller.createSetupIntent({ cardOnly: false })).rejects.toBe(pausedError);
+      expect(paymentRefusalService.assertMayAddPaymentMethod).toHaveBeenCalledWith(user.stripeCustomerId);
+      expect(stripe.createSetupIntent).not.toHaveBeenCalled();
+    });
+
     it("asks for a card-only setup intent when the caller wants a card only", async () => {
       const { controller, stripe, customerService, userWalletRepository, user } = setup();
       userWalletRepository.findOneUsedBy.mockResolvedValue(mock<UserWalletOutput>({ isTrialing: false }));

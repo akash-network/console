@@ -63,6 +63,8 @@ describe("Organization billing", () => {
         .post("/v1/setup_intents", body => body.customer === teamCustomerId)
         .reply(200, { id: "seti_1", object: "setup_intent", client_secret: "seti_secret" });
 
+      answerNoRecentPayments();
+
       const response = await app.request("/v1/stripe/payment-methods/setup", { method: "POST", headers: headersOf(owner) });
 
       expect(response.status).toBe(200);
@@ -82,6 +84,8 @@ describe("Organization billing", () => {
         )
         .reply(200, { id: "seti_1", object: "setup_intent", client_secret: "seti_secret" });
 
+      answerNoRecentPayments();
+
       const response = await app.request("/v1/stripe/payment-methods/setup", { method: "POST", headers: headersOf(owner) });
 
       expect(response.status).toBe(200);
@@ -97,6 +101,8 @@ describe("Organization billing", () => {
           body => body.customer === teamCustomerId && body["payment_method_types[0]"] === "card" && !("payment_method_types[1]" in body)
         )
         .reply(200, { id: "seti_1", object: "setup_intent", client_secret: "seti_secret" });
+
+      answerNoRecentPayments();
 
       const response = await app.request("/v1/stripe/payment-methods/setup?cardOnly=true", {
         method: "POST",
@@ -129,6 +135,8 @@ describe("Organization billing", () => {
       const setupIntent = nock(STRIPE_API)
         .post("/v1/setup_intents", body => body.customer === teamCustomerId)
         .reply(200, { id: "seti_1", object: "setup_intent", client_secret: "seti_secret" });
+
+      answerNoRecentPayments();
 
       const response = await app.request("/v1/stripe/payment-methods/setup", { method: "POST", headers: headersOf(caller) });
 
@@ -232,6 +240,7 @@ describe("Organization billing", () => {
       const clientKey = faker.string.uuid();
       nock(STRIPE_API).get("/v1/payment_methods/pm_team").reply(200, { id: "pm_team", object: "payment_method", customer: teamCustomerId });
       nock(STRIPE_API).get("/v1/payment_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock(STRIPE_API).get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
       const charge = nock(STRIPE_API)
         .post("/v1/payment_intents", body => body.customer === teamCustomerId)
         .matchHeader("idempotency-key", `org_topup_${team.id}_${billingMember.id}_${clientKey}`)
@@ -401,6 +410,11 @@ describe("Organization billing", () => {
       expect(response.status).toBe(403);
     });
   });
+
+  function answerNoRecentPayments() {
+    nock(STRIPE_API).get("/v1/payment_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+    nock(STRIPE_API).get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
+  }
 
   async function saveWalletSettings(headers: Record<string, string>) {
     return await app.request("/v1/wallet-settings", {

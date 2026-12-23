@@ -158,6 +158,19 @@ describe(AddCreditsWalletButton.name, () => {
     expect(event.complete).toHaveBeenCalledExactlyOnceWith("fail");
   });
 
+  it("says payments are paused when the API refuses the wallet setup for it", async () => {
+    const message = "Too many payments were refused in a short time. Please try again later.";
+    const { authorize, event, result } = setup({
+      createSetupIntent: vi.fn().mockRejectedValue({ response: { status: 429, data: { code: "payments_paused", message } } })
+    });
+
+    await authorize();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(result()).toEqual({ failure: { errorType: "setup_request_failed", errorCode: "payments_paused" } });
+    expect(event.complete).toHaveBeenCalledExactlyOnceWith("fail");
+  });
+
   it("releases the close guard when the wallet is cancelled", async () => {
     const { cancel, onOpenChange, onSubmit } = setup();
 

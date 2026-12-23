@@ -11,10 +11,14 @@ import {
   toPaymentMethodSetupFailure
 } from "@src/components/billing-usage/AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
 import { useServices } from "@src/context/ServicesProvider";
+import type { AppError } from "@src/types";
+import { extractErrorData } from "@src/utils/errorUtils";
 
 export interface WalletPaymentSource extends PaymentMethodSourceHandle {
   type: string;
 }
+
+export const PAYMENTS_PAUSED_CODE = "payments_paused";
 
 export const DEPENDENCIES = { Elements, PaymentRequestButtonElement, useServices };
 
@@ -86,7 +90,12 @@ export function AddCreditsWalletButton({
                   return { failure: { errorType: "authentication_incomplete" } };
                 }
                 return { paymentMethodId: result.setupIntent.payment_method };
-              } catch {
+              } catch (error) {
+                const refusal = extractErrorData(error as AppError);
+                if (refusal?.code === PAYMENTS_PAUSED_CODE) {
+                  setError(refusal.message);
+                  return { failure: { errorType: "setup_request_failed", errorCode: PAYMENTS_PAUSED_CODE } };
+                }
                 setError("Couldn't save your wallet. Please check your connection and try again.");
                 return { failure: { errorType: "setup_request_failed" } };
               }
