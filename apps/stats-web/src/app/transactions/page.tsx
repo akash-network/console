@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
-import { TransactionsTable } from "./TransactionsTable";
+import { TransactionsView } from "./TransactionsView";
 
 import { PageContainer } from "@/components/PageContainer";
 
@@ -8,14 +9,12 @@ export const metadata: Metadata = {
   title: "Transactions"
 };
 
-const TransactionsPage: React.FunctionComponent = () => {
+export default function TransactionsPage() {
   return (
     <PageContainer>
-      <div className="mx-auto max-w-[1100px] pt-7">
-        <TransactionsTable />
-      </div>
+      <Suspense>
+        <TransactionsView />
+      </Suspense>
     </PageContainer>
   );
-};
-
-export default TransactionsPage;
+}

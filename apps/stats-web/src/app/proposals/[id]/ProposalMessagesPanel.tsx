@@ -1,6 +1,7 @@
 import { AddressLink } from "@/components/AddressLink";
 import { Panel, PanelTitle } from "@/components/stats/Panel";
-import { messageTypeLabel, toRequestedChanges } from "@/lib/proposalMessages/proposalMessages";
+import { messageTypeLabel } from "@/lib/messageTypes/messageTypes";
+import { toRequestedChanges } from "@/lib/proposalMessages/proposalMessages";
 import type { ProposalDetail } from "@/services/explorer-api/explorer-api.service";
 
 export function ProposalMessagesPanel({ messages }: { messages: ProposalDetail["messages"] }) {

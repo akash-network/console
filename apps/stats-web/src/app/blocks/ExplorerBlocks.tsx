@@ -4,6 +4,8 @@ import { useState } from "react";
 import { GoToBlockForm } from "./GoToBlockForm";
 
 import { Link } from "@/components/Link/Link";
+import { FollowToggle } from "@/components/stats/FollowToggle";
+import { PageLink } from "@/components/stats/PageLink";
 import { LoadError, Panel, StatCard } from "@/components/stats/Panel";
 import { ValidatorName } from "@/components/ValidatorName";
 import { useNow } from "@/hooks/useNow";
@@ -15,7 +17,6 @@ import { useBlockStats, useExplorerBlocks } from "@/queries";
 import type { ListedBlock } from "@/services/explorer-api/explorer-api.service";
 
 const COLUMNS = "grid grid-cols-[88px_minmax(0,1fr)_40px_64px] gap-x-3 sm:grid-cols-[110px_minmax(0,1fr)_120px_60px_170px] sm:gap-x-5";
-const PAGER_LINK = "rounded-md border bg-nested px-3 py-2 text-xs font-medium leading-none text-muted-foreground hover:text-foreground hover:no-underline";
 
 export function ExplorerBlocks({ before }: { before: number | undefined }) {
   const now = useNow(1000);
@@ -46,37 +47,16 @@ export function ExplorerBlocks({ before }: { before: number | undefined }) {
       <Panel label="Blocks" className="px-4 pb-4 pt-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
           {isNewestPage ? (
-            <button
-              type="button"
-              aria-pressed={isFollowing}
-              onClick={() => setIsFollowing(!isFollowing)}
-              className={cn(
-                "flex items-center gap-2 rounded-md border bg-nested px-3 py-2 text-xs font-medium leading-none",
-                !isFollowing && "text-muted-foreground"
-              )}
-            >
-              <span className={cn("h-2 w-2 rounded-full", isFollowing ? "bg-emerald-500" : "bg-muted-foreground")} aria-hidden />
-              Follow new blocks
-            </button>
+            <FollowToggle subject="blocks" isFollowing={isFollowing} onChange={setIsFollowing} />
           ) : (
             <span className="font-mono text-xs text-muted-foreground">Below block {formatNumber(before)}</span>
           )}
           <nav aria-label="Pages of blocks" className="flex gap-2">
-            {!isNewestPage && (
-              <Link href={UrlService.blocks()} className={PAGER_LINK}>
-                Latest
-              </Link>
-            )}
+            {!isNewestPage && <PageLink href={UrlService.blocks()}>Latest</PageLink>}
             {!isNewestPage && latestHeight !== undefined && (
-              <Link href={UrlService.blocks({ before: newerPageBefore(before, latestHeight) })} className={PAGER_LINK}>
-                Newer
-              </Link>
+              <PageLink href={UrlService.blocks({ before: newerPageBefore(before, latestHeight) })}>Newer</PageLink>
             )}
-            {olderBefore !== undefined && (
-              <Link href={UrlService.blocks({ before: olderBefore })} className={PAGER_LINK}>
-                Older
-              </Link>
-            )}
+            {olderBefore !== undefined && <PageLink href={UrlService.blocks({ before: olderBefore })}>Older</PageLink>}
           </nav>
         </div>
 

@@ -20,7 +20,7 @@ test.describe("Block", () => {
     await expect(rows.nth(1)).toContainText("Send +1");
     await expect(rows.nth(1)).toContainText("Success");
     await expect(rows.nth(1).getByRole("link")).toHaveAttribute("href", new RegExp(`/transactions/${TRANSACTION_HASH}`));
-    await expect(rows.nth(2)).toContainText("CreateBid");
+    await expect(rows.nth(2)).toContainText("Create bid");
     await expect(rows.nth(2).getByTitle("out of gas")).toHaveText("Failed");
   });
 

@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ProposalStatusLabel } from "./ProposalStatusLabel";
 
 import { Link } from "@/components/Link/Link";
+import { PageLink } from "@/components/stats/PageLink";
 import { LoadError, Panel } from "@/components/stats/Panel";
 import type { ProposalFilters } from "@/lib/proposals";
 import { isOpenProposal, parseProposalFilters, PROPOSAL_KIND_LABELS, PROPOSAL_STATUS_LABELS, proposalEndTime, proposalTitle } from "@/lib/proposals";
@@ -15,8 +16,6 @@ import type { ProposalKind, ProposalStatus } from "@/services/explorer-api/explo
 
 const PAGE_SIZE = 25;
 const PROPOSAL_COLUMNS = "grid grid-cols-[44px_minmax(0,1fr)_116px] gap-3 md:grid-cols-[56px_minmax(0,1fr)_140px_130px_120px]";
-const PAGE_LINK_CLASS =
-  "rounded-md border px-3 py-2 text-xs font-medium text-foreground hover:border-border-strong hover:bg-nested hover:text-foreground hover:no-underline";
 
 export function ProposalsTable() {
   const router = useRouter();
@@ -125,16 +124,8 @@ function PageLinks({ filters, nextCursor }: { filters: ProposalFilters; nextCurs
 
   return (
     <nav aria-label="Pages" className="flex justify-end gap-2">
-      {filters.before && (
-        <Link href={UrlService.proposals({ ...filters, before: undefined })} className={PAGE_LINK_CLASS}>
-          ← Newest
-        </Link>
-      )}
-      {nextCursor !== null && (
-        <Link href={UrlService.proposals({ ...filters, before: nextCursor })} className={PAGE_LINK_CLASS}>
-          Older →
-        </Link>
-      )}
+      {filters.before && <PageLink href={UrlService.proposals({ ...filters, before: undefined })}>← Newest</PageLink>}
+      {nextCursor !== null && <PageLink href={UrlService.proposals({ ...filters, before: nextCursor })}>Older →</PageLink>}
     </nav>
   );
 }

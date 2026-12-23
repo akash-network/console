@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { messageTypeLabel, toRequestedChanges } from "./proposalMessages";
-
-describe(messageTypeLabel.name, () => {
-  it.each([
-    ["/cosmos.distribution.v1beta1.MsgCommunityPoolSpend", "Community pool spend"],
-    ["/cosmos.params.v1beta1.ParameterChangeProposal", "Parameter change"],
-    ["/akash.sink.v1.MsgUpdateParams", "Update params"],
-    ["/ibc.core.client.v1.MsgRecoverClient", "Recover client"]
-  ])("reads %s as %s", (typeUrl, label) => {
-    expect(messageTypeLabel(typeUrl)).toBe(label);
-  });
-});
+import { toRequestedChanges } from "./proposalMessages";
 
 describe(toRequestedChanges.name, () => {
   it("reads the amount and recipient of a community pool spend", () => {
