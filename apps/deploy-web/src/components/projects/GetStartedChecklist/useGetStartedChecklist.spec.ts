@@ -82,6 +82,7 @@ describe(useGetStartedChecklist.name, () => {
     { case: "has already deployed", input: { hasLease: true } },
     { case: "could not have its deployments looked up", input: { isLeaseLookupFailed: true } },
     { case: "is out of credit", input: { isOutOfDeployCredit: true } },
+    { case: "still shows a balance after its trial expired", input: { isTrialExpired: true } },
     { case: "may not spend", input: { canSpend: false } },
     { case: "has left the trial", input: { isTrialing: false } },
     { case: "is in a team organization", input: { organizationType: "team" as const } }
@@ -225,6 +226,7 @@ describe(useGetStartedChecklist.name, () => {
       isLeaseLookupFailed?: boolean;
       isOutOfDeployCredit?: boolean;
       canSpend?: boolean;
+      isTrialExpired?: boolean;
       apiKeyCount?: number;
       isApiKeysLoading?: boolean;
       getStartedDismissedAt?: string;
@@ -288,6 +290,7 @@ describe(useGetStartedChecklist.name, () => {
       useLeaseExistenceQuery,
       useUserApiKeys,
       useTrialActivation: () => ({ isActivating: input.isActivating ?? false, isSlow: input.isSlow ?? false }),
+      useTrialStatus: () => mock<ReturnType<typeof DEPENDENCIES.useTrialStatus>>({ isExpired: input.isTrialExpired ?? false }),
       useIsOutOfDeployCredit: () => input.isOutOfDeployCredit ?? false,
       useAccountStatus: () => mock<ReturnType<typeof DEPENDENCIES.useAccountStatus>>({ canSpend: input.canSpend ?? true })
     };
