@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
 import type { DEPENDENCIES } from "./useActiveReservations";
 import { useActiveReservations } from "./useActiveReservations";
+import { useTickingNow } from "./useTickingNow";
 
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 
 describe(useActiveReservations.name, () => {
   it("returns the team's reservations running today, leaving out ended and upcoming ones", () => {
@@ -31,7 +32,28 @@ describe(useActiveReservations.name, () => {
     expect(setup({ reservations: undefined }).result.current).toEqual([]);
   });
 
-  function setup(input: { reservations: TeamReservation[] | undefined; isEnabled?: boolean; organizationType?: OrganizationOutput["type"] | null }) {
+  it("drops a reservation that ends and adds one that starts while the page stays open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T23:59:30.000Z"));
+    const endingToday = { ...ACTIVE, id: "reservation-ending", endsAt: "2026-12-18T00:00:00.000Z" };
+    const startingTomorrow = { ...ACTIVE, id: "reservation-starting", startsAt: "2026-12-19T00:00:00.000Z" };
+    const { result } = setup({ reservations: [endingToday, startingTomorrow], useTickingNow });
+
+    try {
+      expect(result.current).toEqual([endingToday]);
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(result.current).toEqual([startingTomorrow]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  function setup(input: {
+    reservations: TeamReservation[] | undefined;
+    isEnabled?: boolean;
+    organizationType?: OrganizationOutput["type"] | null;
+    useTickingNow?: typeof DEPENDENCIES.useTickingNow;
+  }) {
     const organizationType = input.organizationType === undefined ? "team" : input.organizationType;
     const dependencies: typeof DEPENDENCIES = {
       useFlag: flag => flag === "reservations" && (input.isEnabled ?? true),
@@ -40,7 +62,7 @@ describe(useActiveReservations.name, () => {
           activeOrganization: organizationType ? mock<OrganizationOutput>({ type: organizationType }) : undefined
         }),
       useTeamReservationsQuery: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: input.reservations }),
-      useNow: () => NOW
+      useTickingNow: input.useTickingNow ?? (() => NOW.getTime())
     };
 
     return renderHook(() => useActiveReservations({ dependencies }));
