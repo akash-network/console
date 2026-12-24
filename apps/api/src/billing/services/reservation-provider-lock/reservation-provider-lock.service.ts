@@ -130,7 +130,7 @@ export class ReservationProviderLockService {
     const group = deployment.groups.find(candidate => candidate.id.gseq === gseq);
     if (!group) throw createError(403, `Referenced lease group not found: dseq=${dseq} gseq=${gseq}`);
 
-    return group.group_spec.resources.reduce((sum, unit) => sum + Number(unit.resource.gpu?.units?.val ?? 0) * unit.count, 0);
+    return group.group_spec.resources.reduce((sum, unit) => sum + Number(unit.resource.gpu.units.val) * unit.count, 0);
   }
 }
 
