@@ -1,16 +1,15 @@
 import type { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { DeploymentHttpService, isLeaseLive, LeaseHttpService } from "@akashnetwork/http-sdk";
+import { DeploymentHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type ReservationOutput, ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 
 export const RESERVATION_PROVIDER_LOCKED_MESSAGE = "This wallet belongs to a reservation with another provider";
 export const RESERVATION_OUTSIDE_TERM_MESSAGE = "This reservation's term doesn't include today";
-
-const LEASE_PAGE_SIZE = 100;
 
 type LeaseBidId = NonNullable<MsgCreateLease["bidId"]>;
 type LeaseGroup = { owner: string; dseq: string; gseq: number };
@@ -25,7 +24,7 @@ export class ReservationProviderLockService {
 
   constructor(
     private readonly reservationRepository: ReservationRepository,
-    private readonly leaseHttpService: LeaseHttpService,
+    private readonly leaseRepository: LeaseRepository,
     private readonly deploymentHttpService: DeploymentHttpService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -81,7 +80,10 @@ export class ReservationProviderLockService {
     throw createError(403, RESERVATION_OUTSIDE_TERM_MESSAGE);
   }
 
-  /** Counts from the chain rather than the indexer, so a lease that landed seconds ago is already counted. */
+  /**
+   * Leases already live come from the indexer, which trails the chain by about a block; the leases being created are read from
+   * their deployment on chain, so a batch is always counted in full.
+   */
   async #assertWithinGpuCount(reservation: ReservationOutput, walletId: number, bidIds: LeaseBidId[]): Promise<void> {
     const groupGpus = new Map<string, Promise<number>>();
     const gpusOf = (group: LeaseGroup) => {
@@ -90,10 +92,9 @@ export class ReservationProviderLockService {
       return groupGpus.get(key)!;
     };
 
-    const live = await this.#liveLeaseGroups(bidIds[0].owner);
     const requested = bidIds.map(bidId => ({ owner: bidId.owner, dseq: bidId.dseq.toString(), gseq: bidId.gseq }));
-    const counts = await Promise.all([...live, ...requested].map(gpusOf));
-    const total = counts.reduce((sum, count) => sum + count, 0);
+    const [live, ...counts] = await Promise.all([this.leaseRepository.sumLiveGpuUnits(bidIds[0].owner), ...requested.map(gpusOf)]);
+    const total = counts.reduce((sum, count) => sum + count, live);
     if (total <= reservation.gpuCount) return;
 
     this.logger.warn({
@@ -106,21 +107,6 @@ export class ReservationProviderLockService {
     });
 
     throw createError(403, reservationGpuLimitMessage(reservation.gpuCount, total));
-  }
-
-  async #liveLeaseGroups(owner: string): Promise<LeaseGroup[]> {
-    const groups: LeaseGroup[] = [];
-    let key: string | undefined;
-
-    do {
-      const { leases, pagination } = await this.leaseHttpService.list({ owner, pagination: { limit: LEASE_PAGE_SIZE, key } });
-      for (const { lease } of leases) {
-        if (isLeaseLive(lease)) groups.push({ owner: lease.id.owner, dseq: lease.id.dseq, gseq: lease.id.gseq });
-      }
-      key = pagination.next_key ?? undefined;
-    } while (key);
-
-    return groups;
   }
 
   async #gpusOfGroup({ owner, dseq, gseq }: LeaseGroup): Promise<number> {
