@@ -172,6 +172,14 @@ describe(ReservationProviderLockService.name, () => {
     await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20, gseq: 2 })])).resolves.toBeUndefined();
   });
 
+  it("reads each deployment of a batch for its own GPUs", async () => {
+    const { service, reservation } = setup({ deployments: { "20": [{ gseq: 1, gpus: 4 }], "21": [{ gseq: 1, gpus: 5 }] } });
+
+    await expect(
+      service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 }), leaseMessageFor(reservation.providerAddress, { dseq: 21 })])
+    ).rejects.toMatchObject({ message: reservationGpuLimitMessage(8, 9) });
+  });
+
   it("adds up every lease in the batch and reads each group once", async () => {
     const { service, reservation, deploymentHttpService } = setup({ deployments: { "20": [{ gseq: 1, gpus: 4 }] } });
 
