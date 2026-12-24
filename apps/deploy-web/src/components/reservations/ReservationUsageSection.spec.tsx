@@ -24,6 +24,14 @@ describe(ReservationUsageSection.name, () => {
     expect(tile("Term left")).toHaveTextContent("12 monthsEnds Dec 31, 2027");
   });
 
+  it("names each provider by its host, not its address", () => {
+    const reservation = { ...RESERVATION, startsAt: "2026-12-01T00:00:00.000Z" };
+    setup({ reservations: [reservation], names: { [reservation.providerAddress]: "provider.dallas.example" } });
+
+    expect(within(screen.getByRole("list", { name: "Usage by provider" })).getByText("provider.dallas.example")).toBeInTheDocument();
+    expect(screen.queryByText(reservation.providerAddress)).not.toBeInTheDocument();
+  });
+
   it("shows no preview label once the data is real", () => {
     setup({ reservations: [RESERVATION], isPreview: false });
 
@@ -90,11 +98,12 @@ describe(ReservationUsageSection.name, () => {
     return screen.getByRole("group", { name: label });
   }
 
-  function setup(input: { reservations: TeamReservation[]; isPreview?: boolean }) {
+  function setup(input: { reservations: TeamReservation[]; isPreview?: boolean; names?: Record<string, string> }) {
     const dependencies: typeof DEPENDENCIES = {
       useActiveReservations: () => input.reservations,
       useReservationUsagePreview: (reservations, now) => ({ data: previewUsage(reservations, now), isPreview: input.isPreview ?? true }),
-      useNow: () => new Date("2026-12-18T12:00:00.000Z")
+      useNow: () => new Date("2026-12-18T12:00:00.000Z"),
+      useReservedProviderNames: () => ({ name: address => input.names?.[address] ?? address, provider: () => undefined })
     };
 
     return render(<ReservationUsageSection dependencies={dependencies} />);

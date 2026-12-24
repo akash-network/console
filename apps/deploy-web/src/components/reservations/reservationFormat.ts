@@ -60,6 +60,26 @@ export function describeHardware(reservation: Pick<TeamReservation, "gpuCount" |
   return `${reservation.gpuCount}× ${reservation.gpuModel}`;
 }
 
+export function formatGpuCount(count: number): string {
+  return `${count} ${count === 1 ? "GPU" : "GPUs"}`;
+}
+
+/** "until" while the term runs, "starts" before it does: an upcoming reservation can't be used yet. */
+export function describeTerm(reservation: Pick<TeamReservation, "startsAt" | "endsAt">, now: Date): string {
+  return hasStarted(reservation.startsAt, now) ? `until ${formatDay(reservation.endsAt)}` : `starts ${formatDay(reservation.startsAt)}`;
+}
+
+/** A provider's name, else the host of its URI, else its address: chain providers often have no name set. */
+export function reservedProviderName(provider: { name?: string | null; hostUri?: string | null } | undefined, address: string): string {
+  const name = provider?.name?.trim();
+  if (name) return name;
+  try {
+    return provider?.hostUri ? new URL(provider.hostUri).hostname : address;
+  } catch {
+    return address;
+  }
+}
+
 /** The time the page renders at, read once per render so every row agrees. */
 export function useNow(): Date {
   return new Date();

@@ -12,7 +12,7 @@ import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import type { ApiProviderList } from "@src/types/provider";
 import { UrlService } from "@src/utils/urlUtils";
-import { hasEnded, hasStarted, useNow } from "./reservationFormat";
+import { hasEnded, hasStarted, reservedProviderName, useNow } from "./reservationFormat";
 
 export const DEPENDENCIES = { useFlag, useTeamReservationsQuery, useProvidersByAddresses, useNow };
 
@@ -92,7 +92,7 @@ function ReservedProvidersTable({ providers }: { providers: ReservedProvider[] }
               <span role="cell" className="flex min-w-0 flex-col gap-0.5">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
                   <Link href={UrlService.providerDetail(address)} className="truncate hover:underline">
-                    {provider?.name || provider?.hostUri || address}
+                    {reservedProviderName(provider, address)}
                   </Link>
                   <Badge variant="outline" className="gap-1.5">
                     <Server className="h-3 w-3" aria-hidden />

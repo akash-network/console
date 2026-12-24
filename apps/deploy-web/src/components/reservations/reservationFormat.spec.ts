@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { daysOverdue, describeHardware, formatCents, formatDay, hasEnded, hasStarted, invoiceBadge, termEnd, timeLeft } from "./reservationFormat";
+import {
+  daysOverdue,
+  describeHardware,
+  describeTerm,
+  formatCents,
+  formatDay,
+  formatGpuCount,
+  hasEnded,
+  hasStarted,
+  invoiceBadge,
+  reservedProviderName,
+  termEnd,
+  timeLeft
+} from "./reservationFormat";
 
 describe("reservationFormat", () => {
   describe(formatCents.name, () => {
@@ -98,6 +111,27 @@ describe("reservationFormat", () => {
   describe(describeHardware.name, () => {
     it("reads as count and model", () => {
       expect(describeHardware({ gpuCount: 16, gpuModel: "H100" })).toBe("16× H100");
+    });
+  });
+  describe(formatGpuCount.name, () => {
+    it("says GPU for one and GPUs for any other count", () => {
+      expect([0, 1, 2].map(formatGpuCount)).toEqual(["0 GPUs", "1 GPU", "2 GPUs"]);
+    });
+  });
+
+  describe(describeTerm.name, () => {
+    it("says until the last day once the term runs, and starts on the first day before it does", () => {
+      expect(describeTerm({ startsAt: "2026-12-01", endsAt: "2027-03-31" }, NOW)).toBe("until Mar 31, 2027");
+      expect(describeTerm({ startsAt: "2027-02-01", endsAt: "2027-07-31" }, NOW)).toBe("starts Feb 1, 2027");
+    });
+  });
+
+  describe(reservedProviderName.name, () => {
+    it("prefers the provider's name, then the host of its URI, then its address", () => {
+      expect(reservedProviderName({ name: " Dallas DC ", hostUri: "https://provider.dallas.example:8443" }, "akash1p")).toBe("Dallas DC");
+      expect(reservedProviderName({ name: null, hostUri: "https://provider.dallas.example:8443" }, "akash1p")).toBe("provider.dallas.example");
+      expect(reservedProviderName({ name: "", hostUri: "not a url" }, "akash1p")).toBe("akash1p");
+      expect(reservedProviderName(undefined, "akash1p")).toBe("akash1p");
     });
   });
 });

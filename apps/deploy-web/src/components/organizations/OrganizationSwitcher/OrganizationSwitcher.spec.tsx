@@ -10,6 +10,14 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 describe(OrganizationSwitcher.name, () => {
+  it("says when a reservation that hasn't started yet starts, instead of when it ends", async () => {
+    const { user } = setup({ activeId: "org-2", reservations: [{ ...RESERVATION, startsAt: "2999-02-01T00:00:00.000Z", endsAt: "2999-07-31T00:00:00.000Z" }] });
+
+    await user.click(screen.getByRole("button", { name: /Acme/ }));
+
+    expect(screen.getByRole("menuitem", { name: /8× H100.*· starts Feb 1, 2999/ })).toBeInTheDocument();
+  });
+
   it("lists the active team's reservations in their own section, named with the team and end date, and opens the reservation page from one", async () => {
     const { user, push, onNavigate, switchOrganization } = setup({ activeId: "org-2", reservations: [RESERVATION] });
 
@@ -229,7 +237,7 @@ describe(OrganizationSwitcher.name, () => {
     canCreate?: boolean;
     isTrialing?: boolean;
     layout?: "header" | "sheet";
-    reservations?: Pick<TeamReservation, "id" | "gpuCount" | "gpuModel" | "endsAt">[];
+    reservations?: Pick<TeamReservation, "id" | "gpuCount" | "gpuModel" | "startsAt" | "endsAt">[];
   }) {
     const personal: OrganizationOutput = {
       id: "org-1",
@@ -281,4 +289,4 @@ describe(OrganizationSwitcher.name, () => {
   }
 });
 
-const RESERVATION = { id: "reservation-1", gpuCount: 8, gpuModel: "H100", endsAt: "2027-12-31T00:00:00.000Z" };
+const RESERVATION = { id: "reservation-1", gpuCount: 8, gpuModel: "H100", startsAt: "2026-01-01T00:00:00.000Z", endsAt: "2027-12-31T00:00:00.000Z" };

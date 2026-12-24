@@ -11,7 +11,7 @@ import { cn } from "@akashnetwork/ui/utils";
 import { Check, ChevronsUpDown, Plus, Server, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-import { describeHardware, formatDay } from "@src/components/reservations/reservationFormat";
+import { describeHardware, describeTerm } from "@src/components/reservations/reservationFormat";
 import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useWallet } from "@src/context/WalletProvider";
@@ -80,7 +80,7 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
       <span className="flex min-w-0 flex-1 flex-col py-1.5">
         <span className="truncate">{describeHardware(reservation)}</span>
         <span className="truncate text-xs font-normal text-muted-foreground">
-          {activeOrganization.name} · until {formatDay(reservation.endsAt)}
+          {activeOrganization.name} · {describeTerm(reservation, new Date())}
         </span>
       </span>
     </DropdownMenuItem>

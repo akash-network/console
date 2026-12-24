@@ -12,7 +12,7 @@ import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery"
 import type { SdlBuilderFormValuesType } from "@src/types";
 import type { GpuRequest, ReservedProvider } from "./reservationDeployPreview";
 import { mockReservedProviders, providerFits } from "./reservationDeployPreview";
-import { useNow } from "./reservationFormat";
+import { hasStarted, useNow } from "./reservationFormat";
 import { isReservationActive } from "./reservedDeployments";
 
 export type ReservationDeploy = {
@@ -28,7 +28,7 @@ export type RequestedReservation = { id: string; isPending: boolean };
 type RetainedReservation = { id: string; draftId: string | undefined };
 
 /** Why the reservation the URL names can't be used, so the deploy goes to the open market. */
-export type UnavailableReservation = { reservationId: string; reason: "denied" | "failed" | "not-found" };
+export type UnavailableReservation = { reservationId: string; reason: "denied" | "failed" | "not-found" | "upcoming"; startsAt?: string };
 
 export type FittingProvider = ReservedProvider & { fits: boolean };
 
@@ -70,9 +70,18 @@ export const ReservationDeployProvider: FC<Props> = ({ children, dependencies: d
     isEnabled && reservationId ? reservations?.find(candidate => candidate.id === reservationId && isReservationActive(candidate, now)) : undefined;
 
   const value = reservation ? { reservation, providers: mockReservedProviders([reservation]), chosenAddress, chooseProvider: setChosenAddress } : null;
-  const unavailableReason = isDeniedToRole ? "denied" : isError || membershipsFailed ? "failed" : reservations || hasNoTeam ? "not-found" : undefined;
+  const upcoming = reservations?.find(candidate => candidate.id === reservationId && !hasStarted(candidate.startsAt, now));
+  const unavailableReason = isDeniedToRole
+    ? "denied"
+    : isError || membershipsFailed
+      ? "failed"
+      : upcoming
+        ? "upcoming"
+        : reservations || hasNoTeam
+          ? "not-found"
+          : undefined;
   const unavailable: UnavailableReservation | null =
-    isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason } : null;
+    isEnabled && reservationId && !reservation && unavailableReason ? { reservationId, reason: unavailableReason, startsAt: upcoming?.startsAt } : null;
   const requested: RequestedReservation | null = isEnabled && reservationId ? { id: reservationId, isPending: !reservation && !unavailableReason } : null;
 
   return (

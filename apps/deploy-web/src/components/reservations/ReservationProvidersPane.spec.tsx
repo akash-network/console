@@ -41,6 +41,14 @@ describe(ReservationProvidersPane.name, () => {
     expect(screen.getByText("Deploy on akash1first")).toBeInTheDocument();
   });
 
+  it("names the reserved providers by their host once the provider list answers", () => {
+    setup({ providers: [FIRST, { ...SECOND, fits: false }], picked: FIRST, isAutoPicked: true, names: { [FIRST.address]: "provider.dallas.example" } });
+
+    expect(screen.getByRole("radio", { name: /provider\.dallas\.example/ })).toBeChecked();
+    expect(screen.getByText("Only provider.dallas.example can run this in your reservation, so it's chosen for you.")).toBeInTheDocument();
+    expect(screen.getByText("Deploy on provider.dallas.example")).toBeInTheDocument();
+  });
+
   it("asks to pick when several providers fit, and reports the choice", async () => {
     const { choose } = setup({ providers: [FIRST, SECOND] });
 
@@ -103,6 +111,7 @@ describe(ReservationProvidersPane.name, () => {
   });
 
   function setup(input: {
+    names?: Record<string, string>;
     providers: FittingProvider[];
     picked?: FittingProvider;
     isAutoPicked?: boolean;
@@ -129,7 +138,10 @@ describe(ReservationProvidersPane.name, () => {
         onDeploy={onDeploy}
         blockedReason={input.blockedReason}
         blockedAction={input.blockedAction}
-        dependencies={{ AccountSpendGate: accountActionGatesFor(input.accountStatus ?? "active").AccountSpendGate }}
+        dependencies={{
+          AccountSpendGate: accountActionGatesFor(input.accountStatus ?? "active").AccountSpendGate,
+          useReservedProviderNames: () => ({ name: address => input.names?.[address] ?? address, provider: () => undefined })
+        }}
       />
     );
     return { choose, onDeploy };

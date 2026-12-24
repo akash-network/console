@@ -15,13 +15,20 @@ describe(ReservationInvoicesView.name, () => {
     expect(openRow).toHaveTextContent("RES-0002Dec 1, 2026Dec 31, 2026Due$11,866.56Pay");
     expect(within(openRow).getByRole("link", { name: "Pay" })).toHaveAttribute("href", "https://invoice.stripe.com/i/open");
     expect(within(openRow).getByRole("link", { name: "Pay" })).toHaveAttribute("target", "_blank");
-    expect(paidRow).toHaveTextContent("RES-0001Nov 1, 2026Dec 1, 2026Paid$0View");
+    expect(paidRow).toHaveTextContent("RES-0001Nov 1, 2026Dec 1, 2026Paid$24,300View");
   });
 
-  it("charges what's left on a partly paid invoice", () => {
+  it("shows the invoice's amount and what's left on a partly paid invoice", () => {
     setup({ invoices: [{ ...OPEN, amountRemainingCents: 500_000 }] });
 
-    expect(screen.getAllByRole("row")[1]).toHaveTextContent("$5,000");
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("$11,866.56$5,000 left");
+  });
+
+  it("shows a paid invoice's amount, not the nothing left to pay", () => {
+    setup({ invoices: [PAID] });
+
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("$24,300");
+    expect(screen.getAllByRole("row")[1]).not.toHaveTextContent("left");
   });
 
   it("marks an unpaid invoice past its due date as overdue", () => {
