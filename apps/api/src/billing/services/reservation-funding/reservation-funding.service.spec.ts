@@ -251,7 +251,10 @@ describe(ReservationFundingService.name, () => {
       repository.findByInvoiceId.mockResolvedValue(fundingOf(request, { status: "pending", txHash: "EARLIER", createdAt: subMinutes(new Date(), 12) }));
       txPresenceService.findTx.mockResolvedValue(null);
 
-      await expect(service.fund(request)).rejects.toMatchObject({ status: 503 });
+      await expect(service.fund(request)).rejects.toMatchObject({
+        status: 503,
+        message: "The month's grant may still be landing, so it is not granted again until its outcome is known"
+      });
 
       expect(repository.deletePending).not.toHaveBeenCalled();
       expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
