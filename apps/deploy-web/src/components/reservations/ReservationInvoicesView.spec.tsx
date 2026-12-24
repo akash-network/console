@@ -31,6 +31,15 @@ describe(ReservationInvoicesView.name, () => {
     expect(screen.getAllByRole("row")[1]).not.toHaveTextContent("left");
   });
 
+  it("never asks the customer to pay a month their deposit already covers, while Stripe still shows it open", () => {
+    setup({ invoices: [{ ...OPEN, prepaid: true, amountRemainingCents: 500_000 }] });
+
+    const row = screen.getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Prepaid$11,866.56View");
+    expect(within(row).queryByRole("link", { name: "Pay" })).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent("left");
+  });
+
   it("marks an unpaid invoice past its due date as overdue", () => {
     setup({ invoices: [{ ...OPEN, dueDate: "2026-12-08T00:00:00.000Z" }] });
 

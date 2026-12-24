@@ -49,7 +49,8 @@ export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENC
               <TableBody>
                 {invoices.map(invoice => {
                   const badge = invoiceBadge(invoice, now);
-                  const isUnpaid = invoice.status === "open";
+                  // A prepaid month is covered by the deposit even while Stripe still shows it open: nothing is left to pay.
+                  const isUnpaid = invoice.status === "open" && !invoice.prepaid;
                   return (
                     <TableRow key={invoice.id}>
                       <TableCell className="whitespace-nowrap font-mono text-[13px]">{invoice.number ?? "-"}</TableCell>
