@@ -4,10 +4,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
-import { ValidatorsInfo } from "./ValidatorInfo";
+import { ValidatorPageView } from "./ValidatorPageView";
 
 import { PageContainer } from "@/components/PageContainer";
-import { Title } from "@/components/Title";
 import { serverEnvConfig } from "@/config/server-env.config";
 import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
 import { notFoundOnMalformedId } from "@/lib/notFoundOnMalformedId/notFoundOnMalformedId";
@@ -77,11 +76,7 @@ export default async function ValidatorDetailPage(props: ValidatorDetailPageProp
 
   return (
     <PageContainer>
-      <Title>Validator Details</Title>
-
-      <div className="mt-6">
-        <ValidatorsInfo validator={validator} />
-      </div>
+      <ValidatorPageView validator={validator} />
     </PageContainer>
   );
 }

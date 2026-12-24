@@ -1,15 +1,13 @@
 import type { Network } from "@akashnetwork/network-store";
-import { Card, CardContent, Table, TableBody, TableHead, TableHeader, TableRow } from "@akashnetwork/ui/components";
-import { SearchX } from "lucide-react";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { z } from "zod";
 
-import { BlockInfo } from "./BlockInfo";
+import { BlockPageView } from "./BlockPageView";
 
-import { TransactionRow } from "@/components/blockchain/TransactionRow";
 import { PageContainer } from "@/components/PageContainer";
-import { Title } from "@/components/Title";
 import { serverEnvConfig } from "@/config/server-env.config";
+import { parseBlockHeight } from "@/lib/blockPages/blockPages";
 import { createLogger } from "@/lib/createLogger/createLogger";
 import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
 import { notFoundOnMalformedId } from "@/lib/notFoundOnMalformedId/notFoundOnMalformedId";
@@ -38,7 +36,7 @@ export async function generateMetadata({ params }: BlockDetailPageProps): Promis
   };
 }
 
-async function fetchBlockData(height: string, network: Network["id"]): Promise<BlockDetail | null> {
+async function fetchBlockData(height: number, network: Network["id"]): Promise<BlockDetail | null> {
   const apiUrl = serverApiUrlService.getBaseApiUrlFor(network);
   const response = await serverFetch(`${apiUrl}/v1/blocks/${height}`);
 
@@ -61,59 +59,15 @@ export default async function BlockDetailPage(props: BlockDetailPageProps) {
     params: { height },
     searchParams: { network }
   } = BlockDetailPageSchema.parse({ params, searchParams });
-  const block = await fetchBlockData(height, network);
+  const blockHeight = parseBlockHeight(height);
 
-  if (!block) {
-    return (
-      <PageContainer>
-        <Title className="mb-4">Details for Block #{height}</Title>
-        <div className="py-8 text-center text-muted-foreground">Block not found or not indexed yet. Please check the block height and try again.</div>
-      </PageContainer>
-    );
-  }
+  if (blockHeight === undefined) notFound();
+
+  const block = await fetchBlockData(blockHeight, network);
 
   return (
     <PageContainer>
-      <Title className="mb-4">Details for Block #{height}</Title>
-
-      <BlockInfo block={block} />
-
-      <div className="mt-6">
-        <Title subTitle className="mb-4">
-          Transactions
-        </Title>
-
-        <Card>
-          <CardContent className="pt-6">
-            {block.transactions.length === 0 ? (
-              <div className="flex items-center p-4">
-                <SearchX size="1rem" />
-                &nbsp;No transactions
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Tx Hash</TableHead>
-                    <TableHead className="text-center">Type</TableHead>
-                    <TableHead className="text-center">Result</TableHead>
-                    <TableHead className="text-center">Amount</TableHead>
-                    <TableHead className="text-center">Fee</TableHead>
-                    <TableHead className="text-center">Height</TableHead>
-                    <TableHead className="text-center">Time</TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {block.transactions.map(transaction => (
-                    <TransactionRow key={transaction.hash} transaction={transaction} blockHeight={block.height} />
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <BlockPageView height={blockHeight} block={block} />
     </PageContainer>
   );
 }

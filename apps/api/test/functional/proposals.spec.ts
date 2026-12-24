@@ -171,6 +171,31 @@ describe("Proposals", () => {
       });
     });
 
+    it.each([
+      { id: 1, status: "PROPOSAL_STATUS_FAILED" },
+      { id: 3, status: "PROPOSAL_STATUS_PASSED" },
+      { id: 5, status: "PROPOSAL_STATUS_REJECTED" }
+    ])("lets shared caches keep a proposal in $status for an hour", async ({ id }) => {
+      setup();
+
+      const response = await app.request(`/v1/proposals/${id}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    });
+
+    it.each([
+      { id: 2, status: "PROPOSAL_STATUS_VOTING_PERIOD" },
+      { id: 4, status: "PROPOSAL_STATUS_DEPOSIT_PERIOD" }
+    ])("keeps a proposal in $status for the list's lifetime only", async ({ id }) => {
+      setup();
+
+      const response = await app.request(`/v1/proposals/${id}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("public, max-age=300, stale-while-revalidate=600");
+    });
+
     it("throws 400 for an invalid proposal id", async () => {
       setup();
 
@@ -193,6 +218,7 @@ describe("Proposals", () => {
       const response = await app.request("/v1/proposals/999");
 
       expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("public, no-store");
     });
   });
 
@@ -397,6 +423,13 @@ describe("Proposals", () => {
     nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL).persist().get("/cosmos/gov/v1/proposals/3").reply(200, { proposal: legacyParamChangeProposal });
 
     nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL).persist().get("/cosmos/gov/v1/proposals/4").reply(200, { proposal: omittedRepeatedFieldsProposal });
+
+    nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL).persist().get("/cosmos/gov/v1/proposals/1").reply(200, { proposal: softwareUpgradeProposal });
+
+    nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
+      .persist()
+      .get("/cosmos/gov/v1/proposals/5")
+      .reply(200, { proposal: { ...softwareUpgradeProposal, id: "5", status: "PROPOSAL_STATUS_REJECTED" } });
 
     nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
       .persist()

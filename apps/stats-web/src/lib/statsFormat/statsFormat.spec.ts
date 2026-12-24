@@ -2,18 +2,29 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_VALUE,
+  formatAddress,
   formatAgo,
+  formatAkt,
+  formatAktChange,
+  formatAxisAmount,
   formatBytes,
   formatCompact,
+  formatCountTick,
+  formatDateTime,
   formatDelta,
   formatDuration,
   formatHash,
   formatLongDate,
+  formatMonth,
   formatNumber,
   formatPercent,
+  formatShare,
   formatShortDate,
+  formatTokenPrice,
   formatUsd,
-  formatUsdPrice
+  formatUsdAmount,
+  formatUsdPrice,
+  formatUsdValue
 } from "./statsFormat";
 
 describe("statsFormat", () => {
@@ -24,6 +35,12 @@ describe("statsFormat", () => {
 
     it("shows a dash without a value", () => {
       expect(formatNumber(undefined)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatCountTick.name, () => {
+    it("keeps a decimal only for a tick between two counts", () => {
+      expect([formatCountTick(4), formatCountTick(13 / 3), formatCountTick(1200)]).toEqual(["4", "4.3", "1,200"]);
     });
   });
 
@@ -187,6 +204,103 @@ describe("statsFormat", () => {
 
     it.each([undefined, null])("shows a dash for %s", seconds => {
       expect(formatDuration(seconds)).toBe(EMPTY_VALUE);
+    });
+  });
+
+  describe(formatAkt.name, () => {
+    it.each([
+      ["0", "0 AKT"],
+      ["1", "0.000001 AKT"],
+      ["-250000", "-0.25 AKT"],
+      ["1234567", "1.23 AKT"],
+      ["9999000000", "9,999 AKT"],
+      ["10000000000", "10.0K AKT"],
+      [-8_210_000_000_000, "-8.21M AKT"]
+    ])("formats %s uakt as %s", (uakt, expected) => {
+      expect(formatAkt(uakt)).toBe(expected);
+    });
+  });
+
+  describe(formatAktChange.name, () => {
+    it("puts a sign on what came and what went, but not on nothing", () => {
+      expect([formatAktChange("5000000"), formatAktChange(-5_000_000), formatAktChange(0)]).toEqual(["+5 AKT", "-5 AKT", "0 AKT"]);
+    });
+  });
+
+  describe(formatMonth.name, () => {
+    it("gives the month and year in UTC", () => {
+      expect(formatMonth(Date.UTC(2026, 9, 1))).toBe("Oct 2026");
+    });
+  });
+
+  describe(formatAxisAmount.name, () => {
+    it("keeps small ticks apart and shortens large ones", () => {
+      expect(formatAxisAmount(0.012345)).toBe("0.0123");
+      expect(formatAxisAmount(99.94)).toBe("99.9");
+      expect(formatAxisAmount(100)).toBe("100");
+      expect(formatAxisAmount(-2_381_673)).toBe("-2.38M");
+    });
+  });
+
+  describe(formatShare.name, () => {
+    it("turns a share into a percentage and an unknown one into a dash", () => {
+      expect(formatShare(0.2539)).toBe("25.39%");
+      expect(formatShare(0)).toBe("0.00%");
+      expect(formatShare(undefined)).toBe("—");
+    });
+
+    it("does not round a small share down to nothing", () => {
+      expect(formatShare(0.0001)).toBe("0.01%");
+      expect(formatShare(0.00009)).toBe("< 0.01%");
+    });
+  });
+
+  describe(formatUsdAmount.name, () => {
+    it("keeps the cents", () => {
+      expect(formatUsdAmount(1234.5)).toBe("$1,234.50");
+      expect(formatUsdAmount(0.01)).toBe("$0.01");
+      expect(formatUsdAmount(0.004)).toBe("< $0.01");
+      expect(formatUsdAmount(0)).toBe("$0.00");
+      expect(formatUsdAmount(undefined)).toBe("—");
+    });
+  });
+
+  describe(formatUsdValue.name, () => {
+    it("shortens large values and keeps the cents of small ones", () => {
+      expect(formatUsdValue(10_000)).toBe("$10.0K");
+      expect(formatUsdValue(9_999.5)).toBe("$9,999.50");
+      expect(formatUsdValue(0)).toBe("$0.00");
+      expect(formatUsdValue(undefined)).toBe("—");
+    });
+  });
+
+  describe(formatTokenPrice.name, () => {
+    it.each([
+      [4.567, "$4.57"],
+      [1, "$1.00"],
+      [0.35656626, "$0.3566"],
+      [0.0017764495, "$0.001776"],
+      [undefined, "—"]
+    ])("shows a price of %s as %s", (price, expected) => {
+      expect(formatTokenPrice(price)).toBe(expected);
+    });
+  });
+
+  describe(formatDateTime.name, () => {
+    it("shows the date and time in UTC", () => {
+      expect(formatDateTime(Date.UTC(2026, 11, 7, 4, 5, 59))).toBe("Dec 7, 2026, 04:05 UTC");
+    });
+  });
+
+  describe(formatAddress.name, () => {
+    it("keeps enough of both ends to recognize an address", () => {
+      expect(formatAddress("akash1gp957czryfgyvxwn3tfnyy2f0t9g2p4pgkqfnw")).toBe("akash1gp957c…gkqfnw");
+    });
+
+    it("leaves a text alone that is no longer than a shortened address", () => {
+      expect(formatAddress("not an address")).toBe("not an address");
+      expect(formatAddress("a".repeat(19))).toBe("a".repeat(19));
+      expect(formatAddress("a".repeat(20))).toBe(`${"a".repeat(12)}…${"a".repeat(6)}`);
     });
   });
 

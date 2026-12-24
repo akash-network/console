@@ -1,0 +1,1 @@
+ALTER TABLE "cosmos"."network_info" ADD COLUMN "software" jsonb;

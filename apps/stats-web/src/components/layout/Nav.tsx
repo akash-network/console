@@ -2,19 +2,22 @@
 import { usePathname } from "next/navigation";
 
 import { AkashLogo } from "../icons/AkashLogo";
-import { isActiveNavLink, NAV_LINKS } from "./navLinks/navLinks";
+import { isActiveNavLink, selectNavLinks } from "./navLinks/navLinks";
+import { ExplorerSectionNav } from "./ExplorerSectionNav";
 import { LiveBlockHeight } from "./LiveBlockHeight";
 import { MobileNav } from "./MobileNav";
 import { TopBanner } from "./TopBanner";
 
 import { Link } from "@/components/Link/Link";
 import { SearchBar } from "@/components/SearchBar";
+import { useFlag } from "@/hooks/useFlag";
 import { useTopBanner } from "@/hooks/useTopBanner";
 import { cn } from "@/lib/utils";
 
 export const Nav = () => {
   const { hasBanner } = useTopBanner();
   const pathname = usePathname();
+  const navLinks = selectNavLinks({ block_explorer: useFlag("block_explorer") });
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/90 backdrop-blur-md">
@@ -27,7 +30,7 @@ export const Nav = () => {
         </Link>
 
         <nav aria-label="Main" className="hidden gap-1 text-[13px] font-medium lg:flex">
-          {NAV_LINKS.map(link => {
+          {navLinks.map(link => {
             const isActive = isActiveNavLink(link, pathname);
 
             return (
@@ -55,6 +58,8 @@ export const Nav = () => {
           <MobileNav />
         </div>
       </div>
+
+      <ExplorerSectionNav />
     </header>
   );
 };

@@ -291,6 +291,12 @@ describe("Graph Data", () => {
       });
     });
 
+    it("lets shared caches keep graph data for a minute", async () => {
+      const response = await app.request("/v1/graph-data/dailyUUsdSpentNetOfTrialCredits");
+
+      expect(response.headers.get("cache-control")).toBe("public, max-age=60, stale-while-revalidate=120");
+    });
+
     it("returns 404 for an invalid data name", async () => {
       const response = await app.request("/v1/graph-data/foo");
 

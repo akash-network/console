@@ -1,0 +1,1 @@
+ALTER TABLE "cosmos"."proposals" ALTER COLUMN "submit_height" DROP NOT NULL;

@@ -210,6 +210,6 @@ describe(DeploymentSpendRepository.name, () => {
       return dseq;
     };
 
-    return { repository: new DeploymentSpendRepository(chainDb), owner: createAkashAddress(), seedDay, seedLeases, seedBlock };
+    return { repository: container.resolve(DeploymentSpendRepository), owner: createAkashAddress(), seedDay, seedLeases, seedBlock };
   }
 });

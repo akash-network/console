@@ -7,7 +7,6 @@ import {
   DeploymentAllowanceHistoryRepository,
   type IndexedTx
 } from "@src/billing/repositories/deployment-allowance-history/deployment-allowance-history.repository";
-import { DeploymentSpendRepository } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { DeploymentAllowanceService } from "@src/billing/services/deployment-allowance/deployment-allowance.service";
 import { isUnknownTxOutcome } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
@@ -34,7 +33,6 @@ export class ReconcileDeploymentAllowanceHandler implements JobHandler<Reconcile
 
   constructor(
     private readonly deploymentAllowanceHistoryRepository: DeploymentAllowanceHistoryRepository,
-    private readonly deploymentSpendRepository: DeploymentSpendRepository,
     private readonly deploymentAllowanceService: DeploymentAllowanceService,
     private readonly txManagerService: TxManagerService,
     private readonly billingConfigService: BillingConfigService,
@@ -70,7 +68,7 @@ export class ReconcileDeploymentAllowanceHandler implements JobHandler<Reconcile
 
   /** Reads the index tip before the write, since the index stores a block with its transactions, so a tip past the landing window means the lookup saw them all. */
   async #reconcile(check: AllowanceCheck): Promise<boolean> {
-    const latestBlockTime = await this.deploymentSpendRepository.findLatestBlockTime();
+    const latestBlockTime = await this.deploymentAllowanceHistoryRepository.findLatestBlockTime();
     const tx = await this.deploymentAllowanceHistoryRepository.findTx(check.write.txHash);
 
     if (tx?.isSucceeded) {

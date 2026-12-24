@@ -10,6 +10,7 @@ import {
   nearestIndex,
   padFlatRange,
   sliceRange,
+  spansYears,
   summarize,
   toSeries,
   toSeriesAfterCompletedDays
@@ -107,6 +108,17 @@ describe("series", () => {
 
     it("keeps everything when the range is longer than the series", () => {
       expect(sliceRange(series, 5)).toBe(series);
+    });
+  });
+
+  describe(spansYears.name, () => {
+    it.each([
+      ["nothing", [], false],
+      ["one point", ["2021-03-08"], false],
+      ["exactly a leap year", ["2024-01-01", "2025-01-01"], false],
+      ["more than a year", ["2024-01-01", "2024-06-01", "2025-01-02"], true]
+    ])("tells whether %s spans years", (_case, days, expected) => {
+      expect(spansYears(days.map(day => ({ time: Date.parse(day), value: 1 })))).toBe(expected);
     });
   });
 

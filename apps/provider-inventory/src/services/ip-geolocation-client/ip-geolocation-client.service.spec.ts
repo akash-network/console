@@ -148,9 +148,7 @@ describe(IpGeolocationClient.name, () => {
 
     it("keeps a coordinate of zero", async () => {
       const { client, database } = setup();
-      database.lookup.mockResolvedValue(
-        mock<CityResponse>({ country: { iso_code: "GH", names: { en: "Ghana" } }, location: { latitude: 0, longitude: 0 } })
-      );
+      database.lookup.mockResolvedValue(mock<CityResponse>({ country: { iso_code: "GH", names: { en: "Ghana" } }, location: { latitude: 0, longitude: 0 } }));
 
       await expect(client.getLocation("203.0.113.10")).resolves.toMatchObject({ lat: 0, lon: 0 });
     });

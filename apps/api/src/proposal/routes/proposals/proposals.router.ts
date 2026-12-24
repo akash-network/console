@@ -3,10 +3,14 @@ import { container } from "tsyringe";
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";
+import { NO_STORE_CACHE, setCacheControl, SETTLED_CACHE } from "@src/middlewares/cacheControlMiddleware/cacheControlMiddleware";
 import { ProposalController } from "@src/proposal/controllers/proposal/proposal.controller";
 import { GetProposalByIdParamsSchema, GetProposalByIdResponseSchema, GetProposalListResponseSchema } from "@src/proposal/http-schemas/proposal.schema";
 
 export const proposalsRouter = new OpenApiHonoHandler();
+
+/** Voting has ended for these, so neither the status nor the final tally can change again. */
+const FINAL_PROPOSAL_STATUSES: ReadonlySet<string> = new Set(["PROPOSAL_STATUS_PASSED", "PROPOSAL_STATUS_REJECTED", "PROPOSAL_STATUS_FAILED"]);
 
 const getProposalsRoute = createRoute({
   method: "get",
@@ -60,9 +64,13 @@ const getProposalByIdRoute = createRoute({
 proposalsRouter.openapi(getProposalByIdRoute, async function routeGetProposalById(c) {
   const { id } = c.req.valid("param");
   const proposal = await container.resolve(ProposalController).getProposalById(id);
-  if (proposal) {
-    return c.json(proposal);
-  } else {
+  if (!proposal) {
+    setCacheControl(c, NO_STORE_CACHE);
     return c.text("Proposal not found", 404);
   }
+
+  if (FINAL_PROPOSAL_STATUSES.has(proposal.status)) {
+    setCacheControl(c, SETTLED_CACHE);
+  }
+  return c.json(proposal);
 });

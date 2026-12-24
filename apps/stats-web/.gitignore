@@ -8,6 +8,9 @@
 
 # testing
 /coverage
+/junit.xml
+/playwright-report/
+/test-results/
 
 # next.js
 /.next/

@@ -3,15 +3,19 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { useFlag } from "@/hooks/useFlag";
 import type { SearchTarget } from "@/lib/searchTarget/searchTarget";
 import { toSearchTarget } from "@/lib/searchTarget/searchTarget";
 import { UrlService } from "@/lib/urlUtils";
 import { cn } from "@/lib/utils";
 
+const EXPLORER_ONLY_TARGETS: SearchTarget["type"][] = ["proposal", "token"];
+
 export function SearchBar({ className, onNavigate }: { className?: string; onNavigate?: () => void }) {
   const [searchTerms, setSearchTerms] = useState("");
   const [isInvalid, setIsInvalid] = useState(false);
   const router = useRouter();
+  const isExplorerEnabled = useFlag("block_explorer");
 
   function navigateToSearchTarget(event: React.FormEvent) {
     event.preventDefault();
@@ -20,7 +24,7 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
 
     const target = toSearchTarget(searchTerms);
 
-    if (!target) {
+    if (!target || (EXPLORER_ONLY_TARGETS.includes(target.type) && !isExplorerEnabled)) {
       setIsInvalid(true);
       return;
     }
@@ -59,10 +63,14 @@ export function SearchBar({ className, onNavigate }: { className?: string; onNav
 
 function urlOf(target: SearchTarget) {
   switch (target.type) {
+    case "proposal":
+      return UrlService.proposal(target.id);
     case "block":
       return UrlService.block(target.height);
     case "transaction":
       return UrlService.transaction(target.hash);
+    case "token":
+      return UrlService.token(target.denom);
     case "address":
       return UrlService.address(target.address);
     case "validator":

@@ -9,6 +9,12 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.spec.ts"]
+    include: ["src/**/*.spec.ts"],
+    outputFile: { junit: "junit.xml" },
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.spec.ts", "src/**/index.ts", "src/types/**"]
+    }
   }
 });

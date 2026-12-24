@@ -13,4 +13,9 @@ export const CommaSeparatedAddressesSchema = z
       .map(address => address.trim())
       .filter(address => address.length > 0)
   )
-  .pipe(z.array(z.string().max(MAX_ADDRESS_LENGTH).regex(WITHOUT_CONTROL_CHARACTERS, "Addresses must not contain control characters")).min(1).max(MAX_LISTED_ADDRESSES));
+  .pipe(
+    z
+      .array(z.string().max(MAX_ADDRESS_LENGTH).regex(WITHOUT_CONTROL_CHARACTERS, "Addresses must not contain control characters"))
+      .min(1)
+      .max(MAX_LISTED_ADDRESSES)
+  );
