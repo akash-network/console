@@ -16,8 +16,8 @@ export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENC
   const { data: invoices, isLoading, isError: invoicesFailed } = d.useReservationInvoicesQuery();
   const isError = reservationsFailed || invoicesFailed;
 
-  // A failed reservations request isn't a team without a reservation: hiding the section would hide an unpaid invoice.
-  if (!reservations?.length && !reservationsFailed) return null;
+  const teamHasNoReservation = !reservations?.length && !reservationsFailed;
+  if (teamHasNoReservation) return null;
 
   const now = d.useNow();
 

@@ -139,7 +139,6 @@ export class ReservationFundingService {
 
     if (funding.status === "landed") return funding;
 
-    // Exhaustive: an outcome without its own case fails to compile, instead of falling through to granting the month again.
     const outcome = await this.#outcomeOf(funding);
     switch (outcome) {
       case "landed":
