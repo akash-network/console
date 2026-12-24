@@ -170,23 +170,16 @@ export class ReservationFundingService {
     const sentAt = new Date().toISOString();
     const watch = (txHash: string) => this.deploymentAllowanceService.watch(wallet, { txHash, readHeight: read.height, readLimit: read.limit, sentAt });
 
+    let tx: Awaited<ReturnType<ManagedUserWalletService["authorizeDeploymentSpendingOnly"]>>;
     try {
       const limit = read.limit + funding.amountCents * GRANT_UNITS_PER_CENT;
       if (!Number.isSafeInteger(limit)) throw createError(422, "The month's grant would exceed the largest limit the wallet can hold exactly");
 
-      const tx = await this.managedUserWalletService.authorizeDeploymentSpendingOnly(this.managedSignerService, {
+      tx = await this.managedUserWalletService.authorizeDeploymentSpendingOnly(this.managedSignerService, {
         address: wallet.address,
         derivationIndex: wallet.id,
         limit
       });
-
-      if (tx?.code === COSMOS_TX_CODE_OK) {
-        // The hash goes on the pending row before anything else can fail: without it, a later retry can't settle the row.
-        await this.reservationFundingRepository.attachTxHash(funding.id, tx.hash);
-        await watch(tx.hash);
-      }
-
-      return tx;
     } catch (error) {
       if (!isUnknownTxOutcome(error)) {
         await this.reservationFundingRepository.deletePending(funding.id);
@@ -197,6 +190,13 @@ export class ReservationFundingService {
 
       throw error;
     }
+
+    if (tx?.code === COSMOS_TX_CODE_OK) {
+      await this.reservationFundingRepository.attachTxHash(funding.id, tx.hash);
+      await watch(tx.hash);
+    }
+
+    return tx;
   }
 
   async #outcomeOf({ txHash, createdAt }: ReservationFundingOutput): Promise<"landed" | "not_landed" | "undecided"> {

@@ -314,6 +314,17 @@ describe(ReservationFundingService.name, () => {
       expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
     });
 
+    it("keeps the pending funding when storing the grant's hash fails, so a retry never grants the month twice", async () => {
+      const { service, request, repository } = setup();
+      const failure = new Error("connection lost");
+      repository.attachTxHash.mockRejectedValue(failure);
+
+      await expect(service.fund(request)).rejects.toBe(failure);
+
+      expect(repository.deletePending).not.toHaveBeenCalled();
+      expect(repository.markLanded).not.toHaveBeenCalled();
+    });
+
     it("keeps the grant's hash on the pending funding as soon as the chain accepts it, so a failed write after can still be settled", async () => {
       const { service, request, repository } = setup();
       const failure = new Error("connection lost");
