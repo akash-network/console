@@ -69,16 +69,31 @@ describe(ReservationInvoicesView.name, () => {
     expect(screen.queryByText(/Couldn't load/)).not.toBeInTheDocument();
   });
 
+  it("says the invoices can't be loaded when the team's reservations can't be, instead of hiding the section", () => {
+    setup({ reservationsError: true, invoices: [OPEN] });
+
+    expect(screen.getByText("Couldn't load your reservation invoices. Refresh the page to try again.")).toBeInTheDocument();
+  });
+
   it("shows nothing for a team without a reservation", () => {
     const { container } = setup({ reservations: [], invoices: [OPEN] });
 
     expect(container).toBeEmptyDOMElement();
   });
 
-  function setup(input: { reservations?: TeamReservation[]; invoices?: TeamReservationInvoice[]; isLoading?: boolean; isError?: boolean }) {
+  function setup(input: {
+    reservations?: TeamReservation[];
+    reservationsError?: boolean;
+    invoices?: TeamReservationInvoice[];
+    isLoading?: boolean;
+    isError?: boolean;
+  }) {
     const dependenciesFor = (state: typeof input): typeof DEPENDENCIES => ({
       useTeamReservationsQuery: () =>
-        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: state.reservations ?? [RESERVATION] }),
+        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), {
+          data: state.reservationsError ? undefined : state.reservations ?? [RESERVATION],
+          isError: state.reservationsError ?? false
+        }),
       useReservationInvoicesQuery: () =>
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useReservationInvoicesQuery>>(), {
           data: state.isLoading || state.isError ? undefined : state.invoices,

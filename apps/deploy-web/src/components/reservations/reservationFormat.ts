@@ -18,13 +18,25 @@ export function daysOverdue(invoice: Pick<TeamReservationInvoice, "status" | "du
   return Math.max(0, Math.floor((now.getTime() - new Date(invoice.dueDate).getTime()) / DAY_MS));
 }
 
+/** Every status the API sends has its own case: a status added there fails to compile here until it gets a badge. */
 export function invoiceBadge(invoice: Pick<TeamReservationInvoice, "status" | "dueDate" | "prepaid">, now: Date): InvoiceBadge {
   if (invoice.prepaid) return { label: "Prepaid", variant: "secondary" };
-  if (invoice.status === "paid") return { label: "Paid", variant: "success" };
-  if (invoice.status === "uncollectible") return { label: "Uncollectible", variant: "destructive" };
-  const overdue = daysOverdue(invoice, now);
-  if (overdue > 0) return { label: `${overdue} ${overdue === 1 ? "day" : "days"} overdue`, variant: "destructive" };
-  return { label: "Due", variant: "outline" };
+  const status = invoice.status;
+  switch (status) {
+    case "paid":
+      return { label: "Paid", variant: "success" };
+    case "uncollectible":
+      return { label: "Uncollectible", variant: "destructive" };
+    case "open": {
+      const overdue = daysOverdue(invoice, now);
+      if (overdue > 0) return { label: `${overdue} ${overdue === 1 ? "day" : "days"} overdue`, variant: "destructive" };
+      return { label: "Due", variant: "outline" };
+    }
+    default: {
+      const unhandled: never = status;
+      throw new Error(`No badge for invoice status ${String(unhandled)}`);
+    }
+  }
 }
 
 /** endsAt names the term's last day, so the term runs until the midnight UTC after it. */
