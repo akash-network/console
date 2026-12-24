@@ -79,6 +79,22 @@ describe(TeamReservationService.name, () => {
       ]);
     });
 
+    it("links a prepaid month still open to its PDF, never to Stripe's page that would take a second payment", async () => {
+      const prepaid = {
+        metadata: { prepaid: "true" },
+        hosted_invoice_url: "https://invoice.stripe.com/i/pay",
+        invoice_pdf: "https://pay.stripe.com/invoice/pdf"
+      };
+      const { service } = setup({
+        pages: { sub_1: [[invoice({ id: "in_open", status: "open", ...prepaid }), invoice({ id: "in_paid", status: "paid", ...prepaid })]] }
+      });
+
+      expect((await service.listInvoices(TEAM_ID, CUSTOMER)).map(listed => listed.payUrl)).toEqual([
+        "https://pay.stripe.com/invoice/pdf",
+        "https://invoice.stripe.com/i/pay"
+      ]);
+    });
+
     it("keeps an uncollectible invoice: the customer still owes it", async () => {
       const { service } = setup({ pages: { sub_1: [[invoice({ id: "in_bad", status: "uncollectible" })]] } });
 
@@ -153,6 +169,7 @@ describe(TeamReservationService.name, () => {
       created: 1,
       due_date: null,
       hosted_invoice_url: null,
+      invoice_pdf: null,
       metadata: {},
       ...overrides,
       id
