@@ -63,6 +63,14 @@ describe(useRedeploy.name, () => {
     expect(push).toHaveBeenCalledWith("/new-deployment/configure");
   });
 
+  it("keeps the reservation on a blank configure screen too", () => {
+    const { redeploy, push } = setup();
+
+    redeploy({ reservationId: "res-1" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?reservation=res-1");
+  });
+
   it("files the new deployment into the project of the one it redeploys", () => {
     const { redeploy, store } = setup();
 
