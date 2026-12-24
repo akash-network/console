@@ -53,22 +53,35 @@ describe(ReservationPage.name, () => {
 
     expect(stat("In use now")).toBe("6 of 16");
     expect(screen.getByText("6 in use · 10 free")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "6 of 16 in use" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ transform: "translateX(-62.5%)" });
     const table = screen.getByRole("table");
     expect(within(table).getByRole("link", { name: "train-run" })).toHaveAttribute("href", "/deployments/101");
     expect(within(table).getByRole("link", { name: "102" })).toHaveAttribute("href", "/deployments/102");
     expect(within(table).getAllByRole("row")[2]).toHaveTextContent("2× H100");
   });
 
-  it("says nothing runs on a reservation yet, and counts no use while the deployments load or before it starts", () => {
+  it("says nothing runs on a reservation yet", () => {
     setup({ reservations: [{ ...RESERVATION, startsAt: "2026-12-01T00:00:00.000Z" }], runs: [] });
+
     expect(stat("In use now")).toBe("0 of 16");
     expect(screen.getByText(/Nothing runs on it yet/)).toBeInTheDocument();
+  });
 
+  it("counts no use while the deployments load", () => {
     setup({ reservations: [{ ...RESERVATION, startsAt: "2026-12-01T00:00:00.000Z" }], runs: undefined });
-    expect(screen.getAllByText("-").length).toBeGreaterThan(0);
 
+    expect(stat("In use now")).toBe("-");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/in use ·/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Running on your reservation")).not.toBeInTheDocument();
+  });
+
+  it("counts no use before the reservation starts", () => {
     setup({ reservations: [RESERVATION], runs: [{ dseq: "101", name: "x", gpuCount: 4 }] });
-    expect(screen.queryAllByRole("table")).toHaveLength(0);
+
+    expect(stat("In use now")).toBe("-");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("says a reservation that hasn't started yet starts on its first day, and one that has is active", () => {
