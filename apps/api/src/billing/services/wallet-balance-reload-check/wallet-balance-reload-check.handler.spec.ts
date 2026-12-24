@@ -374,6 +374,25 @@ describe(WalletBalanceReloadCheckHandler.name, () => {
       expect(walletSettingRepository.findInternalWithRelations).toHaveBeenCalledWith({ userId: job.userId });
     });
 
+    it("never charges a card to refill a reservation's wallet, even with auto reload on", async () => {
+      const { handler, instrumentationService, stripeTransactionService, paymentMethodService, job, jobMeta } = setup({
+        reservationId: faker.string.uuid()
+      });
+
+      await handler.handle(job, jobMeta);
+
+      expect(instrumentationService.recordValidationError).toHaveBeenCalledWith(
+        "RESERVATION_WALLET",
+        {
+          event: "RESERVATION_WALLET",
+          message: "A reservation's wallet is funded by its reservation, never by a card. Skipping wallet balance reload check."
+        },
+        { userId: job.userId }
+      );
+      expect(paymentMethodService.getDefaultPaymentMethod).not.toHaveBeenCalled();
+      expect(stripeTransactionService.createPaymentIntent).not.toHaveBeenCalled();
+    });
+
     it("logs validation error when auto reload is disabled", async () => {
       const { handler, walletSettingRepository, instrumentationService, job, jobMeta } = setup({
         autoReloadEnabled: false
@@ -1114,6 +1133,7 @@ describe(WalletBalanceReloadCheckHandler.name, () => {
     team?: OrganizationOutput;
     wallet?: UserWalletOutput;
     settingMemberDeleted?: boolean;
+    reservationId?: string;
     accountStatuses?: AccountStatus[];
   }) {
     const user = input?.user ?? createUser();
@@ -1142,7 +1162,8 @@ describe(WalletBalanceReloadCheckHandler.name, () => {
       wallet: {
         address: wallet.address!,
         userId: wallet.userId,
-        organizationId: wallet.organizationId
+        organizationId: wallet.organizationId,
+        reservationId: input?.reservationId ?? null
       },
       user: input?.settingMemberDeleted ? null : userWithStripe
     };
