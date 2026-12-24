@@ -303,6 +303,17 @@ describe(ReservationFundingService.name, () => {
       expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
     });
 
+    it("keeps the grant's hash on the pending funding as soon as the chain accepts it, so a failed write after can still be settled", async () => {
+      const { service, request, repository } = setup();
+      const failure = new Error("connection lost");
+      repository.markLanded.mockRejectedValue(failure);
+
+      await expect(service.fund(request)).rejects.toBe(failure);
+
+      expect(repository.attachTxHash).toHaveBeenCalledWith("FUNDING_ID", "GRANT_HASH");
+      expect(repository.deletePending).not.toHaveBeenCalled();
+    });
+
     it("keeps the invoice pending with the grant's hash when the signer cannot tell whether it landed", async () => {
       const { service, request, managedUserWalletService, repository, deploymentAllowanceService } = setup();
       const error = new TxOutcomeUnknownError("MAYBE");

@@ -180,7 +180,11 @@ export class ReservationFundingService {
         limit
       });
 
-      if (tx?.code === COSMOS_TX_CODE_OK) await watch(tx.hash);
+      if (tx?.code === COSMOS_TX_CODE_OK) {
+        // The hash goes on the pending row before anything else can fail: without it, a later retry can't settle the row.
+        await this.reservationFundingRepository.attachTxHash(funding.id, tx.hash);
+        await watch(tx.hash);
+      }
 
       return tx;
     } catch (error) {
