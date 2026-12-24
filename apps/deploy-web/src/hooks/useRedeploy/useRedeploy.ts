@@ -20,6 +20,8 @@ export interface RedeployInput {
   projectId?: string | null;
   /** The gallery template the previous deployment was created from, which the new one is recorded as created from too. */
   templateId?: string;
+  /** The reservation the page deploys on; without it the redeploy goes to the open market. */
+  reservationId?: string;
 }
 
 /** Opens the configure flow on a draft minted from the previous SDL, or blank without one; redeploy always starts a fresh deployment, so the original dseq is dropped. */
@@ -28,14 +30,14 @@ export function useRedeploy(dependencies = DEPENDENCIES) {
   const router = d.useRouter();
   const handOverProject = useSetAtom(deployTargetProjectIdAtom);
 
-  return function redeploy({ sdl, name, sourceDseq, projectId, templateId }: RedeployInput) {
+  return function redeploy({ sdl, name, sourceDseq, projectId, templateId, reservationId }: RedeployInput) {
     handOverProject(projectId ?? null);
     if (sdl) {
       const inheritsSecrets = !!sourceDseq && secretReferenceNamesIn(sdl).size > 0;
       const draftId = d.createConfigureDraft(sdl, { name, ...(inheritsSecrets ? { inheritSecretsFrom: sourceDseq } : {}) });
-      router.push(d.UrlService.configureDeployment({ draftId, templateId }));
+      router.push(d.UrlService.configureDeployment({ draftId, templateId, reservation: reservationId }));
       return;
     }
-    router.push(d.UrlService.configureDeployment({}));
+    router.push(d.UrlService.configureDeployment({ reservation: reservationId }));
   };
 }

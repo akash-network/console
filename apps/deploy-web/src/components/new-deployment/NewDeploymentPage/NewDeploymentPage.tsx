@@ -179,6 +179,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
                   deployment={lastConfiguration.deployment}
                   definition={lastConfiguration.definition}
                   targetProjectId={targetProject?.id}
+                  reservationId={reservationId}
                 />
               </div>
             </PageSection>

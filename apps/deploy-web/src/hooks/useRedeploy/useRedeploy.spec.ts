@@ -46,6 +46,14 @@ describe(useRedeploy.name, () => {
     expect(push).toHaveBeenCalledWith("/new-deployment/configure?templateId=akash-network-awesome-akash-comfyui&draftId=draft-1");
   });
 
+  it("keeps the reservation the page deploys on, so the redeploy doesn't go to the open market", () => {
+    const { redeploy, push } = setup({ draftId: "draft-1" });
+
+    redeploy({ sdl: "version: '2.0'", reservationId: "res-1" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?draftId=draft-1&reservation=res-1");
+  });
+
   it("opens a blank configure screen and mints no draft when no sdl is available", () => {
     const { redeploy, push, createConfigureDraft } = setup();
 

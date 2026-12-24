@@ -40,10 +40,12 @@ const ADD_CREDITS_TO_REDEPLOY = "Add credits to redeploy this configuration.";
 type Props = LastConfiguration & {
   /** The project the page deploys into, which the redeploy goes to over the one the deployment is filed in. */
   targetProjectId?: string;
+  /** The reservation the page deploys on, which the redeploy keeps. */
+  reservationId?: string;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targetProjectId, dependencies: d = DEPENDENCIES }) => {
+export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targetProjectId, reservationId, dependencies: d = DEPENDENCIES }) => {
   const { analyticsService } = useServices();
   const redeploy = d.useRedeploy();
   const { isTrialing } = d.useWallet();
@@ -72,7 +74,8 @@ export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targe
       sdl: definition.sdl,
       name: definition.name ?? deployment.name ?? undefined,
       sourceDseq: deployment.dseq,
-      projectId: targetProjectId ?? deployment.projectId
+      projectId: targetProjectId ?? deployment.projectId,
+      ...(reservationId ? { reservationId } : {})
     });
   };
 
