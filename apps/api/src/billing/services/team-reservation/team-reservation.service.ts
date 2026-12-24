@@ -73,18 +73,24 @@ function isVisible(status: Stripe.Invoice.Status | null): status is VisibleStatu
 }
 
 function toTeamInvoice(reservationId: string, invoice: Stripe.Invoice, status: VisibleStatus): TeamReservationInvoice {
+  const prepaid = invoice.metadata?.[PREPAID_METADATA_KEY] === "true";
   return {
     id: invoice.id ?? "",
     reservationId,
     number: invoice.number ?? null,
     status,
-    prepaid: invoice.metadata?.[PREPAID_METADATA_KEY] === "true",
+    prepaid,
     amountDueCents: invoice.amount_due,
     amountRemainingCents: invoice.amount_remaining,
     createdAt: toIso(invoice.created),
     dueDate: invoice.due_date ? toIso(invoice.due_date) : null,
-    payUrl: invoice.hosted_invoice_url ?? null
+    payUrl: linkThatTakesNoSecondPayment(invoice, prepaid, status) ?? null
   };
+}
+
+/** Stripe's hosted page takes a payment while the invoice is open, and the deposit already paid a prepaid month. */
+function linkThatTakesNoSecondPayment(invoice: Stripe.Invoice, prepaid: boolean, status: VisibleStatus) {
+  return prepaid && status === "open" ? invoice.invoice_pdf : invoice.hosted_invoice_url;
 }
 
 function toIso(unixSeconds: number): string {

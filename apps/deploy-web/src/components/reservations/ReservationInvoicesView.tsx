@@ -49,7 +49,7 @@ export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENC
               <TableBody>
                 {invoices.map(invoice => {
                   const badge = invoiceBadge(invoice, now);
-                  const isUnpaid = invoice.status === "open";
+                  const isOpenAndNotCoveredByDeposit = invoice.status === "open" && !invoice.prepaid;
                   return (
                     <TableRow key={invoice.id}>
                       <TableCell className="whitespace-nowrap font-mono text-[13px]">{invoice.number ?? "-"}</TableCell>
@@ -62,14 +62,14 @@ export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENC
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right font-medium">
                         {formatCents(invoice.amountDueCents)}
-                        {isUnpaid && invoice.amountRemainingCents < invoice.amountDueCents && (
+                        {isOpenAndNotCoveredByDeposit && invoice.amountRemainingCents < invoice.amountDueCents && (
                           <span className="block text-xs font-normal text-muted-foreground">{formatCents(invoice.amountRemainingCents)} left</span>
                         )}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right">
                         {invoice.payUrl && (
                           <a href={invoice.payUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-4 hover:underline">
-                            {isUnpaid ? "Pay" : "View"}
+                            {isOpenAndNotCoveredByDeposit ? "Pay" : "View"}
                           </a>
                         )}
                       </TableCell>
