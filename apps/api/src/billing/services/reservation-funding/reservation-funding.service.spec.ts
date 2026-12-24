@@ -291,6 +291,17 @@ describe(ReservationFundingService.name, () => {
 
       expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
       expect(repository.markLanded).not.toHaveBeenCalled();
+      expect(repository.attachTxHash).not.toHaveBeenCalled();
+    });
+
+    it("records the month landed when the signer answers with no transaction, with no hash to keep", async () => {
+      const { service, request, managedUserWalletService, repository } = setup();
+      managedUserWalletService.authorizeDeploymentSpendingOnly.mockResolvedValue(undefined as never);
+
+      await service.fund(request);
+
+      expect(repository.attachTxHash).not.toHaveBeenCalled();
+      expect(repository.markLanded).toHaveBeenCalledWith("FUNDING_ID", undefined);
     });
 
     it("releases the invoice when the grant provably never landed", async () => {
