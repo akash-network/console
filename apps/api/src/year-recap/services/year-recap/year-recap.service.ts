@@ -22,8 +22,6 @@ export interface YearRecapStanding {
   topPercent: number;
 }
 
-const OWNERS_PER_QUERY = 5_000;
-
 @singleton()
 export class YearRecapService {
   constructor(
@@ -37,25 +35,16 @@ export class YearRecapService {
     const range = await this.activityRepository.findHeightRange(window);
     if (!range) return [];
 
-    const wallets = await this.audienceRepository.findBuilderWallets();
-    const deploymentsByOwner = new Map<string, number>();
+    const [wallets, chainCounts] = await Promise.all([this.audienceRepository.findBuilderWallets(), this.activityRepository.countDeploymentsPerOwner(range)]);
+    const deploymentsByOwner = new Map(chainCounts.map(({ owner, deployments }) => [owner, deployments]));
+    const builderWallets = wallets.flatMap(wallet => {
+      const deployments = deploymentsByOwner.get(wallet.address);
 
-    for (let offset = 0; offset < wallets.length; offset += OWNERS_PER_QUERY) {
-      const owners = wallets.slice(offset, offset + OWNERS_PER_QUERY).map(wallet => wallet.address);
-      for (const { owner, deployments } of await this.activityRepository.countDeploymentsPerOwner(owners, range)) {
-        deploymentsByOwner.set(owner, deployments);
-      }
-    }
+      return deployments ? [{ ...wallet, deployments }] : [];
+    });
+    const topPercentOf = rankAmong(builderWallets.map(wallet => wallet.deployments));
 
-    const topPercentOf = rankAmong([...deploymentsByOwner.values()]);
-
-    return wallets
-      .flatMap(wallet => {
-        const deployments = deploymentsByOwner.get(wallet.address);
-
-        return deployments ? [{ ...wallet, deployments, topPercent: topPercentOf(deployments) }] : [];
-      })
-      .sort((a, b) => b.deployments - a.deployments);
+    return builderWallets.map(wallet => ({ ...wallet, topPercent: topPercentOf(wallet.deployments) })).sort((a, b) => b.deployments - a.deployments);
   }
 
   /** Answers nothing for someone who created no deployment in the window, since there is no year to recap. */

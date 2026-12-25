@@ -37,18 +37,15 @@ export class YearRecapActivityRepository {
     return range.fromHeight === null || range.toHeight === null ? undefined : { fromHeight: range.fromHeight, toHeight: range.toHeight };
   }
 
-  /** Owners who created nothing in the range are left out. */
-  async countDeploymentsPerOwner(owners: string[], range: HeightRange): Promise<OwnerDeploymentCount[]> {
-    if (owners.length === 0) return [];
-
+  /** Every owner who created a deployment in the range, in one pass over the range rather than a lookup per owner. */
+  async countDeploymentsPerOwner(range: HeightRange): Promise<OwnerDeploymentCount[]> {
     return await this.#chainDb.query<OwnerDeploymentCount>(
       `/* yearRecap:deploymentsPerOwner */
       SELECT d."owner", COUNT(*)::int AS "deployments"
       FROM deployment d
-      WHERE d."owner" IN (:owners)
-        AND d."createdHeight" BETWEEN :fromHeight AND :toHeight
+      WHERE d."createdHeight" BETWEEN :fromHeight AND :toHeight
       GROUP BY d."owner"`,
-      { type: QueryTypes.SELECT, replacements: { owners, ...range } }
+      { type: QueryTypes.SELECT, replacements: { ...range } }
     );
   }
 
