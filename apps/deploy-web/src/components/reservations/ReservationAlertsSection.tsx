@@ -96,7 +96,7 @@ export const ReservationAlertsSection: FC<Props> = ({ dependencies: d = DEPENDEN
         </Card>
       </SettingsSection>
       <p className="text-[13px] text-muted-foreground">
-        Deployment Balance alerts don&apos;t apply to reserved deployments: they don&apos;t draw from a balance.
+        Reserved deployments still take a deposit and pay from your balance, so keep their Deployment Balance alerts on.
       </p>
     </div>
   );

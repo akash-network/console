@@ -55,10 +55,12 @@ describe(ReservationAlertsSection.name, () => {
     expect(screen.queryByText(/don't send anything yet/)).not.toBeInTheDocument();
   });
 
-  it("says balance alerts don't apply to reserved deployments", () => {
+  it("tells the team to keep balance alerts on reserved deployments, which still pay from the balance", () => {
     setup({ reservations: [RESERVATION] });
 
-    expect(screen.getByText("Deployment Balance alerts don't apply to reserved deployments: they don't draw from a balance.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Reserved deployments still take a deposit and pay from your balance, so keep their Deployment Balance alerts on.")
+    ).toBeInTheDocument();
   });
 
   function setup(input: { reservations: TeamReservation[]; isPreview?: boolean }) {

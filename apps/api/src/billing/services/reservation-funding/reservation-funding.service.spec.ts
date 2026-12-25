@@ -291,6 +291,17 @@ describe(ReservationFundingService.name, () => {
 
       expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
       expect(repository.markLanded).not.toHaveBeenCalled();
+      expect(repository.attachTxHash).not.toHaveBeenCalled();
+    });
+
+    it("records the month landed when the signer answers with no transaction, with no hash to keep", async () => {
+      const { service, request, managedUserWalletService, repository } = setup();
+      managedUserWalletService.authorizeDeploymentSpendingOnly.mockResolvedValue(undefined as never);
+
+      await service.fund(request);
+
+      expect(repository.attachTxHash).not.toHaveBeenCalled();
+      expect(repository.markLanded).toHaveBeenCalledWith("FUNDING_ID", undefined);
     });
 
     it("releases the invoice when the grant provably never landed", async () => {
@@ -301,6 +312,28 @@ describe(ReservationFundingService.name, () => {
       await expect(service.fund(request)).rejects.toBe(error);
 
       expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
+    });
+
+    it("keeps the pending funding when storing the grant's hash fails, so a retry never grants the month twice", async () => {
+      const { service, request, repository } = setup();
+      const failure = new Error("connection lost");
+      repository.attachTxHash.mockRejectedValue(failure);
+
+      await expect(service.fund(request)).rejects.toBe(failure);
+
+      expect(repository.deletePending).not.toHaveBeenCalled();
+      expect(repository.markLanded).not.toHaveBeenCalled();
+    });
+
+    it("keeps the grant's hash on the pending funding as soon as the chain accepts it, so a failed write after can still be settled", async () => {
+      const { service, request, repository } = setup();
+      const failure = new Error("connection lost");
+      repository.markLanded.mockRejectedValue(failure);
+
+      await expect(service.fund(request)).rejects.toBe(failure);
+
+      expect(repository.attachTxHash).toHaveBeenCalledWith("FUNDING_ID", "GRANT_HASH");
+      expect(repository.deletePending).not.toHaveBeenCalled();
     });
 
     it("keeps the invoice pending with the grant's hash when the signer cannot tell whether it landed", async () => {

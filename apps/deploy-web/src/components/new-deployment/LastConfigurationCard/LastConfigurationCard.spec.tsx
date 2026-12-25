@@ -118,6 +118,14 @@ services:
     expect(screen.getByRole("button", { name: /Redeploy/ })).toHaveAccessibleDescription("Deployed May 12, 2026");
   });
 
+  it("redeploys on the reservation the page deploys on", async () => {
+    const { redeploy } = setup({ definition: { name: "acme-storefront", sdl: WEB_SDL }, deployment: { dseq: "100" }, reservationId: "res-1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Redeploy acme-storefront" }));
+
+    expect(redeploy).toHaveBeenCalledWith(expect.objectContaining({ reservationId: "res-1" }));
+  });
+
   it("redeploys the stored sdl, carrying the stored secrets over from the deployment", async () => {
     const { redeploy, analyticsService } = setup({
       definition: { name: "acme-storefront", sdl: WEB_SDL },
@@ -261,6 +269,7 @@ services:
     createdAt?: string;
     providers?: ApiProviderList[];
     targetProjectId?: string;
+    reservationId?: string;
     isTrialing?: boolean;
     isOutOfDeployCredit?: boolean;
     deployBalanceUsd?: number;
@@ -308,6 +317,7 @@ services:
           deployment={deployment}
           definition={definition}
           targetProjectId={input.targetProjectId}
+          reservationId={input.reservationId}
           dependencies={{
             ...DEPENDENCIES,
             useRedeploy: () => redeploy,
