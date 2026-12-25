@@ -5,8 +5,6 @@ import { Reservations } from "@src/billing/model-schemas/reservation/reservation
 /** A pending funding may already be on chain, so the same invoice is never granted again until its outcome is known. */
 export const reservationFundingStatusEnum = pgEnum("reservation_funding_status", ["pending", "landed"]);
 
-export type ReservationFundingStatus = (typeof reservationFundingStatusEnum.enumValues)[number];
-
 /**
  * One row per reservation invoice whose month was granted to the reservation's wallet. The grant comes from the funding wallet,
  * not from a payment, so it has no `stripe_transactions` row and never shows in the team's billing history.

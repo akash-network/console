@@ -140,16 +140,20 @@ export class ReservationFundingService {
     if (funding.status === "landed") return funding;
 
     const outcome = await this.#outcomeOf(funding);
-
-    if (outcome === "landed") return await this.reservationFundingRepository.markLanded(funding.id, funding.txHash);
-
-    if (outcome === "undecided") {
-      this.logger.error({ event: "RESERVATION_FUNDING_UNDECIDED", fundingId: funding.id, txHash: funding.txHash, pendingSince: funding.createdAt });
-      throw createError(503, "The month's grant may still be landing, so it is not granted again until its outcome is known");
+    switch (outcome) {
+      case "landed":
+        return await this.reservationFundingRepository.markLanded(funding.id, funding.txHash);
+      case "undecided":
+        this.logger.error({ event: "RESERVATION_FUNDING_UNDECIDED", fundingId: funding.id, txHash: funding.txHash, pendingSince: funding.createdAt });
+        throw createError(503, "The month's grant may still be landing, so it is not granted again until its outcome is known");
+      case "not_landed":
+        await this.reservationFundingRepository.deletePending(funding.id);
+        return undefined;
+      default: {
+        const unhandled: never = outcome;
+        throw new Error(`Unknown funding outcome ${String(unhandled)}`);
+      }
     }
-
-    await this.reservationFundingRepository.deletePending(funding.id);
-    return undefined;
   }
 
   async #readLimit(funding: ReservationFundingOutput, wallet: { address: string }) {

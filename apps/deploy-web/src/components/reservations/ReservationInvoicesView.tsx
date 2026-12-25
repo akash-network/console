@@ -12,10 +12,12 @@ type Props = { dependencies?: typeof DEPENDENCIES };
 
 /** A team without a reservation, or with the flag off, sees nothing here: its Billing page stays as it was. */
 export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
-  const { data: reservations } = d.useTeamReservationsQuery();
-  const { data: invoices, isLoading, isError } = d.useReservationInvoicesQuery();
+  const { data: reservations, isError: reservationsFailed } = d.useTeamReservationsQuery();
+  const { data: invoices, isLoading, isError: invoicesFailed } = d.useReservationInvoicesQuery();
+  const isError = reservationsFailed || invoicesFailed;
 
-  if (!reservations?.length) return null;
+  const teamHasNoReservation = !reservations?.length && !reservationsFailed;
+  if (teamHasNoReservation) return null;
 
   const now = d.useNow();
 
