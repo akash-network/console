@@ -41,9 +41,9 @@ describe("Deploying on a reservation", () => {
     });
 
     it("lists the team's wallet, not the reservation's", async () => {
-      const { headers, teamWallet, reservation } = await setup({ flagEnabled: false });
+      const { headers, user, teamWallet, reservation } = await setup({ flagEnabled: false });
 
-      const body = await listWallets({ ...headers, "x-reservation-id": reservation.id });
+      const body = await listWallets(user.id, { ...headers, "x-reservation-id": reservation.id });
 
       expect(body.data.map(wallet => wallet.id)).toEqual([teamWallet.id]);
     });
@@ -69,9 +69,9 @@ describe("Deploying on a reservation", () => {
     });
 
     it("lists the reservation's wallet when the request names the team's reservation", async () => {
-      const { headers, reservation, reservationWallet } = await setup();
+      const { headers, user, reservation, reservationWallet } = await setup();
 
-      const body = await listWallets({ ...headers, "x-reservation-id": reservation.id });
+      const body = await listWallets(user.id, { ...headers, "x-reservation-id": reservation.id });
 
       expect(body.data.map(wallet => wallet.id)).toEqual([reservationWallet.id]);
     });
@@ -113,8 +113,8 @@ describe("Deploying on a reservation", () => {
     return await app.request("/v1/deployments/123", { method: "DELETE", headers });
   }
 
-  async function listWallets(headers: Record<string, string>) {
-    const response = await app.request("/v1/wallets", { headers });
+  async function listWallets(userId: string, headers: Record<string, string>) {
+    const response = await app.request(`/v1/wallets?userId=${userId}`, { headers });
     expect(response.status).toBe(200);
 
     return (await response.json()) as WalletListOutputResponse;
@@ -161,6 +161,6 @@ describe("Deploying on a reservation", () => {
 
     const headers = { authorization: `Bearer ${token}`, "x-organization-id": team.id };
 
-    return { headers, team, teamWallet, reservation, reservationWallet, signedIndexes };
+    return { headers, user, team, teamWallet, reservation, reservationWallet, signedIndexes };
   }
 });
