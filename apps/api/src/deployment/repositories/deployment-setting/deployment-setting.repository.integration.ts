@@ -3831,6 +3831,17 @@ describe(DeploymentSettingRepository.name, () => {
       ]);
     });
 
+    it("finds nothing to top up from a reservation's own wallet", async () => {
+      const { deploymentSettingRepository, team } = await setupTeamDeployment();
+      const reservation = await seedReservation({ organizationId: team.id });
+      const userWalletRepository = container.resolve(UserWalletRepository);
+      const { wallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: team.id });
+      const reservationAddress = createAkashAddress();
+      await userWalletRepository.withReservationWallets().updateById(wallet.id, { address: reservationAddress, activatedAt: new Date() });
+
+      await expect(deploymentSettingRepository.findAutoTopUpDeploymentsByOwner(reservationAddress)).resolves.toEqual([]);
+    });
+
     it("keeps funding the member's own deployments from the member's wallet", async () => {
       const { deploymentSettingRepository, member, personalWallet } = await setupTeamDeployment();
       const ownDeployment = await seedDeploymentSetting({ userId: member.id });

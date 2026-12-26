@@ -191,6 +191,42 @@ describe(WalletReloadJobService.name, () => {
       );
     });
 
+    it("never schedules a card reload for a reservation's wallet, even with auto reload on", async () => {
+      const { service, walletSettingRepository, userWalletRepository, jobQueueService } = setup();
+      const walletId = faker.number.int({ min: 1, max: 1000000 });
+      walletSettingRepository.findOneBy.mockResolvedValue(generateWalletSetting({ walletId, autoReloadEnabled: true }));
+      userWalletRepository.findOneBy.mockResolvedValue({ id: walletId, reservationId: faker.string.uuid() } as Awaited<
+        ReturnType<UserWalletRepository["findOneBy"]>
+      >);
+
+      const result = await service.scheduleImmediate({ walletId });
+
+      expect(result).toBe(false);
+      expect(userWalletRepository.withReservationWallets).toHaveBeenCalled();
+      expect(userWalletRepository.findOneBy).toHaveBeenCalledWith({ id: walletId });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("schedules a card reload by walletId for a team's on-demand wallet", async () => {
+      const { service, walletSettingRepository, userWalletRepository, jobQueueService } = setup();
+      const walletId = faker.number.int({ min: 1, max: 1000000 });
+      walletSettingRepository.findOneBy.mockResolvedValue(generateWalletSetting({ walletId, autoReloadEnabled: true }));
+      userWalletRepository.findOneBy.mockResolvedValue({ id: walletId, reservationId: null } as Awaited<ReturnType<UserWalletRepository["findOneBy"]>>);
+      jobQueueService.enqueue.mockResolvedValue(faker.string.uuid());
+
+      await expect(service.scheduleImmediate({ walletId })).resolves.toBe(true);
+      expect(jobQueueService.enqueue).toHaveBeenCalled();
+    });
+
+    it("reads no wallet to schedule a reload by userId", async () => {
+      const { service, walletSettingRepository, userWalletRepository, jobQueueService } = setup();
+      walletSettingRepository.findByUserId.mockResolvedValue(generateWalletSetting({ autoReloadEnabled: true }));
+      jobQueueService.enqueue.mockResolvedValue(faker.string.uuid());
+
+      await expect(service.scheduleImmediate({ userId: faker.string.uuid() })).resolves.toBe(true);
+      expect(userWalletRepository.withReservationWallets).not.toHaveBeenCalled();
+    });
+
     it("schedules nothing by walletId when no wallet setting exists", async () => {
       const { service, walletSettingRepository, userWalletRepository, jobQueueService } = setup();
       const walletId = faker.number.int({ min: 1, max: 1000000 });
@@ -548,6 +584,7 @@ describe(WalletReloadJobService.name, () => {
   function setup(input?: { cooldownMinutes?: number }) {
     const walletSettingRepository = mock<WalletSettingRepository>();
     const userWalletRepository = mock<UserWalletRepository>();
+    userWalletRepository.withReservationWallets.mockReturnValue(userWalletRepository);
     const jobQueueService = mock<JobQueueService>();
     const billingConfig = mockConfigService<BillingConfigService>({
       AUTO_RELOAD_CHARGE_COOLDOWN_IN_MIN: input?.cooldownMinutes ?? 60,

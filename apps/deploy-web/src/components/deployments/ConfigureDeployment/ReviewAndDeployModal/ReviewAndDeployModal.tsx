@@ -21,6 +21,7 @@ import { useReservationDeploy } from "@src/components/reservations/ReservationDe
 import { describeHardware } from "@src/components/reservations/reservationFormat";
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useFlag } from "@src/hooks/useFlag";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
@@ -52,7 +53,8 @@ export const DEPENDENCIES = {
   useUpdateDeploymentSettingMutation,
   useSnackbar,
   Snackbar,
-  useReservationDeploy
+  useReservationDeploy,
+  useFlag
 };
 
 interface Props {
@@ -100,6 +102,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const selectedBidIds = Object.values(selections);
   const isOnReservedProvider =
     !!reservation && selectedBidIds.length > 0 && selectedBidIds.every(bidId => parseBidId(bidId).provider === reservation.providerAddress);
+  const isReservationBillingLive = d.useFlag("reservation_billing");
+  const isIncludedInReservation = isOnReservedProvider && isReservationBillingLive;
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
@@ -250,12 +254,14 @@ export const ReviewAndDeployModal: FC<Props> = ({
 
           {reservation &&
             (isOnReservedProvider ? (
-              <ReservationPaymentNote hardware={describeHardware(reservation)} />
+              <ReservationPaymentNote hardware={describeHardware(reservation)} isIncluded={isIncludedInReservation} />
             ) : (
               <OffReservationNote hardware={describeHardware(reservation)} />
             ))}
 
-          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
+          {!isIncludedInReservation && (
+            <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
+          )}
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -329,16 +335,18 @@ function TrialShortfallNotice({ shortfall, onAddCredits }: { shortfall: TrialSho
   );
 }
 
-/** Deploying draws on the reservation only once its billing exists; until then the deposit and the price above are what this deploy pays. */
-function ReservationPaymentNote({ hardware }: { hardware: string }) {
+/** Deploying draws on the reservation only once its billing is live; until then the deposit and the price above are what this deploy pays. */
+function ReservationPaymentNote({ hardware, isIncluded }: { hardware: string; isIncluded: boolean }) {
   return (
     <div role="note" className="flex flex-col gap-1 rounded-lg border p-4">
       <p className="flex items-center gap-2 text-sm font-medium">
         On your {hardware} reservation
-        <Badge variant="outline">Preview data</Badge>
+        {!isIncluded && <Badge variant="outline">Preview data</Badge>}
       </p>
       <p className="text-xs text-muted-foreground">
-        Billing from your reservation isn&apos;t live yet, so this deploy takes a deposit and pays the price above.
+        {isIncluded
+          ? "Included in your reservation, no deposit: your reservation's monthly fee covers this deploy."
+          : "Billing from your reservation isn't live yet, so this deploy takes a deposit and pays the price above."}
       </p>
     </div>
   );

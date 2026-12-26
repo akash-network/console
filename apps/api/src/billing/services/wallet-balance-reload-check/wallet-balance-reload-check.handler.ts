@@ -147,6 +147,13 @@ export class WalletBalanceReloadCheckHandler implements JobHandler<WalletBalance
 
     const { wallet, user, ...walletSetting } = walletSettingWithWallet;
 
+    if (wallet.reservationId) {
+      return Err({
+        event: "RESERVATION_WALLET",
+        message: "A reservation's wallet is funded by its reservation, never by a card. Skipping wallet balance reload check."
+      });
+    }
+
     if (!walletSetting.autoReloadEnabled) {
       return Err({
         event: "AUTO_RELOAD_DISABLED",
