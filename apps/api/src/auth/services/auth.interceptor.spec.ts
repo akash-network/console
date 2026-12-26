@@ -9,6 +9,7 @@ import { mock } from "vitest-mock-extended";
 
 import { type ApiKeyOutput, ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyAuthService } from "@src/auth/services/api-key/api-key-auth.service";
+import { ReservationContextResolver } from "@src/billing/services/reservation-context/reservation-context.resolver";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import type { UserOutput } from "@src/user/repositories/user/user.repository";
@@ -391,6 +392,42 @@ describe(AuthInterceptor.name, () => {
       expect(executionContextService.set.mock.invocationCallOrder[0]).toBeLessThan(abilityService.getAbilityFor.mock.invocationCallOrder[0]);
     });
 
+    it("stores the reservation a request names, resolved against its organization", async () => {
+      const user = createUser();
+      const reservationId = faker.string.uuid();
+      const { callInterceptor, reservationContextResolver, executionContextService, organizationContext, reservationContext } = setup({
+        user,
+        headers: { "x-organization-id": "acme", "x-reservation-id": reservationId }
+      });
+
+      await callInterceptor();
+
+      expect(reservationContextResolver.resolve).toHaveBeenCalledWith({ reservationHeader: reservationId, organizationContext });
+      expect(executionContextService.set).toHaveBeenCalledWith("RESERVATION_CONTEXT", reservationContext);
+    });
+
+    it("never resolves a reservation for a request that names none", async () => {
+      const { callInterceptor, reservationContextResolver, executionContextService } = setup({ user: createUser(), headers: { "x-organization-id": "acme" } });
+
+      await callInterceptor();
+
+      expect(reservationContextResolver.resolve).not.toHaveBeenCalled();
+      expect(executionContextService.set).not.toHaveBeenCalledWith("RESERVATION_CONTEXT", expect.anything());
+    });
+
+    it("answers 403 when the reservation a request names is refused", async () => {
+      const { callInterceptor, executionContextService } = setup({
+        user: createUser(),
+        headers: { "x-organization-id": "acme", "x-reservation-id": faker.string.uuid() },
+        reservationContextRejection: createError(403, "This reservation isn't available to this team")
+      });
+
+      const response = await callInterceptor();
+
+      expect(response.status).toBe(403);
+      expect(executionContextService.set).not.toHaveBeenCalledWith("RESERVATION_CONTEXT", expect.anything());
+    });
+
     it("resolves an API key request with the organization and project the key is bound to", async () => {
       const user = createUser();
       const apiKeyOutput = createApiKey({ userId: user.id, organizationId: faker.string.uuid(), projectId: faker.string.uuid() });
@@ -466,6 +503,11 @@ describe(AuthInterceptor.name, () => {
         : vi.fn().mockResolvedValue(organizationContext)
     });
     di.registerInstance(OrganizationContextResolver, organizationContextResolver);
+    const reservationContext = { reservationId: faker.string.uuid(), walletId: faker.number.int({ min: 1, max: 10_000 }) };
+    const reservationContextResolver = mock<ReservationContextResolver>({
+      resolve: input?.reservationContextRejection ? vi.fn().mockRejectedValue(input.reservationContextRejection) : vi.fn().mockResolvedValue(reservationContext)
+    });
+    di.registerInstance(ReservationContextResolver, reservationContextResolver);
     di.registerInstance(
       UserRepository,
       mock<UserRepository>({
@@ -556,6 +598,8 @@ describe(AuthInterceptor.name, () => {
       executionContextService,
       organizationContextResolver,
       organizationContext,
+      reservationContextResolver,
+      reservationContext,
       requestSpan,
       observedAuthMethods,
       observedUserIds,
@@ -576,6 +620,7 @@ describe(AuthInterceptor.name, () => {
     apiKeyOutputs?: Record<string, ApiKeyOutput>;
     headers?: Record<string, string>;
     organizationContextRejection?: Error;
+    reservationContextRejection?: Error;
     userReason?: string;
   }
 });
