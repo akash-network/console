@@ -9,6 +9,7 @@ import { singleton } from "tsyringe";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { AuthService } from "@src/auth/services/auth.service";
+import { RESERVATION_ID_HEADER, ReservationContextResolver } from "@src/billing/services/reservation-context/reservation-context.resolver";
 import { cacheRegistry, nominalEntrySizing } from "@src/caching/cache-registry";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { AuthMethod } from "@src/core/types/app-context";
@@ -75,7 +76,8 @@ export class AuthInterceptor implements HonoInterceptor {
     private readonly apiKeyAuthService: ApiKeyAuthService,
     private readonly executionContextService: ExecutionContextService,
     private readonly organizationContextResolver: OrganizationContextResolver,
-    private readonly accountStatusGuard: AccountStatusGuard
+    private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly reservationContextResolver: ReservationContextResolver
   ) {
     cacheRegistry.register("AuthInterceptor#lastUserActivity", this.lastUserActivityCache);
     cacheRegistry.register("AuthInterceptor#lastApiKeyUse", this.lastApiKeyUseCache);
@@ -183,6 +185,10 @@ export class AuthInterceptor implements HonoInterceptor {
         this.markUserAsActive(user.id)
       ]);
       this.executionContextService.set("ORGANIZATION_CONTEXT", organizationContext);
+      const reservationHeader = c.req.header(RESERVATION_ID_HEADER);
+      if (reservationHeader) {
+        this.executionContextService.set("RESERVATION_CONTEXT", await this.reservationContextResolver.resolve({ reservationHeader, organizationContext }));
+      }
       this.authService.ability = this.abilityService.getAbilityFor(this.getUserRole(user), user);
     } else {
       this.authService.ability = this.abilityService.EMPTY_ABILITY;

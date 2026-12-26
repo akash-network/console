@@ -28,6 +28,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue(mockBids);
@@ -36,6 +37,27 @@ describe(BidService.name, () => {
 
       expect(result).toHaveLength(3);
       expect(bidHttpService.list).toHaveBeenCalledWith(userWallet.address, "123456");
+    });
+
+    it("lists the bids on the reservation's wallet when the request deploys on a reservation", async () => {
+      const { service, bidHttpService, userWalletRepository, authService } = setup({
+        allowedAuditors: []
+      });
+
+      const reservationWallet = { address: faker.finance.ethereumAddress(), userId: null, reservationId: "reservation-1" };
+      const findFirst = vi.fn();
+
+      authService.ability = {} as unknown as AuthService["ability"];
+      userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(reservationWallet),
+        findFirst
+      } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
+      bidHttpService.list.mockResolvedValue([createBid()]);
+
+      await service.list("123456");
+
+      expect(bidHttpService.list).toHaveBeenCalledWith(reservationWallet.address, "123456");
+      expect(findFirst).not.toHaveBeenCalled();
     });
 
     it("filters out bids that offer a blocked GPU model for trialing wallets", async () => {
@@ -50,6 +72,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue([blockedBid, allowedBid]);
@@ -74,6 +97,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue([blockedModelBid, gpuBid, cpuBid]);
@@ -94,6 +118,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue([blockedBid]);
@@ -126,6 +151,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue(mockBids);
@@ -164,6 +190,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue(mockBids);
@@ -179,6 +206,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(null)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
 
@@ -198,6 +226,7 @@ describe(BidService.name, () => {
 
       authService.ability = {} as unknown as AuthService["ability"];
       userWalletRepository.accessibleBy.mockReturnValue({
+        findReservationWalletInRequest: vi.fn().mockResolvedValue(undefined),
         findFirst: vi.fn().mockResolvedValue(userWallet)
       } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
       bidHttpService.list.mockResolvedValue([]);

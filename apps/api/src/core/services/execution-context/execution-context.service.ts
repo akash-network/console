@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { inject, singleton } from "tsyringe";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
+import type { ReservationContext } from "@src/billing/services/reservation-context/reservation-context.resolver";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { OrganizationContext } from "@src/organization/types/organization-context";
 import type { UserOutput } from "@src/user/repositories";
@@ -19,6 +20,7 @@ interface ExecutionStorage {
   CURRENT_API_KEY: ApiKeyOutput;
   ABILITY: MongoAbility;
   ORGANIZATION_CONTEXT: OrganizationContext;
+  RESERVATION_CONTEXT: ReservationContext;
   HTTP_CONTEXT: AppContext;
   HELD_DATA_KEYS: Map<string, Promise<HeldDataKey | undefined>>;
   DATA_KEY_UNWRAP_COUNTS: Map<string, number>;
