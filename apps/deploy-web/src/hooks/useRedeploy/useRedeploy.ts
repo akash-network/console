@@ -2,12 +2,13 @@ import { useSetAtom } from "jotai";
 import { useRouter } from "next/navigation";
 
 import { createConfigureDraft } from "@src/components/deployments/ConfigureDeployment/useConfigureDraft/useConfigureDraft";
+import { useTabReservationId } from "@src/components/reservations/useTabReservationId";
 import { deployTargetProjectIdAtom } from "@src/store/deployTargetStore";
 import { secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
 import { UrlService } from "@src/utils/urlUtils";
 
 // eslint-disable-next-line akash/dependencies-component-or-hook
-export const DEPENDENCIES = { useRouter, UrlService, createConfigureDraft };
+export const DEPENDENCIES = { useRouter, UrlService, createConfigureDraft, useTabReservationId };
 
 export interface RedeployInput {
   /** The previous deployment's resolved SDL, which seeds the editor when present. */
@@ -20,7 +21,7 @@ export interface RedeployInput {
   projectId?: string | null;
   /** The gallery template the previous deployment was created from, which the new one is recorded as created from too. */
   templateId?: string;
-  /** The reservation the page deploys on; without it the redeploy goes to the open market. */
+  /** The reservation the page deploys on; without it the redeploy stays on the reservation the tab deploys on, or goes to the open market. */
   reservationId?: string;
 }
 
@@ -29,8 +30,10 @@ export function useRedeploy(dependencies = DEPENDENCIES) {
   const d = dependencies;
   const router = d.useRouter();
   const handOverProject = useSetAtom(deployTargetProjectIdAtom);
+  const tabReservationId = d.useTabReservationId();
 
-  return function redeploy({ sdl, name, sourceDseq, projectId, templateId, reservationId }: RedeployInput) {
+  return function redeploy({ sdl, name, sourceDseq, projectId, templateId, reservationId: pageReservationId }: RedeployInput) {
+    const reservationId = pageReservationId ?? tabReservationId;
     handOverProject(projectId ?? null);
     if (sdl) {
       const inheritsSecrets = !!sourceDseq && secretReferenceNamesIn(sdl).size > 0;

@@ -43,8 +43,8 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.queryByText(/No deposit/)).not.toBeInTheDocument();
   });
 
-  it("says the deploy is included in the reservation, with no deposit, once reservation billing is live", () => {
-    setup({ isOnReservation: true, isReservationBillingLive: true });
+  it("says the deploy is included in the reservation, with no deposit, when the tab deploys on that reservation, so its wallet pays", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true });
 
     expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservation");
     expect(screen.getByRole("note")).toHaveTextContent("Included in your reservation, no deposit: your reservation's monthly fee covers this deploy.");
@@ -53,16 +53,16 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.queryByTestId("funding-impact-section")).not.toBeInTheDocument();
   });
 
-  it("keeps the deposit and the funding impact off the reservation's provider even with reservation billing live", () => {
-    setup({ isOnReservation: true, isReservationBillingLive: true, selections: { p1: "akash1other/55/1/2" } });
+  it("keeps the deposit and the funding impact off the reservation's provider even when the tab deploys on the reservation", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true, selections: { p1: "akash1other/55/1/2" } });
 
     expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
     expect(screen.queryByText(/Included in your reservation/)).not.toBeInTheDocument();
     expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
   });
 
-  it("keeps the funding impact without a reservation even with reservation billing live", () => {
-    setup({ isOnReservation: false, isReservationBillingLive: true });
+  it("keeps the funding impact without a reservation even when the tab deploys on the reservation", () => {
+    setup({ isOnReservation: false, isPaidByReservation: true });
 
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
@@ -526,7 +526,7 @@ describe(ReviewAndDeployModal.name, () => {
     patchError?: Error;
     secondPatchError?: Error;
     isOnReservation?: boolean;
-    isReservationBillingLive?: boolean;
+    isPaidByReservation?: boolean;
     selections?: Record<string, string>;
   }) {
     const rows = input.rows ?? [
@@ -626,7 +626,7 @@ describe(ReviewAndDeployModal.name, () => {
           useUpdateDeploymentSettingMutation,
           useSnackbar,
           Snackbar,
-          useFlag: flag => flag === "reservation_billing" && !!input.isReservationBillingLive,
+          useTabReservationId: () => (input.isPaidByReservation ? "r1" : undefined),
           useReservationDeploy: () =>
             input.isOnReservation
               ? mock<NonNullable<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>>({

@@ -985,6 +985,28 @@ describe(useDeploymentFlow.name, () => {
     }
   });
 
+  it("keeps the reservation on the deployment's page after a deploy on it", async () => {
+    vi.useFakeTimers();
+    try {
+      const createDeployment = mockMutation();
+      createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
+      const createLease = mockMutation();
+      createLease.mutate.mockImplementation((_i, o) => o.onSuccess(deployedResult("akash1owner")));
+      const { result, router } = renderFlow({ createDeployment, createLease, intent: { reservationId: "r-1" } });
+
+      act(() => result.current.actions.requestQuotes("sdl"));
+
+      await settleSeal();
+      act(() => result.current.actions.selectProvider("placement-1", "akash1a/555/1/3"));
+      act(() => result.current.actions.deploy("sdl"));
+      act(() => vi.runAllTimers());
+
+      expect(router.replace).toHaveBeenCalledWith("/deployments/555?tab=EVENTS&logsMode=events&reservation=r-1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("invalidates the leases and deployment-list caches on lease success so the onboarding gate sees the new deployment", async () => {
     const createDeployment = mockMutation();
     createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
