@@ -15,6 +15,7 @@ import { ProviderLookupService } from "../provider-lookup/provider-lookup.servic
 import { createSessionExpiryFetch } from "../session-expiry-notifier/session-expiry-notifier.service";
 import { SIGNED_IN_USER_CHANNEL_NAME, SignedInUserChannel } from "../signed-in-user-channel/signed-in-user-channel";
 import { createTabOrganizationFetch } from "../tab-organization/tab-organization";
+import { createTabReservationFetch } from "../tab-reservation/tab-reservation";
 import { createAppRootContainer } from "./app-di-container";
 
 const rootContainer = createAppRootContainer({
@@ -29,7 +30,10 @@ export const services = createChildContainer(rootContainer, {
   proxiedApiFetch: (): typeof fetch =>
     createTabOrganizationFetch(
       services.tabOrganization,
-      createSessionExpiryFetch(services.sessionExpiryNotifier, createAccountStatusRefusalFetch(services.accountStatusRefusalNotifier))
+      createTabReservationFetch(
+        services.tabReservation,
+        createSessionExpiryFetch(services.sessionExpiryNotifier, createAccountStatusRefusalFetch(services.accountStatusRefusalNotifier))
+      )
     ),
   api: () =>
     createProxy(

@@ -22,6 +22,7 @@ import { AnalyticsService } from "@src/services/analytics/analytics.service";
 import { retryOnServerError, shouldReportError } from "@src/services/query-error-policy/query-error-policy";
 import { StaleOrganizationRecovery } from "@src/services/stale-organization-recovery/stale-organization-recovery";
 import { createTabOrganizationInterceptor, TabOrganization } from "@src/services/tab-organization/tab-organization";
+import { createTabReservationInterceptor, TabReservation } from "@src/services/tab-reservation/tab-reservation";
 import networkStore from "@src/store/networkStore";
 import { UrlService } from "@src/utils/urlUtils";
 import type { ApiUrlService } from "../api-url/api-url.service";
@@ -57,6 +58,7 @@ export const createAppRootContainer = (config: ServicesConfig) => {
             config.globalRequestMiddleware,
             otelInterceptor,
             createTabOrganizationInterceptor(container.tabOrganization),
+            createTabReservationInterceptor(container.tabReservation),
             ...(interceptors?.request || [])
           ],
           response: [...(interceptors?.response || [])]
@@ -66,6 +68,7 @@ export const createAppRootContainer = (config: ServicesConfig) => {
     sessionExpiryNotifier: () => new SessionExpiryNotifier(),
     accountStatusRefusalNotifier: () => new AccountStatusRefusalNotifier(),
     tabOrganization: () => new TabOrganization(),
+    tabReservation: () => new TabReservation(),
     staleOrganizationRecovery: () => new StaleOrganizationRecovery(container.tabOrganization),
     stripe: () =>
       new HttpStripeService(

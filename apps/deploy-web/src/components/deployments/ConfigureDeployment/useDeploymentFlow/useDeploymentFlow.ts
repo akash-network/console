@@ -1063,7 +1063,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         queryClient.invalidateQueries({ queryKey: api.v1.listDeployments.getKey() });
         setDeploySucceeded(true);
         redirectTimerRef.current = setTimeout(function redirectToDeployment() {
-          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events"));
+          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events", intentRef.current.reservationId));
         }, DEPLOY_SUCCESS_DWELL_MS);
       }
 
