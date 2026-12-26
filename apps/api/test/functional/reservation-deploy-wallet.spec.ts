@@ -127,18 +127,13 @@ describe("Deploying on a reservation", () => {
     const signedIndexes: number[] = [];
     nock(container.resolve(BILLING_CONFIG).TX_SIGNER_BASE_URL)
       .persist()
+      .post("/v1/tx/funding")
+      .reply(200, { data: { code: 0, hash: "SOME_HASH", rawLog: "[]" } })
       .post("/v1/tx/derived", body => {
         signedIndexes.push(body.data.derivationIndex);
         return true;
       })
       .reply(200, { data: { code: 0, hash: "SOME_HASH", rawLog: "[]" } });
-
-    const { user, token } = await walletService.createUserAndWallet();
-    const { organization: team } = await seedOrganizationWithOwner();
-    await seedOrganizationMember({ organizationId: team.id, userId: user.id, role: input.role ?? "admin" });
-    const teamWallet = await seedOrganizationWallet({ organizationId: team.id, activatedAt: new Date() });
-    const reservation = await seedReservation({ organizationId: team.id, startsAt: "2020-01-01", endsAt: "2099-12-31" });
-    const reservationWallet = await seedOrganizationWallet({ organizationId: team.id, reservationId: reservation.id, activatedAt: new Date() });
 
     const restApi = nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL).persist();
     restApi
@@ -148,6 +143,14 @@ describe("Deploying on a reservation", () => {
       .reply(200, { allowances: [createFeeAllowanceResponse()] })
       .get(/\/cosmos\/authz\/v1beta1\/grants\?.*/)
       .reply(200, createDeploymentGrantResponseSeed({ amount: "5000000", grantType: "/akash.escrow.v1.DepositAuthorization" }));
+
+    const { user, token } = await walletService.createUserAndWallet();
+    const { organization: team } = await seedOrganizationWithOwner();
+    await seedOrganizationMember({ organizationId: team.id, userId: user.id, role: input.role ?? "admin" });
+    const teamWallet = await seedOrganizationWallet({ organizationId: team.id, activatedAt: new Date() });
+    const reservation = await seedReservation({ organizationId: team.id, startsAt: "2020-01-01", endsAt: "2099-12-31" });
+    const reservationWallet = await seedOrganizationWallet({ organizationId: team.id, reservationId: reservation.id, activatedAt: new Date() });
+
     for (const owner of [teamWallet.address, reservationWallet.address]) {
       restApi
         .get(uri => uri.includes("/deployments/info") && uri.includes(owner))
