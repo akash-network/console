@@ -1,6 +1,6 @@
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import type { DeploymentHttpService, DeploymentInfo } from "@akashnetwork/http-sdk";
+import type { DeploymentHttpService, DeploymentInfo, LeaseHttpService, RestAkashLeaseListResponse } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,8 @@ import { mock } from "vitest-mock-extended";
 
 import type { ReservationOutput, ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
-import type { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 import {
+  RESERVATION_GPU_COUNT_UNAVAILABLE_MESSAGE,
   RESERVATION_OUTSIDE_TERM_MESSAGE,
   RESERVATION_PROVIDER_LOCKED_MESSAGE,
   reservationGpuLimitMessage,
@@ -120,10 +120,45 @@ describe(ReservationProviderLockService.name, () => {
   });
 
   it("lets the wallet lease up to the reserved GPUs, counting the live leases' GPUs and the new ones", async () => {
-    const { service, reservation, leaseRepository } = setup({ liveGpus: 6, deployments: { "20": [{ gseq: 1, gpus: 2 }] } });
+    const { service, reservation, leaseHttpService } = setup({ liveGpus: 6, deployments: { "20": [{ gseq: 1, gpus: 2 }] } });
 
     await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 })])).resolves.toBeUndefined();
-    expect(leaseRepository.sumLiveGpuUnits).toHaveBeenCalledWith(OWNER);
+    expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: OWNER, state: "active", pagination: { limit: 100, key: undefined } });
+    expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: OWNER, state: "reclaiming", pagination: { limit: 100, key: undefined } });
+  });
+
+  it("counts a lease in its reclamation grace period as live", async () => {
+    const { service, reservation } = setup({ liveGpus: 4, reclaimingGpus: 3, deployments: { "20": [{ gseq: 1, gpus: 2 }] } });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 })])).rejects.toMatchObject({
+      status: 403,
+      message: reservationGpuLimitMessage(8, 9)
+    });
+  });
+
+  it("reads every page of the live leases on chain", async () => {
+    const { service, reservation, leaseHttpService } = setup({ liveGpus: 3, secondPageGpus: 4, deployments: { "20": [{ gseq: 1, gpus: 2 }] } });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 })])).rejects.toMatchObject({
+      message: reservationGpuLimitMessage(8, 9)
+    });
+    expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: OWNER, state: "active", pagination: { limit: 100, key: "next-page" } });
+  });
+
+  it("leases nothing and says so when the chain can't be read, logging it", async () => {
+    const { service, reservation, logger } = setup({ chainDown: true });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress)])).rejects.toMatchObject({
+      status: 503,
+      message: RESERVATION_GPU_COUNT_UNAVAILABLE_MESSAGE
+    });
+    expect(logger.error).toHaveBeenCalledWith({
+      event: "RESERVATION_GPU_COUNT_UNAVAILABLE",
+      organizationId: reservation.organizationId,
+      reservationId: reservation.id,
+      walletId: 7,
+      error: expect.any(Error)
+    });
   });
 
   it("refuses a lease that would go past the reserved GPUs, says by how many and logs it", async () => {
@@ -209,11 +244,11 @@ describe(ReservationProviderLockService.name, () => {
   it("reads nothing from the chain for an on-demand wallet or a lease from another provider", async () => {
     const onDemand = setup({ reservation: undefined });
     await onDemand.service.assertMayLease(7, [leaseMessageFor(createAkashAddress())]);
-    expect(onDemand.leaseRepository.sumLiveGpuUnits).not.toHaveBeenCalled();
+    expect(onDemand.leaseHttpService.list).not.toHaveBeenCalled();
 
     const locked = setup();
     await expect(locked.service.assertMayLease(7, [leaseMessageFor(createAkashAddress())])).rejects.toMatchObject({ status: 403 });
-    expect(locked.leaseRepository.sumLiveGpuUnits).not.toHaveBeenCalled();
+    expect(locked.leaseHttpService.list).not.toHaveBeenCalled();
   });
 
   function leaseMessageFor(provider: string, { dseq = 20, gseq = 1 }: { dseq?: number; gseq?: number } = {}): EncodeObject {
@@ -228,6 +263,9 @@ describe(ReservationProviderLockService.name, () => {
       reservation?: ReservationOutput;
       now?: string;
       liveGpus?: number;
+      reclaimingGpus?: number;
+      secondPageGpus?: number;
+      chainDown?: boolean;
       deployments?: Record<string, { gseq: number; gpus: number; count?: number }[]>;
     } = { reservation: createReservation() }
   ) {
@@ -236,10 +274,23 @@ describe(ReservationProviderLockService.name, () => {
     const reservationRepository = mock<ReservationRepository>({
       findByWalletId: vi.fn().mockResolvedValue(reservation)
     });
-    const leaseRepository = mock<LeaseRepository>({ sumLiveGpuUnits: vi.fn().mockResolvedValue(input.liveGpus ?? 0) });
+    const liveDeployments: Record<string, { gseq: number; gpus: number }[]> = {
+      ...(input.liveGpus ? { "10": [{ gseq: 1, gpus: input.liveGpus }] } : {}),
+      ...(input.secondPageGpus ? { "11": [{ gseq: 1, gpus: input.secondPageGpus }] } : {}),
+      ...(input.reclaimingGpus ? { "12": [{ gseq: 1, gpus: input.reclaimingGpus }] } : {})
+    };
+    const leaseHttpService = mock<LeaseHttpService>({
+      list: vi.fn(async ({ state, pagination }) => {
+        if (input.chainDown) throw new Error("connect ECONNREFUSED");
+        if (state === "reclaiming") return leasePage(input.reclaimingGpus ? ["12"] : []);
+        if (pagination?.key === "next-page") return leasePage(["11"]);
+
+        return leasePage(input.liveGpus ? ["10"] : [], input.secondPageGpus ? "next-page" : null);
+      })
+    });
     const deploymentHttpService = mock<DeploymentHttpService>({
       findByOwnerAndDseq: vi.fn(async (owner: string, dseq: string) => {
-        const groups = (input.deployments ?? { "20": [{ gseq: 1, gpus: 1 }] })[dseq];
+        const groups = { ...(input.deployments ?? { "20": [{ gseq: 1, gpus: 1 }] }), ...liveDeployments }[dseq];
         if (!groups) return { code: 5, message: "not found", details: [] };
         const byGseq = new Map<number, { gpus: number; count?: number }[]>();
         for (const group of groups) byGseq.set(group.gseq, [...(byGseq.get(group.gseq) ?? []), group]);
@@ -254,12 +305,12 @@ describe(ReservationProviderLockService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const service = new ReservationProviderLockService(
       reservationRepository,
-      leaseRepository,
+      leaseHttpService,
       deploymentHttpService,
       vi.fn<CreateLogger>(() => logger)
     );
 
-    return { service, reservation: reservation!, reservationRepository, leaseRepository, deploymentHttpService, logger };
+    return { service, reservation: reservation!, reservationRepository, leaseHttpService, deploymentHttpService, logger };
   }
 
   function createReservation(): ReservationOutput {
@@ -281,3 +332,12 @@ describe(ReservationProviderLockService.name, () => {
 });
 
 const OWNER = createAkashAddress();
+
+function leasePage(dseqs: string[], nextKey: string | null = null): RestAkashLeaseListResponse {
+  return {
+    leases: dseqs.map(
+      dseq => ({ lease: { id: { owner: OWNER, dseq, gseq: 1, oseq: 1, provider: "akash1provider", bseq: 1 } } }) as RestAkashLeaseListResponse["leases"][number]
+    ),
+    pagination: { next_key: nextKey, total: String(dseqs.length) }
+  };
+}

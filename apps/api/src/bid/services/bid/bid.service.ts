@@ -24,7 +24,9 @@ export class BidService {
   async list(dseq: string): Promise<Bid[]> {
     const { ability } = this.authService;
 
-    const userWallet = await this.userWalletRepository.accessibleBy(ability, "sign").findFirst();
+    const userWallet =
+      (await this.userWalletRepository.accessibleBy(ability, "sign").findReservationWalletInRequest()) ??
+      (await this.userWalletRepository.accessibleBy(ability, "sign").findFirst());
     assert(userWallet?.address, 404, "UserWallet Not Found");
 
     const bids = await this.listAuditedBids(userWallet.address, dseq);
