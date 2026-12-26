@@ -111,20 +111,6 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
     );
   }
 
-  /** The indexer stores each lease's GPUs as its group's units times count, so this is every GPU the owner holds right now. */
-  async sumLiveGpuUnits(owner: string): Promise<number> {
-    const [row] = await this.#chainDb.query<{ gpuUnits: number }>(
-      `/* lease:sumLiveGpuUnits */
-      SELECT COALESCE(SUM(l."gpuUnits"), 0)::int AS "gpuUnits"
-      FROM lease l
-      WHERE l."closedHeight" IS NULL
-        AND l."owner" = :owner`,
-      { type: QueryTypes.SELECT, replacements: { owner } }
-    );
-
-    return row?.gpuUnits ?? 0;
-  }
-
   /** A lease stops counting at its close or at the height its escrow was predicted to run out, whichever came first, which is how the indexer's spend totals count it. */
   async sumSpendByOwnerBetweenHeights({
     firstHeight,

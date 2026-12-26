@@ -1,15 +1,17 @@
 import type { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { DeploymentHttpService } from "@akashnetwork/http-sdk";
+import { DeploymentHttpService, LeaseHttpService, LIVE_LEASE_STATES } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
-import createError from "http-errors";
+import createError, { isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type ReservationOutput, ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
-import { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 
 export const RESERVATION_PROVIDER_LOCKED_MESSAGE = "This wallet belongs to a reservation with another provider";
 export const RESERVATION_OUTSIDE_TERM_MESSAGE = "This reservation's term doesn't include today";
+export const RESERVATION_GPU_COUNT_UNAVAILABLE_MESSAGE =
+  "This reservation's GPUs in use couldn't be counted on chain, so nothing was leased. Try again shortly";
+const LEASE_PAGE_SIZE = 100;
 
 type LeaseBidId = NonNullable<MsgCreateLease["bidId"]>;
 type LeaseGroup = { owner: string; dseq: string; gseq: number };
@@ -24,7 +26,7 @@ export class ReservationProviderLockService {
 
   constructor(
     private readonly reservationRepository: ReservationRepository,
-    private readonly leaseRepository: LeaseRepository,
+    private readonly leaseHttpService: LeaseHttpService,
     private readonly deploymentHttpService: DeploymentHttpService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -81,8 +83,8 @@ export class ReservationProviderLockService {
   }
 
   /**
-   * Leases already live come from the indexer, which trails the chain by about a block; the leases being created are read from
-   * their deployment on chain, so a batch is always counted in full.
+   * Every count comes from the chain, not the indexer that trails it by about a block, so two batches broadcast back to back
+   * can't both pass. When the chain can't answer, nothing is leased.
    */
   async #assertWithinGpuCount(reservation: ReservationOutput, walletId: number, bidIds: LeaseBidId[]): Promise<void> {
     const groupGpus = new Map<string, Promise<number>>();
@@ -93,8 +95,10 @@ export class ReservationProviderLockService {
     };
 
     const requested = bidIds.map(bidId => ({ owner: bidId.owner, dseq: bidId.dseq.toString(), gseq: bidId.gseq }));
-    const [live, ...counts] = await Promise.all([this.leaseRepository.sumLiveGpuUnits(bidIds[0].owner), ...requested.map(gpusOf)]);
-    const total = counts.reduce((sum, count) => sum + count, live);
+    const total = await this.#countOrRefuse(reservation, walletId, async () => {
+      const [live, ...counts] = await Promise.all([this.#liveGpusOnChain(bidIds[0].owner, gpusOf), ...requested.map(gpusOf)]);
+      return counts.reduce((sum, count) => sum + count, live);
+    });
     if (total <= reservation.gpuCount) return;
 
     this.logger.warn({
@@ -107,6 +111,39 @@ export class ReservationProviderLockService {
     });
 
     throw createError(403, reservationGpuLimitMessage(reservation.gpuCount, total));
+  }
+
+  async #countOrRefuse(reservation: ReservationOutput, walletId: number, count: () => Promise<number>): Promise<number> {
+    try {
+      return await count();
+    } catch (error) {
+      if (isHttpError(error)) throw error;
+
+      this.logger.error({
+        event: "RESERVATION_GPU_COUNT_UNAVAILABLE",
+        organizationId: reservation.organizationId,
+        reservationId: reservation.id,
+        walletId,
+        error
+      });
+      throw createError(503, RESERVATION_GPU_COUNT_UNAVAILABLE_MESSAGE);
+    }
+  }
+
+  async #liveGpusOnChain(owner: string, gpusOf: (group: LeaseGroup) => Promise<number>): Promise<number> {
+    let total = 0;
+
+    for (const state of LIVE_LEASE_STATES) {
+      let key: string | undefined;
+      do {
+        const page = await this.leaseHttpService.list({ owner, state, pagination: { limit: LEASE_PAGE_SIZE, key } });
+        const counts = await Promise.all(page.leases.map(({ lease }) => gpusOf({ owner, dseq: lease.id.dseq, gseq: lease.id.gseq })));
+        total = counts.reduce((sum, gpus) => sum + gpus, total);
+        key = page.pagination.next_key ?? undefined;
+      } while (key);
+    }
+
+    return total;
   }
 
   async #gpusOfGroup({ owner, dseq, gseq }: LeaseGroup): Promise<number> {
