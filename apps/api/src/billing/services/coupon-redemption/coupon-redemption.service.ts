@@ -2,10 +2,13 @@ import type { LoggerService } from "@akashnetwork/logging";
 import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
+import { computePaymentMetadataOf } from "@src/billing/lib/compute-payment-metadata/compute-payment-metadata";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import { type CouponClaimHold, StripeTransactionOutput, StripeTransactionRepository } from "@src/billing/repositories";
+import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { CustomerService } from "@src/billing/services/customer/customer.service";
 import type { Payer } from "@src/billing/services/payer/payer";
+import { STRIPE_CURRENCY } from "@src/billing/services/stripe/stripe.service";
 import { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { type CreateLogger, LOGGER_FACTORY, TxService } from "@src/core";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
@@ -29,6 +32,7 @@ export class CouponRedemptionService {
     private readonly txService: TxService,
     private readonly accountStatusGuard: AccountStatusGuard,
     private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService,
+    private readonly billingConfig: BillingConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.loggerService = createLogger({ context: CouponRedemptionService.name });
@@ -189,7 +193,8 @@ export class CouponRedemptionService {
       invoice = await this.stripe.invoices.create({
         customer: stripeCustomerId,
         auto_advance: false,
-        discounts: [{ promotion_code: promotionCode.id }]
+        discounts: [{ promotion_code: promotionCode.id }],
+        metadata: computePaymentMetadataOf(transaction)
       });
 
       await this.stripeTransactionRepository.updateById(transaction.id, { stripeInvoiceId: invoice.id });
@@ -201,10 +206,9 @@ export class CouponRedemptionService {
       });
 
       await this.stripe.invoiceItems.create({
-        amount: amountToAdd,
+        price_data: { product: this.billingConfig.get("STRIPE_PRODUCT_ID"), currency: STRIPE_CURRENCY, unit_amount: amountToAdd },
         customer: stripeCustomerId,
         invoice: invoice.id,
-        currency: "usd",
         description: "Akash Network Console"
       });
 
