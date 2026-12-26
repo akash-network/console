@@ -139,10 +139,12 @@ describe(WalletReaderService.name, () => {
 
     it("finds a reservation's wallet, which only a request deploying on that reservation hands a job", async () => {
       const wallet = createOrganizationWallet({ reservationId: "reservation-1" });
-      const { service, reservationWalletRepository } = setup({ walletById: undefined, reservationWalletById: wallet });
+      const { service, userWalletRepository, reservationWalletRepository } = setup({ walletById: undefined, reservationWalletById: wallet });
 
       await expect(service.getWalletById(wallet.id)).resolves.toBe(wallet);
       expect(reservationWalletRepository.findById).toHaveBeenCalledWith(wallet.id);
+      expect(userWalletRepository.accessibleBy).toHaveBeenCalledTimes(2);
+      expect(userWalletRepository.accessibleBy.mock.calls.map(([, action]) => action)).toEqual(["sign", "sign"]);
     });
 
     it("answers 404 for a wallet the on-demand lookup missed that isn't a reservation's either", async () => {

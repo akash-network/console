@@ -58,6 +58,8 @@ describe(BidService.name, () => {
 
       expect(bidHttpService.list).toHaveBeenCalledWith(reservationWallet.address, "123456");
       expect(findFirst).not.toHaveBeenCalled();
+      expect(userWalletRepository.accessibleBy).toHaveBeenCalledWith(authService.ability, "sign");
+      expect(userWalletRepository.accessibleBy).not.toHaveBeenCalledWith(expect.anything(), expect.not.stringMatching(/^sign$/));
     });
 
     it("filters out bids that offer a blocked GPU model for trialing wallets", async () => {
