@@ -91,7 +91,8 @@ export const UrlService = {
   deploymentList: () => `/deployments`,
   gpuRequest: (id: string) => `/gpu-requests/${id}`,
   activity: () => "/activity",
-  deploymentDetails: (dseq: string, tab?: string, logsMode?: string) => `/deployments/${dseq}${appendSearchParams({ tab, logsMode })}`,
+  deploymentDetails: (dseq: string, tab?: string, logsMode?: string, reservation?: string) =>
+    `/deployments/${dseq}${appendSearchParams({ tab, logsMode, reservation })}`,
   templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort; reservation?: string } = {}) =>
     `/templates${appendSearchParams({
       category,

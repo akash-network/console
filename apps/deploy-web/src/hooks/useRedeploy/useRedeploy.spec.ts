@@ -71,6 +71,30 @@ describe(useRedeploy.name, () => {
     expect(push).toHaveBeenCalledWith("/new-deployment/configure?reservation=res-1");
   });
 
+  it("keeps the reservation the tab deploys on when the page names none", () => {
+    const { redeploy, push } = setup({ tabReservationId: "res-tab" });
+
+    redeploy({ sdl: "version: '2.0'" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?draftId=draft-id&reservation=res-tab");
+  });
+
+  it("prefers the reservation the page names over the tab's", () => {
+    const { redeploy, push } = setup({ tabReservationId: "res-tab" });
+
+    redeploy({ reservationId: "res-page" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?reservation=res-page");
+  });
+
+  it("redeploys to the open market when neither the page nor the tab is on a reservation", () => {
+    const { redeploy, push } = setup();
+
+    redeploy({});
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure");
+  });
+
   it("files the new deployment into the project of the one it redeploys", () => {
     const { redeploy, store } = setup();
 
@@ -95,14 +119,15 @@ describe(useRedeploy.name, () => {
     expect(store.get(deployTargetProjectIdAtom)).toBeNull();
   });
 
-  function setup(input: { draftId?: string; rememberedProjectId?: string } = {}) {
+  function setup(input: { draftId?: string; rememberedProjectId?: string; tabReservationId?: string } = {}) {
     const push = vi.fn();
     const router = mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push });
     const createConfigureDraft = vi.fn<typeof DEPENDENCIES.createConfigureDraft>(() => input.draftId ?? "draft-id");
     const dependencies: typeof DEPENDENCIES = {
       useRouter: () => router,
       UrlService,
-      createConfigureDraft
+      createConfigureDraft,
+      useTabReservationId: () => input.tabReservationId
     };
     const store = createStore();
     if (input.rememberedProjectId) store.set(deployTargetProjectIdAtom, input.rememberedProjectId);

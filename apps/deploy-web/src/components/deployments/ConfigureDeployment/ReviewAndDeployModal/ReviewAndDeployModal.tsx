@@ -19,9 +19,9 @@ import { useSnackbar } from "notistack";
 
 import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { useTabReservationId } from "@src/components/reservations/useTabReservationId";
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
 import { useAddCredits } from "@src/hooks/useAddCredits";
-import { useFlag } from "@src/hooks/useFlag";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
@@ -54,7 +54,7 @@ export const DEPENDENCIES = {
   useSnackbar,
   Snackbar,
   useReservationDeploy,
-  useFlag
+  useTabReservationId
 };
 
 interface Props {
@@ -102,8 +102,9 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const selectedBidIds = Object.values(selections);
   const isOnReservedProvider =
     !!reservation && selectedBidIds.length > 0 && selectedBidIds.every(bidId => parseBidId(bidId).provider === reservation.providerAddress);
-  const isReservationBillingLive = d.useFlag("reservation_billing");
-  const isIncludedInReservation = isOnReservedProvider && isReservationBillingLive;
+  /** Only a deploy whose calls name the reservation is paid from its wallet. */
+  const isPaidByReservation = d.useTabReservationId() === reservation?.id;
+  const isIncludedInReservation = isOnReservedProvider && isPaidByReservation;
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
