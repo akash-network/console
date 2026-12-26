@@ -91,7 +91,7 @@ describe(MarketplaceTemplateController.name, () => {
 
   describe("getPublishReadiness", () => {
     it("answers what the publish service found", async () => {
-      const readiness = mock<Awaited<ReturnType<TemplatePublishService["getReadiness"]>>>({ canPublish: false, termsVersion: "2026-11" });
+      const readiness = mock<Awaited<ReturnType<TemplatePublishService["getReadiness"]>>>({ canPublish: false, termsVersion: "2026-12" });
       const { controller, publisher } = setup();
       publisher.getReadiness.mockResolvedValue(readiness);
       const id = faker.string.uuid();
@@ -110,11 +110,11 @@ describe(MarketplaceTemplateController.name, () => {
       const { controller, publisher } = setup();
       publisher.publish.mockResolvedValue(template);
 
-      const result = await controller.publishTemplate(template.id, { data: { acceptedTermsVersion: "2026-11" } });
+      const result = await controller.publishTemplate(template.id, { data: { acceptedTermsVersion: "2026-12" } });
 
       expect(result.data).toMatchObject({ id: template.id, visibility: "public", publishedAt: "2026-11-18T10:00:00.000Z" });
       expect(result.data.createdAt).toBe(template.createdAt.toISOString());
-      expect(publisher.publish).toHaveBeenCalledWith(template.id, "2026-11");
+      expect(publisher.publish).toHaveBeenCalledWith(template.id, "2026-12");
     });
   });
 
