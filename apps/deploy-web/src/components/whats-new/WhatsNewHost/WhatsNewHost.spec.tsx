@@ -8,6 +8,7 @@ import type { OrganizationOutput, OrganizationRole, OrganizationType } from "@sr
 import { ORGANIZATIONS_RELEASE_ID } from "../organizationsRelease";
 import type { WhatsNewReleaseId } from "../releases";
 import { SIDEKICK_RELEASE_ID } from "../sidekickRelease";
+import { TEMPLATE_SHARING_RELEASE_ID } from "../templateSharingRelease";
 import type { DEPENDENCIES } from "./WhatsNewHost";
 import { WhatsNewHost } from "./WhatsNewHost";
 
@@ -153,6 +154,31 @@ describe(WhatsNewHost.name, () => {
 
       expect(push).not.toHaveBeenCalled();
       expect(openPanel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the Template Sharing release is shown", () => {
+    it("tours the gallery's source filter, then My templates", () => {
+      const { modalProps, tourProps } = setup({ releaseId: TEMPLATE_SHARING_RELEASE_ID });
+
+      expect(modalProps().release).toMatchObject({ id: TEMPLATE_SHARING_RELEASE_ID, name: "Template Sharing" });
+      expect(tourProps().steps.map(step => step.id)).toEqual(["template-sources", "my-templates"]);
+    });
+
+    it("opens the Templates page when the tour starts elsewhere", () => {
+      const { modalProps, push } = setup({ releaseId: TEMPLATE_SHARING_RELEASE_ID, view: "announcement", pathname: "/deployments" });
+
+      act(() => modalProps().onTryIt(null));
+
+      expect(push).toHaveBeenCalledExactlyOnceWith("/templates");
+    });
+
+    it("stays on the Templates page when the tour starts there", () => {
+      const { modalProps, push } = setup({ releaseId: TEMPLATE_SHARING_RELEASE_ID, view: "announcement", pathname: "/templates" });
+
+      act(() => modalProps().onTryIt(null));
+
+      expect(push).not.toHaveBeenCalled();
     });
   });
 

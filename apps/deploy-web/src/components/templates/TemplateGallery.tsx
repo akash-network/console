@@ -18,6 +18,7 @@ import type { CommunityGallery } from "@src/components/templates/communityGaller
 import { useCommunityGallery } from "@src/components/templates/communityGallery/useCommunityGallery";
 import type { TemplateSection } from "@src/components/templates/templateGalleryModel";
 import { findSelectedCategory, isPopularTemplate, listUseCaseFilters, selectTemplateSections } from "@src/components/templates/templateGalleryModel";
+import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { useCustomUser } from "@src/hooks/useCustomUser";
 import { useFlag } from "@src/hooks/useFlag";
 import { useTemplates } from "@src/queries/useTemplateQuery";
@@ -91,7 +92,7 @@ export const TemplateGallery: FC<TemplateGalleryProps> = ({ firstPage, dependenc
         <div className="flex min-h-[60px] shrink-0 items-center gap-4 border-b border-border bg-background px-4 py-2.5 sm:px-6">
           <h1 className="mr-auto text-xl font-bold tracking-tight">Templates</h1>
           {isMarketplaceEnabled && user && (
-            <Link href={UrlService.myTemplates()} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={UrlService.myTemplates()} className={buttonVariants({ variant: "outline", size: "sm" })} data-tour-target={TOUR_TARGET.myTemplates}>
               My templates
             </Link>
           )}

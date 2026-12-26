@@ -267,6 +267,7 @@ describe(WhatsNewAutoOpen.name, () => {
     const useAudienceThatNeverUsedSidekick: typeof DEPENDENCIES.useWhatsNewAudience = () =>
       useWhatsNewAudience({
         useUser,
+        useFlag: () => false,
         useAssistantPrivacyQuery: () =>
           mock<ReturnType<typeof AUDIENCE_DEPENDENCIES.useAssistantPrivacyQuery>>({
             data: { consent: null, storedConversationCount: 0 },
