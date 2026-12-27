@@ -685,6 +685,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     function requestQuotes(sdl: string, options: RequestQuotesOptions = {}) {
       lastQuoteRequestRef.current = { sdl, options };
       const attempt = ++createAttemptRef.current;
+      /** The reservation the create's calls name: its wallet signs the deployment, whatever the tab names by the time it lands. */
+      const signingReservationId = tabReservationIdRef.current;
       providersEverBidRef.current = false;
       bidsReceivedTrackedRef.current = false;
       noBidsReportedAtRef.current = null;
@@ -704,7 +706,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setSelections({});
         setDeployError(undefined);
         setDeploySucceeded(false);
-        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, tabReservationIdRef.current), newDseq, bidStrategyRef.current), undefined, {
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
           shallow: true
         });
       }
@@ -743,7 +745,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
           return;
         }
         setAutoLeasedDseq(newDseq);
-        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, tabReservationIdRef.current), newDseq, bidStrategyRef.current), undefined, {
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
           shallow: true
         });
       }
@@ -1449,13 +1451,13 @@ function resumedCreateOf(dseq: string | undefined, pendingCreate: PendingCreate 
   return dseq && pendingCreate ? { dseq, activityId: pendingCreate.activityId, attempt: 0 } : null;
 }
 
-/** Builds the canonical configure URL preserving both template ids, sdl-strategy, draftId and vm alongside the current dseq + bid-strategy, or the template mode URL while authoring. */
 /** A created deployment belongs to the wallet that signed it: the URL keeps the reservation only if the tab's calls named it, never an upcoming one that could later switch them. */
 function createdIntentOf(intent: DeploymentIntent, tabReservationId: string | undefined): DeploymentIntent {
   const { reservationId: _requested, ...rest } = intent;
   return tabReservationId ? { ...rest, reservationId: tabReservationId } : rest;
 }
 
+/** Builds the canonical configure URL preserving both template ids, sdl-strategy, draftId and vm alongside the current dseq + bid-strategy, or the template mode URL while authoring. */
 export function buildConfigureUrl(intent: DeploymentIntent, dseq: string | undefined, bidStrategy: BidStrategy): string {
   if (intent.templateMode) {
     return UrlService.configureTemplate({

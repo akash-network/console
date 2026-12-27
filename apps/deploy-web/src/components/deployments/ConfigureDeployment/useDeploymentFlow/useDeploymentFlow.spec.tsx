@@ -1042,7 +1042,7 @@ describe(useDeploymentFlow.name, () => {
     expect(router.replace).toHaveBeenCalledWith("/new-deployment/configure/555?bid-strategy=select&reservation=r-1", undefined, { shallow: true });
   });
 
-  it("leaves an upcoming reservation out of the url once the deployment is created on the team wallet", async () => {
+  it("leaves the url's reservation out once a deployment the tab's calls didn't name it for is created", async () => {
     const createDeployment = mockMutation();
     createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
     const { result, router } = renderFlow({ createDeployment, intent: { reservationId: "r-1" } });
