@@ -233,7 +233,8 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       vm: intent.vm,
       exampleImage: intent.exampleImage,
       gpu: intent.gpu,
-      ...(intent.organizationId ? { organizationId: intent.organizationId } : {})
+      ...(intent.organizationId ? { organizationId: intent.organizationId } : {}),
+      ...(intent.reservationId ? { reservationId: intent.reservationId } : {})
     }),
     [
       intent.templateId,
@@ -251,7 +252,8 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       intent.vm,
       intent.exampleImage,
       intent.gpu,
-      intent.organizationId
+      intent.organizationId,
+      intent.reservationId
     ]
   );
 
