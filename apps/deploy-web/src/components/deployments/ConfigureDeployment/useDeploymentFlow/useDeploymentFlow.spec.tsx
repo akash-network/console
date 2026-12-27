@@ -1031,6 +1031,28 @@ describe(useDeploymentFlow.name, () => {
     }
   });
 
+  it("keeps the reservation in the url once a deploy on it is created, so the bids and the lease name it too", async () => {
+    const createDeployment = mockMutation();
+    createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
+    const { result, router } = renderFlow({ createDeployment, intent: { reservationId: "r-1" }, tabReservationId: "r-1" });
+
+    act(() => result.current.actions.requestQuotes("sdl"));
+    await settleSeal();
+
+    expect(router.replace).toHaveBeenCalledWith("/new-deployment/configure/555?bid-strategy=select&reservation=r-1", undefined, { shallow: true });
+  });
+
+  it("leaves the url's reservation out once a deployment the tab's calls didn't name it for is created", async () => {
+    const createDeployment = mockMutation();
+    createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
+    const { result, router } = renderFlow({ createDeployment, intent: { reservationId: "r-1" } });
+
+    act(() => result.current.actions.requestQuotes("sdl"));
+    await settleSeal();
+
+    expect(router.replace).toHaveBeenCalledWith("/new-deployment/configure/555?bid-strategy=select", undefined, { shallow: true });
+  });
+
   it("invalidates the leases and deployment-list caches on lease success so the onboarding gate sees the new deployment", async () => {
     const createDeployment = mockMutation();
     createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));

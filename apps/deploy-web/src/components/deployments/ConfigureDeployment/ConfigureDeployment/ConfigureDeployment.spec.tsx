@@ -267,6 +267,15 @@ describe(ConfigureDeployment.name, () => {
     expect(analyticsService.track).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the deploy flow the reservation the url names, so the create keeps it in the url", () => {
+    const { DeploymentFlowProvider } = setup({ templateId: null, gpuQuery: "reservation=reservation-1" });
+
+    expect(DeploymentFlowProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ intent: expect.objectContaining({ reservationId: "reservation-1" }) }),
+      expect.anything()
+    );
+  });
+
   it("tracks once when the organization param is stripped from the url", () => {
     const { analyticsService, currentUrl, router } = setup({
       templateId: null,

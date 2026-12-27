@@ -685,6 +685,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     function requestQuotes(sdl: string, options: RequestQuotesOptions = {}) {
       lastQuoteRequestRef.current = { sdl, options };
       const attempt = ++createAttemptRef.current;
+      /** The reservation the create's calls name: its wallet signs the deployment, whatever the tab names by the time it lands. */
+      const signingReservationId = tabReservationIdRef.current;
       providersEverBidRef.current = false;
       bidsReceivedTrackedRef.current = false;
       noBidsReportedAtRef.current = null;
@@ -704,7 +706,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setSelections({});
         setDeployError(undefined);
         setDeploySucceeded(false);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       function createdEventOf(newDseq: string) {
@@ -741,7 +745,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
           return;
         }
         setAutoLeasedDseq(newDseq);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       /** The api answers `autoLease: true` only once it has taken the provider pick and the lease on as well, and ignores the ask while that is unavailable. */
@@ -1443,6 +1449,12 @@ function initialPhaseOf(dseq: string | undefined, pendingCreate: PendingCreate |
 /** Settled like a create this page sent, so it moves to quoting or fails the same way and a cancel closes it once it lands. */
 function resumedCreateOf(dseq: string | undefined, pendingCreate: PendingCreate | undefined): BackgroundCreate | null {
   return dseq && pendingCreate ? { dseq, activityId: pendingCreate.activityId, attempt: 0 } : null;
+}
+
+/** A created deployment belongs to the wallet that signed it: the URL keeps the reservation only if the tab's calls named it, never an upcoming one that could later switch them. */
+function createdIntentOf(intent: DeploymentIntent, tabReservationId: string | undefined): DeploymentIntent {
+  const { reservationId: _requested, ...rest } = intent;
+  return tabReservationId ? { ...rest, reservationId: tabReservationId } : rest;
 }
 
 /** Builds the canonical configure URL preserving both template ids, sdl-strategy, draftId and vm alongside the current dseq + bid-strategy, or the template mode URL while authoring. */
