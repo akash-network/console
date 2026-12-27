@@ -56,8 +56,8 @@ describe(ReservationPage.name, () => {
     expect(screen.getByRole("progressbar", { name: "6 of 16 in use" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ transform: "translateX(-62.5%)" });
     const table = screen.getByRole("table");
-    expect(within(table).getByRole("link", { name: "train-run" })).toHaveAttribute("href", "/deployments/101?reservation=reservation-1");
-    expect(within(table).getByRole("link", { name: "102" })).toHaveAttribute("href", "/deployments/102?reservation=reservation-1");
+    expect(within(table).getByRole("link", { name: "train-run" })).toHaveAttribute("href", "/deployments/101");
+    expect(within(table).getByRole("link", { name: "102" })).toHaveAttribute("href", "/deployments/102");
     expect(within(table).getAllByRole("row")[2]).toHaveTextContent("2× H100");
   });
 
