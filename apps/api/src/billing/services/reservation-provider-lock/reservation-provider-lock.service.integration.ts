@@ -1,5 +1,5 @@
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import type { DeploymentHttpService, DeploymentInfo } from "@akashnetwork/http-sdk";
+import type { DeploymentHttpService, DeploymentInfo, LeaseHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +8,6 @@ import { mock } from "vitest-mock-extended";
 import { ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
-import { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 import { RESERVATION_OUTSIDE_TERM_MESSAGE, RESERVATION_PROVIDER_LOCKED_MESSAGE, ReservationProviderLockService } from "./reservation-provider-lock.service";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
@@ -81,7 +80,7 @@ describe(ReservationProviderLockService.name, () => {
     });
     const service = new ReservationProviderLockService(
       container.resolve(ReservationRepository),
-      container.resolve(LeaseRepository),
+      mock<LeaseHttpService>({ list: vi.fn().mockResolvedValue({ leases: [], pagination: { next_key: null, total: "0" } }) }),
       deploymentHttpService,
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
     );

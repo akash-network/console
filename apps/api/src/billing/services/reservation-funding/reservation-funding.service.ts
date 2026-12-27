@@ -61,6 +61,7 @@ export class ReservationFundingService {
 
     if (earlier) {
       await this.#resumeFeeAllowance(wallet);
+      await this.walletInitializerService.activateReservationWallet(wallet.id);
       return earlier;
     }
 
@@ -86,6 +87,7 @@ export class ReservationFundingService {
 
     const landed = await this.reservationFundingRepository.markLanded(funding.id, tx?.hash);
     await this.#grantFeeAllowance(wallet);
+    await this.walletInitializerService.activateReservationWallet(wallet.id);
 
     this.logger.info({
       event: "RESERVATION_FUNDED",

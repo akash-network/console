@@ -5,6 +5,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
+import type { ReservationContext } from "@src/billing/services/reservation-context/reservation-context.resolver";
 import type { ApiPgDatabase } from "@src/core";
 import { POSTGRES_DB, resolveTable } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
@@ -64,6 +65,19 @@ describe(UserWalletRepository.name, () => {
 
       expect(first?.activatedAt).toBeInstanceOf(Date);
       expect(second?.activatedAt).toBeInstanceOf(Date);
+    });
+
+    it("activates a reservation's wallet only when asked to include reservation wallets", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { userWalletRepository } = await setup();
+      const { wallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id });
+
+      const hidden = await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
+      const claimed = await userWalletRepository.withReservationWallets().claimActivation(wallet.id, { endTrial: false });
+
+      expect(hidden).toBeUndefined();
+      expect(claimed?.activatedAt).toBeInstanceOf(Date);
     });
 
     it("takes a wallet it activates off the trial without recording a trial end", async () => {
@@ -456,6 +470,49 @@ describe(UserWalletRepository.name, () => {
 
       expect(found).toMatchObject({ id: wallet.id, userId: user.id, organizationId: personal.id });
     });
+
+    it("finds the reservation's wallet when the request deploys on the team's reservation", async () => {
+      const { userWalletRepository, organization, owner, reservation, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+
+      const found = await inOrganization(
+        {
+          user: owner,
+          organizationId: organization.id,
+          organizationType: "team",
+          reservation: { reservationId: reservation.id, walletId: reservationWallet.id }
+        },
+        () => userWalletRepository.findOneUsedBy(owner.id)
+      );
+
+      expect(found).toMatchObject({ id: reservationWallet.id, reservationId: reservation.id });
+    });
+
+    it("still finds the team's on-demand wallet when the request names no reservation", async () => {
+      const { userWalletRepository, organization, owner, onDemandWallet } = await setupReservationWallet({ onDemandFirst: true });
+
+      const found = await inOrganization({ user: owner, organizationId: organization.id, organizationType: "team" }, () =>
+        userWalletRepository.findOneUsedBy(owner.id)
+      );
+
+      expect(found).toMatchObject({ id: onDemandWallet!.id, reservationId: null });
+    });
+
+    it("finds no reservation wallet for another user than the one the request is authenticated as", async () => {
+      const { userWalletRepository, organization, owner, reservation, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+      const { user: otherUser } = await setup();
+
+      const found = await inOrganization(
+        {
+          user: owner,
+          organizationId: organization.id,
+          organizationType: "team",
+          reservation: { reservationId: reservation.id, walletId: reservationWallet.id }
+        },
+        () => userWalletRepository.findOneUsedBy(otherUser.id)
+      );
+
+      expect(found).toBeUndefined();
+    });
   });
 
   describe("getOrCreateForOrganization", () => {
@@ -837,13 +894,17 @@ describe(UserWalletRepository.name, () => {
     return { userWalletRepository, organization, owner, reservation, onDemandWallet, reservationWallet };
   }
 
-  async function inOrganization<R>(context: Partial<OrganizationContext> & { user: UserOutput }, run: () => Promise<R>): Promise<R> {
+  async function inOrganization<R>(
+    context: Partial<OrganizationContext> & { user: UserOutput; reservation?: ReservationContext },
+    run: () => Promise<R>
+  ): Promise<R> {
     const executionContextService = container.resolve(ExecutionContextService);
-    const { user, ...organizationContext } = context;
+    const { user, reservation, ...organizationContext } = context;
 
     return await executionContextService.runWithContext(async () => {
       executionContextService.set("CURRENT_USER", user);
       executionContextService.set("ORGANIZATION_CONTEXT", createOrganizationContext(organizationContext));
+      if (reservation) executionContextService.set("RESERVATION_CONTEXT", reservation);
       return await run();
     });
   }

@@ -13,26 +13,6 @@ describe(LeaseRepository.name, () => {
     await container.resolve(CHAIN_DB).authenticate();
   });
 
-  describe("sumLiveGpuUnits", () => {
-    it("adds up the GPUs of the owner's live leases and leaves out closed ones and other owners", async () => {
-      const { repository } = setup();
-      const provider = await seedProvider();
-      const [deployment, other] = await Promise.all([seedDeployment(), seedDeployment()]);
-      await seedLease(deployment, { providerAddress: provider, gseq: 1, gpuUnits: 2 });
-      await seedLease(deployment, { providerAddress: provider, gseq: 2, gpuUnits: 3 });
-      await seedLease(deployment, { providerAddress: provider, gseq: 3, gpuUnits: 4, closedHeight: 10_000 });
-      await seedLease(other, { providerAddress: provider, gpuUnits: 8 });
-
-      await expect(repository.sumLiveGpuUnits(deployment.owner)).resolves.toBe(5);
-    });
-
-    it("counts zero for an owner with no live lease", async () => {
-      const { repository } = setup();
-
-      await expect(repository.sumLiveGpuUnits(createAkashAddress())).resolves.toBe(0);
-    });
-  });
-
   describe("findActiveLeasesOfDeploymentsOnProviders", () => {
     it("returns the active lease a deployment holds on an unreachable provider", async () => {
       const { repository } = setup();

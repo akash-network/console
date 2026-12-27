@@ -369,12 +369,34 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
   /** The wallet a user acts through: the active organization's, only for the user the request is authenticated as, and the user's own otherwise. */
   @Trace()
   async findOneUsedBy(userId: string) {
+    const reservation = this.#requestedReservation();
+    if (reservation) return await this.#findReservationWalletUsedBy(userId, reservation.walletId);
+
     const organizationId = this.scopedOrganizationId;
 
     if (!organizationId) return await this.findOneByUserId(userId);
     if (this.executionContextService.get("CURRENT_USER")?.id !== userId) return undefined;
 
     return await this.findOneByOrganizationId(organizationId);
+  }
+
+  /** The reservation's wallet when the request deploys on a reservation, which the reservations flag and the caller's team already cleared. */
+  async findReservationWalletInRequest(): Promise<UserWalletOutput | undefined> {
+    const reservation = this.#requestedReservation();
+    if (!reservation) return undefined;
+
+    return await this.withReservationWallets().findById(reservation.walletId);
+  }
+
+  async #findReservationWalletUsedBy(userId: string, walletId: number): Promise<UserWalletOutput | undefined> {
+    if (this.executionContextService.get("CURRENT_USER")?.id !== userId) return undefined;
+
+    return await this.withReservationWallets().findById(walletId);
+  }
+
+  /** Set only when the reservations flag is on and the request named a reservation of its own team, within its term. */
+  #requestedReservation() {
+    return this.executionContextService.hasContext() ? this.executionContextService.get("RESERVATION_CONTEXT") : undefined;
   }
 
   /** Keeps the wallet row, and with it the derivation index of its address, when the organization it was filed into is deleted. */

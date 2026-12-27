@@ -162,6 +162,11 @@ export class WalletInitializerService {
     return await this.#withDerivedAddress(wallet);
   }
 
+  /** The spend gate reads `activatedAt` as ready, so a reservation's wallet is activated once its month's grant and fee allowance are on the chain. */
+  async activateReservationWallet(walletId: UserWalletOutput["id"]): Promise<void> {
+    await this.userWalletRepository.unscoped("wallet-provisioning").withReservationWallets().claimActivation(walletId, { endTrial: false });
+  }
+
   /** The address is derived from the row id and written outside the active organization, which is not the new wallet's when a team is being created. */
   async #withDerivedAddress(wallet: UserWalletOutput): Promise<WalletInitialized> {
     if (isWalletInitialized(wallet)) return wallet;

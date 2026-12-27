@@ -67,7 +67,7 @@ describe(ReservationFundingService.name, () => {
     });
 
     it("keeps the month recorded and answers 502 when the chain refuses the fee allowance", async () => {
-      const { service, request, managedUserWalletService, repository, logger } = setup();
+      const { service, request, managedUserWalletService, repository, logger, walletInitializerService } = setup();
       managedUserWalletService.authorizeFeeSpendingOnly.mockResolvedValue({ code: 13, hash: "FEE_REFUSED", rawLog: "" });
 
       await expect(service.fund(request)).rejects.toMatchObject({ status: 502, txHash: "FEE_REFUSED" });
@@ -75,6 +75,27 @@ describe(ReservationFundingService.name, () => {
       expect(repository.markLanded).toHaveBeenCalledWith("FUNDING_ID", "GRANT_HASH");
       expect(repository.deletePending).not.toHaveBeenCalled();
       expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "RESERVATION_FUNDED" }));
+      expect(walletInitializerService.activateReservationWallet).not.toHaveBeenCalled();
+    });
+
+    it("activates the reservation's wallet once its grant and fee allowance are on the chain, so it may spend", async () => {
+      const { service, request, wallet, walletInitializerService, managedUserWalletService } = setup();
+
+      await service.fund(request);
+
+      expect(walletInitializerService.activateReservationWallet).toHaveBeenCalledWith(wallet.id);
+      expect(managedUserWalletService.authorizeFeeSpendingOnly.mock.invocationCallOrder[0]).toBeLessThan(
+        walletInitializerService.activateReservationWallet.mock.invocationCallOrder[0]
+      );
+    });
+
+    it("activates the wallet of a month funded before, so funding the invoice again lets it spend", async () => {
+      const { service, request, wallet, repository, walletInitializerService } = setup();
+      repository.findByInvoiceId.mockResolvedValue(fundingOf(request, { status: "landed", txHash: "EARLIER" }));
+
+      await service.fund(request);
+
+      expect(walletInitializerService.activateReservationWallet).toHaveBeenCalledWith(wallet.id);
     });
 
     it("finishes the fee allowance of a month already granted when the wallet has none", async () => {

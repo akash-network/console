@@ -792,6 +792,20 @@ describe(WalletInitializerService.name, () => {
     });
   });
 
+  describe("activateReservationWallet", () => {
+    it("stamps the activation on the reservation's own wallet, which the default scope hides", async () => {
+      const claimActivation = vi.fn().mockResolvedValue(undefined);
+      const di = setup({ claimActivation });
+      const repository = di.resolve(UserWalletRepository) as MockProxy<UserWalletRepository>;
+
+      await di.resolve(WalletInitializerService).activateReservationWallet(42);
+
+      expect(repository.unscoped).toHaveBeenCalledWith("wallet-provisioning");
+      expect(repository.withReservationWallets).toHaveBeenCalled();
+      expect(claimActivation).toHaveBeenCalledWith(42, { endTrial: false });
+    });
+  });
+
   describe("ensureReservationWallet", () => {
     it("creates the reservation's wallet under its organization and saves a derived address without granting anything", async () => {
       const reservation = { id: faker.string.uuid(), organizationId: faker.string.uuid() };
@@ -845,6 +859,7 @@ describe(WalletInitializerService.name, () => {
     findWalletAndLock?: UserWalletRepository["findOneByAndLock"];
     deleteWalletById?: UserWalletRepository["deleteById"];
     activateLockedForAbuse?: UserWalletRepository["activateLockedForAbuse"];
+    claimActivation?: UserWalletRepository["claimActivation"];
     findWalletByUserId?: UserWalletRepository["findOneByUserId"];
     userId?: string;
     user?: UserOutput;
@@ -870,6 +885,7 @@ describe(WalletInitializerService.name, () => {
         findOneByAndLock: input?.findWalletAndLock ?? lockEnsuredWallet(input?.getOrCreateWallet),
         deleteById: input?.deleteWalletById ?? vi.fn(),
         activateLockedForAbuse: input?.activateLockedForAbuse,
+        claimActivation: input?.claimActivation,
         findOneByUserId: input?.findWalletByUserId ?? vi.fn().mockResolvedValue(undefined),
         accessibleBy() {
           return this as unknown as UserWalletRepository;

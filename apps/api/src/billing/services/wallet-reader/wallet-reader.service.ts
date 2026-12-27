@@ -66,10 +66,21 @@ export class WalletReaderService {
   }
 
   async getWalletById(walletId: number): Promise<WalletInitialized> {
-    const userWallet = await this.userWalletRepository.accessibleBy(this.authService.ability, "sign").findById(walletId);
+    const userWallet =
+      (await this.userWalletRepository.accessibleBy(this.authService.ability, "sign").findById(walletId)) ?? (await this.#findReservationWalletById(walletId));
     assert(userWallet, 404, "UserWallet Not Found");
     assert(isWalletInitialized(userWallet), 403, "UserWallet is not initialized");
 
     return userWallet;
+  }
+
+  /**
+   * A job re-reads the wallet its request picked. Only a request deploying on a reservation, with the reservations flag on,
+   * picks a reservation's wallet, so only its jobs find one here.
+   */
+  async #findReservationWalletById(walletId: number): Promise<UserWalletOutput | undefined> {
+    const userWallet = await this.userWalletRepository.accessibleBy(this.authService.ability, "sign").withReservationWallets().findById(walletId);
+
+    return userWallet?.reservationId ? userWallet : undefined;
   }
 }
