@@ -6,6 +6,7 @@ import yaml from "js-yaml";
 import { useRouter } from "next/router";
 
 import { useConfigureDeployTarget } from "@src/components/projects/DeployTargetGate/DeployTargetGate";
+import { useTabReservationId } from "@src/components/reservations/useTabReservationId";
 import { useServices } from "@src/context/ServicesProvider";
 import { useMarkActivityOutcomes } from "@src/hooks/useHandledActivityOutcomes/useHandledActivityOutcomes";
 import { type HeldActivityEvent, useHoldActivityEvents } from "@src/hooks/useHeldActivityEvents/useHeldActivityEvents";
@@ -215,6 +216,7 @@ export const DEPENDENCIES = {
   useMarkActivityOutcomes,
   useHoldActivityEvents,
   useRecordOneClickDeploy,
+  useTabReservationId,
   // eslint-disable-next-line akash/dependencies-component-or-hook
   manifestFromSdl,
   // eslint-disable-next-line akash/dependencies-component-or-hook
@@ -336,6 +338,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const createdDseq = dseq === backgroundCreate?.dseq ? null : dseq;
 
   const intentRef = useRef(intent);
+  /** The reservation this tab's calls name, whose wallet the deploy used; an upcoming one the URL names but the calls don't is left out. */
+  const tabReservationIdRef = useRef<string | undefined>(undefined);
+  tabReservationIdRef.current = dependencies.useTabReservationId();
   intentRef.current = intent;
 
   /** Read in the async create-success callback so a create resolving after a strategy switch uses the current value. */
@@ -1063,7 +1068,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         queryClient.invalidateQueries({ queryKey: api.v1.listDeployments.getKey() });
         setDeploySucceeded(true);
         redirectTimerRef.current = setTimeout(function redirectToDeployment() {
-          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events"));
+          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events", tabReservationIdRef.current));
         }, DEPLOY_SUCCESS_DWELL_MS);
       }
 

@@ -35,6 +35,7 @@ import { CustomIntlProvider } from "@src/components/layout/CustomIntlProvider";
 import { PageHead } from "@src/components/layout/PageHead";
 import { SignedInHosts } from "@src/components/layout/SignedInHosts/SignedInHosts";
 import { RequireOnboarding } from "@src/components/onboarding/RequireOnboarding/RequireOnboarding";
+import { ReservationTabSync } from "@src/components/reservations/ReservationTabSync";
 import { AccountDeletedNotice } from "@src/components/user/AccountDeletedNotice/AccountDeletedNotice";
 import { TrialAvailabilitySync } from "@src/components/user/TrialAvailabilitySync/TrialAvailabilitySync";
 import { UserProviders } from "@src/components/user/UserProviders/UserProviders";
@@ -98,6 +99,7 @@ const App: React.FunctionComponent<Props> = props => {
                       <DeploymentReadyHost />
                       <WhatsNewHost />
                       <AssistantHost />
+                      <ReservationTabSync />
                     </SignedInHosts>
                     <NavigationGuardProvider>
                       <RequireOnboarding isPublic={isPublic}>
