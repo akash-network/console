@@ -704,7 +704,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setSelections({});
         setDeployError(undefined);
         setDeploySucceeded(false);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, tabReservationIdRef.current), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       function createdEventOf(newDseq: string) {
@@ -741,7 +743,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
           return;
         }
         setAutoLeasedDseq(newDseq);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, tabReservationIdRef.current), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       /** The api answers `autoLease: true` only once it has taken the provider pick and the lease on as well, and ignores the ask while that is unavailable. */
@@ -1446,6 +1450,12 @@ function resumedCreateOf(dseq: string | undefined, pendingCreate: PendingCreate 
 }
 
 /** Builds the canonical configure URL preserving both template ids, sdl-strategy, draftId and vm alongside the current dseq + bid-strategy, or the template mode URL while authoring. */
+/** A created deployment belongs to the wallet that signed it: the URL keeps the reservation only if the tab's calls named it, never an upcoming one that could later switch them. */
+function createdIntentOf(intent: DeploymentIntent, tabReservationId: string | undefined): DeploymentIntent {
+  const { reservationId: _requested, ...rest } = intent;
+  return tabReservationId ? { ...rest, reservationId: tabReservationId } : rest;
+}
+
 export function buildConfigureUrl(intent: DeploymentIntent, dseq: string | undefined, bidStrategy: BidStrategy): string {
   if (intent.templateMode) {
     return UrlService.configureTemplate({
