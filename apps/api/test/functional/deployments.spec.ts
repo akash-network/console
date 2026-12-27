@@ -152,6 +152,9 @@ describe("Deployments API", () => {
       },
       findFirst: async () => {
         return Promise.resolve(knownWallets[currentUser.id][0]);
+      },
+      withReservationWallets() {
+        return this;
       }
     } as unknown as UserWalletRepository;
 

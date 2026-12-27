@@ -319,10 +319,10 @@ describe("PATCH /v1/deployments/{dseq}?async=true", () => {
       })
     );
     const unscopedWallets = userWalletRepository.unscoped.bind(userWalletRepository);
+    const memberAccessWallets = mock<UserWalletRepository>({ findById: async id => wallets.find(wallet => wallet.id === id) });
+    memberAccessWallets.withReservationWallets.mockReturnValue(memberAccessWallets);
     vi.spyOn(userWalletRepository, "unscoped").mockImplementation(reason =>
-      reason === "member-access-validation"
-        ? mock<UserWalletRepository>({ findById: async id => wallets.find(wallet => wallet.id === id) })
-        : unscopedWallets(reason)
+      reason === "member-access-validation" ? memberAccessWallets : unscopedWallets(reason)
     );
     const broadcast = vi.spyOn(signerService, "executeDecodedTxByUserWallet").mockResolvedValue({
       code: 200,
