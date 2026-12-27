@@ -1,4 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import { TabReservation } from "@src/services/tab-reservation/tab-reservation";
@@ -37,7 +39,7 @@ describe(ReservationTabSync.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useTabReservationId: () => reservationId,
       useServices: () => ({ tabReservation }) as unknown as AppDIContainer,
-      useQueryClient: (() => ({ invalidateQueries })) as unknown as typeof DEPENDENCIES.useQueryClient
+      useQueryClient: () => mock<QueryClient>({ invalidateQueries })
     };
     const view = render(<ReservationTabSync dependencies={dependencies} />);
 

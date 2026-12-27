@@ -347,7 +347,7 @@ function ReservationPaymentNote({ hardware, isIncluded }: { hardware: string; is
       <p className="text-xs text-muted-foreground">
         {isIncluded
           ? "Included in your reservation, no deposit: your reservation's monthly fee covers this deploy."
-          : "Billing from your reservation isn't live yet, so this deploy takes a deposit and pays the price above."}
+          : "This deploy isn't billed to your reservation, so it takes a deposit and pays the price above."}
       </p>
     </div>
   );

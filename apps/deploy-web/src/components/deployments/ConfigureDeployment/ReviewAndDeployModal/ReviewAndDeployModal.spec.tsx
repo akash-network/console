@@ -38,7 +38,7 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
     expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservationPreview data");
-    expect(screen.getByRole("note")).toHaveTextContent("this deploy takes a deposit and pays the price above");
+    expect(screen.getByRole("note")).toHaveTextContent("This deploy isn't billed to your reservation, so it takes a deposit and pays the price above.");
     expect(screen.queryByText(/Included/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No deposit/)).not.toBeInTheDocument();
   });

@@ -8,5 +8,4 @@ export type FeatureFlag =
   | "gpu_availability_alerts"
   | "git_deployments"
   | "trial_gpu_disabled"
-  | "reservations"
-  | "reservation_billing";
+  | "reservations";

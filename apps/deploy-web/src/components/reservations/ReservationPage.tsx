@@ -202,7 +202,7 @@ function ReservationRuns({ runs, providerName, reservation }: { runs: Reservatio
               {runs.map(run => (
                 <TableRow key={run.dseq}>
                   <TableCell className="font-medium">
-                    <Link href={UrlService.deploymentDetails(run.dseq)} className="hover:underline">
+                    <Link href={UrlService.deploymentDetails(run.dseq, undefined, undefined, reservation.id)} className="hover:underline">
                       {run.name || run.dseq}
                     </Link>
                   </TableCell>

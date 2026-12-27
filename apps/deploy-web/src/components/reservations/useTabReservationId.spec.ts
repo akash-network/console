@@ -1,4 +1,6 @@
+import { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { type DEPENDENCIES, useTabReservationId } from "./useTabReservationId";
@@ -28,8 +30,8 @@ describe(useTabReservationId.name, () => {
 
   function setup(input: { search: string; activeIds: string[] }) {
     const dependencies: typeof DEPENDENCIES = {
-      useSearchParams: (() => new URLSearchParams(input.search)) as unknown as typeof DEPENDENCIES.useSearchParams,
-      useActiveReservations: () => input.activeIds.map(id => ({ id }) as TeamReservation)
+      useSearchParams: () => new ReadonlyURLSearchParams(new URLSearchParams(input.search)),
+      useActiveReservations: () => input.activeIds.map(id => mock<TeamReservation>({ id }))
     };
 
     return renderHook(() => useTabReservationId(dependencies)).result.current;

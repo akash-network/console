@@ -565,7 +565,8 @@ describe(useDeploymentFlow.name, () => {
         useMarkActivityOutcomes: () => mock<ReturnType<typeof DEPENDENCIES.useMarkActivityOutcomes>>(),
         useConfigureDeployTarget: () => mock<ReturnType<typeof DEPENDENCIES.useConfigureDeployTarget>>({ project: undefined }),
         useHoldActivityEvents: () => vi.fn(),
-        useRecordOneClickDeploy: () => vi.fn()
+        useRecordOneClickDeploy: () => vi.fn(),
+        useTabReservationId: () => undefined
       };
       const { result, rerender } = renderDeploymentFlow({ sdlStrategy: "edit", bidStrategy: "select", dseq: "777", vm: false }, dependencies);
       act(() => vi.advanceTimersByTime(60_000));
@@ -810,7 +811,8 @@ describe(useDeploymentFlow.name, () => {
         useMarkActivityOutcomes: () => mock<ReturnType<typeof DEPENDENCIES.useMarkActivityOutcomes>>(),
         useConfigureDeployTarget: () => mock<ReturnType<typeof DEPENDENCIES.useConfigureDeployTarget>>({ project: undefined }),
         useHoldActivityEvents: () => vi.fn(),
-        useRecordOneClickDeploy: () => vi.fn()
+        useRecordOneClickDeploy: () => vi.fn(),
+        useTabReservationId: () => undefined
       };
       const { result, rerender } = renderDeploymentFlow({ sdlStrategy: "edit", bidStrategy: "select", dseq: "777", vm: false }, dependencies);
       expect(result.current.phase).toBe("quoting");
@@ -985,7 +987,7 @@ describe(useDeploymentFlow.name, () => {
     }
   });
 
-  it("keeps the reservation on the deployment's page after a deploy on it", async () => {
+  it("leaves out a reservation the URL names but the deploy's calls didn't, as an upcoming one", async () => {
     vi.useFakeTimers();
     try {
       const createDeployment = mockMutation();
@@ -993,6 +995,28 @@ describe(useDeploymentFlow.name, () => {
       const createLease = mockMutation();
       createLease.mutate.mockImplementation((_i, o) => o.onSuccess(deployedResult("akash1owner")));
       const { result, router } = renderFlow({ createDeployment, createLease, intent: { reservationId: "r-1" } });
+
+      act(() => result.current.actions.requestQuotes("sdl"));
+
+      await settleSeal();
+      act(() => result.current.actions.selectProvider("placement-1", "akash1a/555/1/3"));
+      act(() => result.current.actions.deploy("sdl"));
+      act(() => vi.runAllTimers());
+
+      expect(router.replace).toHaveBeenCalledWith("/deployments/555?tab=EVENTS&logsMode=events");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the reservation on the deployment's page after a deploy on it", async () => {
+    vi.useFakeTimers();
+    try {
+      const createDeployment = mockMutation();
+      createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
+      const createLease = mockMutation();
+      createLease.mutate.mockImplementation((_i, o) => o.onSuccess(deployedResult("akash1owner")));
+      const { result, router } = renderFlow({ createDeployment, createLease, intent: { reservationId: "r-1" }, tabReservationId: "r-1" });
 
       act(() => result.current.actions.requestQuotes("sdl"));
 
@@ -4745,7 +4769,8 @@ describe(useDeploymentFlow.name, () => {
           forgetProject
         }),
       useHoldActivityEvents: () => holdActivityEvents,
-      useRecordOneClickDeploy: () => recordOneClickDeploy
+      useRecordOneClickDeploy: () => recordOneClickDeploy,
+      useTabReservationId: () => undefined
     };
     return {
       services,
@@ -4772,6 +4797,7 @@ describe(useDeploymentFlow.name, () => {
 
   function renderFlow(input?: {
     intent?: Partial<DeploymentIntent>;
+    tabReservationId?: string;
     createDeployment?: ReturnType<typeof mockMutation>;
     createLease?: ReturnType<typeof mockMutation>;
     closeDeployment?: ReturnType<typeof mockMutation>;
@@ -4819,7 +4845,8 @@ describe(useDeploymentFlow.name, () => {
         mock<ReturnType<typeof DEPENDENCIES.useMarkActivityOutcomes>>({ forgetEarlierOutcomes, markOutcomeHandled, followUntilSettled, stopFollowing }),
       useConfigureDeployTarget: () => mock<ReturnType<typeof DEPENDENCIES.useConfigureDeployTarget>>({ project: undefined }),
       useHoldActivityEvents: () => holdActivityEvents,
-      useRecordOneClickDeploy: () => recordOneClickDeploy
+      useRecordOneClickDeploy: () => recordOneClickDeploy,
+      useTabReservationId: () => input?.tabReservationId
     };
     const utils = renderDeploymentFlow(intent, dependencies, input?.settingsId);
     return {
@@ -4854,7 +4881,8 @@ describe(useDeploymentFlow.name, () => {
       useMarkActivityOutcomes: () => mock<ReturnType<typeof DEPENDENCIES.useMarkActivityOutcomes>>(),
       useConfigureDeployTarget: () => mock<ReturnType<typeof DEPENDENCIES.useConfigureDeployTarget>>({ project: undefined }),
       useHoldActivityEvents: () => vi.fn(),
-      useRecordOneClickDeploy: () => vi.fn()
+      useRecordOneClickDeploy: () => vi.fn(),
+      useTabReservationId: () => undefined
     };
     return {
       ...renderDeploymentFlow({ sdlStrategy: "edit", bidStrategy: "select", dseq: "777", vm: false }, dependencies),
