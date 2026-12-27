@@ -130,20 +130,35 @@ export class ReservationProviderLockService {
     }
   }
 
+  /**
+   * A lease that turns from active to reclaiming between the two reads shows up in both, so each lease counts once. A live lease
+   * whose deployment the chain can't describe is the chain failing to answer, not a bad request, so it refuses with the logged 503.
+   */
   async #liveGpusOnChain(owner: string, gpusOf: (group: LeaseGroup) => Promise<number>): Promise<number> {
+    const counted = new Set<string>();
     let total = 0;
 
     for (const state of LIVE_LEASE_STATES) {
       let key: string | undefined;
       do {
         const page = await this.leaseHttpService.list({ owner, state, pagination: { limit: LEASE_PAGE_SIZE, key } });
-        const counts = await Promise.all(page.leases.map(({ lease }) => gpusOf({ owner, dseq: lease.id.dseq, gseq: lease.id.gseq })));
+        const unseen = page.leases.map(({ lease }) => lease.id).filter(id => !counted.has(leaseKeyOf(id)));
+        unseen.forEach(id => counted.add(leaseKeyOf(id)));
+        const counts = await Promise.all(unseen.map(id => this.#liveGpusOf(gpusOf, { owner, dseq: id.dseq, gseq: id.gseq })));
         total = counts.reduce((sum, gpus) => sum + gpus, total);
         key = page.pagination.next_key ?? undefined;
       } while (key);
     }
 
     return total;
+  }
+
+  async #liveGpusOf(gpusOf: (group: LeaseGroup) => Promise<number>, group: LeaseGroup): Promise<number> {
+    try {
+      return await gpusOf(group);
+    } catch (error) {
+      throw new Error(`The chain can't describe live lease dseq=${group.dseq} gseq=${group.gseq}`, { cause: error });
+    }
   }
 
   async #gpusOfGroup({ owner, dseq, gseq }: LeaseGroup): Promise<number> {
@@ -155,6 +170,10 @@ export class ReservationProviderLockService {
 
     return group.group_spec.resources.reduce((sum, unit) => sum + Number(unit.resource.gpu.units.val) * unit.count, 0);
   }
+}
+
+function leaseKeyOf(id: { dseq: string; gseq: number; oseq: number; provider: string }): string {
+  return `${id.dseq}/${id.gseq}/${id.oseq}/${id.provider}`;
 }
 
 function leaseBidIdsOf(messages: readonly EncodeObject[]): (LeaseBidId | undefined)[] {

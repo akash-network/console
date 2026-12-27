@@ -145,6 +145,28 @@ describe(ReservationProviderLockService.name, () => {
     expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: OWNER, state: "active", pagination: { limit: 100, key: "next-page" } });
   });
 
+  it("counts a lease once when it turns from active to reclaiming between the two reads", async () => {
+    const { service, reservation } = setup({ liveGpus: 4, liveLeaseAlsoReclaiming: true, deployments: { "20": [{ gseq: 1, gpus: 4 }] } });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 })])).resolves.toBeUndefined();
+  });
+
+  it("answers the logged 503 when the chain can't describe a live lease's deployment", async () => {
+    const { service, reservation, logger } = setup({ liveLeaseWithoutDeployment: true });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress)])).rejects.toMatchObject({
+      status: 503,
+      message: RESERVATION_GPU_COUNT_UNAVAILABLE_MESSAGE
+    });
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "RESERVATION_GPU_COUNT_UNAVAILABLE" }));
+  });
+
+  it("still refuses a requested group the chain doesn't know with a 403", async () => {
+    const { service, reservation } = setup({ deployments: {} });
+
+    await expect(service.assertMayLease(7, [leaseMessageFor(reservation.providerAddress, { dseq: 20 })])).rejects.toMatchObject({ status: 403 });
+  });
+
   it("leases nothing and says so when the chain can't be read, logging it", async () => {
     const { service, reservation, logger } = setup({ chainDown: true });
 
@@ -266,6 +288,8 @@ describe(ReservationProviderLockService.name, () => {
       reclaimingGpus?: number;
       secondPageGpus?: number;
       chainDown?: boolean;
+      liveLeaseAlsoReclaiming?: boolean;
+      liveLeaseWithoutDeployment?: boolean;
       deployments?: Record<string, { gseq: number; gpus: number; count?: number }[]>;
     } = { reservation: createReservation() }
   ) {
@@ -282,10 +306,10 @@ describe(ReservationProviderLockService.name, () => {
     const leaseHttpService = mock<LeaseHttpService>({
       list: vi.fn(async ({ state, pagination }) => {
         if (input.chainDown) throw new Error("connect ECONNREFUSED");
-        if (state === "reclaiming") return leasePage(input.reclaimingGpus ? ["12"] : []);
+        if (state === "reclaiming") return leasePage([...(input.reclaimingGpus ? ["12"] : []), ...(input.liveLeaseAlsoReclaiming ? ["10"] : [])]);
         if (pagination?.key === "next-page") return leasePage(["11"]);
 
-        return leasePage(input.liveGpus ? ["10"] : [], input.secondPageGpus ? "next-page" : null);
+        return leasePage([...(input.liveGpus ? ["10"] : []), ...(input.liveLeaseWithoutDeployment ? ["13"] : [])], input.secondPageGpus ? "next-page" : null);
       })
     });
     const deploymentHttpService = mock<DeploymentHttpService>({

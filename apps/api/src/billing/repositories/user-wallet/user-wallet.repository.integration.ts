@@ -67,6 +67,19 @@ describe(UserWalletRepository.name, () => {
       expect(second?.activatedAt).toBeInstanceOf(Date);
     });
 
+    it("activates a reservation's wallet only when asked to include reservation wallets", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { userWalletRepository } = await setup();
+      const { wallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id });
+
+      const hidden = await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
+      const claimed = await userWalletRepository.withReservationWallets().claimActivation(wallet.id, { endTrial: false });
+
+      expect(hidden).toBeUndefined();
+      expect(claimed?.activatedAt).toBeInstanceOf(Date);
+    });
+
     it("takes a wallet it activates off the trial without recording a trial end", async () => {
       const { userWalletRepository, wallet } = await setup();
       await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: null, trialEndedAt: null });
