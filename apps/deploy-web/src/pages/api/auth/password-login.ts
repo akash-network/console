@@ -1,6 +1,10 @@
 import { z } from "zod";
 
+import { setAccountCreatedCookie } from "@src/lib/analytics/account-created-cookie";
+import { readBrowserId } from "@src/lib/browser-id/browser-id-cookie";
+import { readBrowserTimezone } from "@src/lib/browser-timezone/browser-timezone-cookie";
 import { defineApiHandler } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
+import { readReferralCode } from "@src/lib/referral/referral-cookie";
 import { verifyCaptcha } from "@src/middleware/verify-captcha/verify-captcha";
 
 export default defineApiHandler({
@@ -25,7 +29,19 @@ export default defineApiHandler({
     });
 
     if (result.ok) {
+      let isNewUser = false;
+      try {
+        ({ isNewUser } = await services.sessionService.createLocalUser(result.val, {
+          timezone: readBrowserTimezone(req),
+          referralCode: readReferralCode(req.cookies),
+          browserId: readBrowserId(req.cookies)
+        }));
+      } catch (error) {
+        services.errorHandler.reportError({ error, tags: { category: "auth0" } });
+      }
+
       await services.setSession(req, res, result.val);
+      if (isNewUser) setAccountCreatedCookie(res);
       res.status(204).json(null);
       return;
     }
