@@ -131,10 +131,29 @@ describe(FundingBanner.name, () => {
     });
   });
 
+  describe("when the trial credit is held by the user's own open deployments", () => {
+    it("says how much is held and that it comes back, without calling it used up or asking for a purchase", () => {
+      setup({ isOutOfDeployCredit: true, heldTrialCreditUsd: 0.98, hasDeployed: true });
+
+      expect(screen.getByText("$0.98 of your free trial credit is held by your open deployments")).toBeInTheDocument();
+      expect(screen.getByText(/What they don't spend comes back when you close them\./)).toBeInTheDocument();
+      expect(screen.queryByText("Your free trial credit is used up")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("keeps the first-purchase bonus while the credit left still covers another deployment", () => {
+      setup({ isOutOfDeployCredit: false, heldTrialCreditUsd: 0.5, hasDeployed: true });
+
+      expect(screen.getByRole("button")).toHaveTextContent("Get $100");
+      expect(screen.queryByText(/is held by your open deployments/)).not.toBeInTheDocument();
+    });
+  });
+
   function setup(input: {
     hasDeployed: boolean | undefined;
     isLoadingLeaseExistence?: boolean;
     isOutOfDeployCredit?: boolean;
+    heldTrialCreditUsd?: number;
     pathname?: string | null;
     quickPicks?: { templateId: string; label: string }[];
     wallet?: { address: string; hasWallet: boolean };
@@ -155,6 +174,7 @@ describe(FundingBanner.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useAddCredits: () => openAddCredits,
       useIsOutOfDeployCredit: () => input.isOutOfDeployCredit ?? false,
+      useHeldTrialCredit: () => input.heldTrialCreditUsd,
       useWallet: () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>(input.wallet ?? { address: "akash1abc", hasWallet: true }),
       useLeaseExistenceQuery,
       usePathname: () => ("pathname" in input ? input.pathname : "/projects") as ReturnType<typeof DEPENDENCIES.usePathname>,

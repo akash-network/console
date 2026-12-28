@@ -13,6 +13,7 @@ import { useActiveOrganization } from "@src/context/OrganizationProvider/Organiz
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useHeldTrialCredit } from "@src/hooks/useHeldTrialCredit/useHeldTrialCredit";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
@@ -74,6 +75,7 @@ export const DEPENDENCIES = {
   useAddCredits,
   useWallet,
   useWalletBalance,
+  useHeldTrialCredit,
   useDeploymentFundingConfigQuery,
   Snackbar
 };
@@ -261,11 +263,12 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const { isTrialing } = d.useWallet();
   const deployBalanceUsd = d.useWalletBalance().balance?.totalDeploymentGrantsUSD;
   const minimumDepositUsd = d.useDeploymentFundingConfigQuery().data?.defaultDepositUsd;
+  const heldTrialCreditUsd = d.useHeldTrialCredit();
   const [fundsRefusal, setFundsRefusal] = useState<FundsRefusal>();
   const refusedForFunds = isRefusedForFunds ? flow.error : undefined;
   const refusal: ShownFundsRefusal | undefined = refusedForFunds && {
     error: refusedForFunds,
-    variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd })
+    variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd })
   };
   const heldForCredit =
     refusal && isHeldForTrialCredit({ variant: refusal.variant, shortfall: refusal.error.shortfall, balanceUsd: deployBalanceUsd }) ? refusal : undefined;
@@ -292,7 +295,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
           analyticsService.track("configure_needs_funds_shown", {
             category: "deployments",
             context: NEEDS_FUNDS_CONTEXT,
-            variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd }).name,
+            variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd }).name,
             ...shortfallPropertiesOf(flow.error)
           });
         } else if (flow.error.kind === "budget-exceeded") {
@@ -334,6 +337,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
       isTrialing,
       deployBalanceUsd,
       minimumDepositUsd,
+      heldTrialCreditUsd,
       d
     ]
   );

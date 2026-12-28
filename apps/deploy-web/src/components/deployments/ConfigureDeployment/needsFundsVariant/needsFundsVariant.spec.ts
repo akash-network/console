@@ -31,6 +31,19 @@ describe(needsFundsVariantOf.name, () => {
     });
   });
 
+  it.each([0, 0.43])("says the free trial credit is held when a trial with %s left has open deployments holding some", availableAmountUsd => {
+    expect(needsFundsVariantOf({ isTrialing: true, availableAmountUsd, minimumDepositUsd: 0.5, heldTrialCreditUsd: 0.98 })).toEqual({
+      name: "trial_credit_held",
+      heldAmountUsd: 0.98
+    });
+  });
+
+  it("says the balance falls short when a trial covers the minimum deposit beside what its deployments hold", () => {
+    expect(needsFundsVariantOf({ isTrialing: true, availableAmountUsd: 0.5, minimumDepositUsd: 0.5, heldTrialCreditUsd: 0.5 })).toEqual({
+      name: "not_enough_balance"
+    });
+  });
+
   it("says the balance falls short when a trial already covers the minimum deposit", () => {
     expect(needsFundsVariantOf({ isTrialing: true, availableAmountUsd: 0.5, minimumDepositUsd: 0.5 })).toEqual({ name: "not_enough_balance" });
   });
@@ -126,6 +139,15 @@ describe(needsFundsVariantOfRefusal.name, () => {
 
   it("reads the trial credit from the deploy balance when the refusal reports no amounts", () => {
     expect(needsFundsVariantOfRefusal({}, { isTrialing: true, deployBalanceUsd: 0, minimumDepositUsd: 0.5 })).toEqual({ name: "trial_credit_used_up" });
+  });
+
+  it("says the free trial credit is held when open deployments hold what the refusal found missing", () => {
+    expect(
+      needsFundsVariantOfRefusal(
+        { shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } },
+        { isTrialing: true, minimumDepositUsd: 0.5, heldTrialCreditUsd: 0.98 }
+      )
+    ).toEqual({ name: "trial_credit_held", heldAmountUsd: 0.98 });
   });
 
   it("says no free trial is available when the refusal says so", () => {

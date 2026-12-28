@@ -683,6 +683,20 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  it("tells a trial whose credit is held by its open deployments so, rather than that it is used up", () => {
+    const { analyticsService } = setup({
+      initialSdl: undefined,
+      phase: "error",
+      flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } },
+      isTrialing: true,
+      minimumDepositUsd: 0.5,
+      heldTrialCreditUsd: 0.98
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is held by your open deployments");
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", expect.objectContaining({ variant: "trial_credit_held" }));
+  });
+
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
     const { analyticsService } = setup({
       initialSdl: undefined,
@@ -1927,6 +1941,7 @@ describe(ConfigureDeploymentForm.name, () => {
     isTrialing?: boolean;
     deployBalanceUsd?: number;
     minimumDepositUsd?: number;
+    heldTrialCreditUsd?: number;
     reviewFundingState?: FundingImpactState;
     reviewNeedsCreditsForGpu?: boolean;
     templateSource?: TemplateSource;
@@ -2043,6 +2058,7 @@ describe(ConfigureDeploymentForm.name, () => {
       useAddCredits: () => openAddCredits,
       useWallet: walletWith(input.isTrialing ?? false),
       useWalletBalance: walletBalanceWith(input.deployBalanceUsd),
+      useHeldTrialCredit: () => input.heldTrialCreditUsd,
       useDeploymentFundingConfigQuery: fundingConfigQueryWith(input.minimumDepositUsd)
     };
 
