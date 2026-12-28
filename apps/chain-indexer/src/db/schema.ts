@@ -159,7 +159,7 @@ export const IndexerState = pgTable("indexer_state", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
 });
 
-/** Secondary indexes dropped for a heavy backfill, kept until a run without `BACKFILL_DEFER_INDEXES` recreates them from `definition`. */
+/** Secondary indexes dropped for a heavy backfill, kept until a run without `BACKFILL_DEFER_INDEXES` recreates them from `DEFERRABLE_INDEXES`; `definition` only records what was dropped. */
 export const IndexerDeferredIndexes = pgTable("indexer_deferred_indexes", {
   name: text("name").primaryKey(),
   definition: text("definition").notNull(),

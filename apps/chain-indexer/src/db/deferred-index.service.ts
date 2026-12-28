@@ -2,7 +2,6 @@ import { eq, sql } from "drizzle-orm";
 import sortBy from "lodash/sortBy";
 import { inject, singleton } from "tsyringe";
 
-import type { DeferrableIndex } from "@src/db/deferrable-indexes";
 import { DEFERRABLE_INDEXES } from "@src/db/deferrable-indexes";
 import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { IndexerDeferredIndexes } from "@src/db/schema";
@@ -12,6 +11,9 @@ import { LoggerService } from "@src/providers/logging.provider";
 
 /** Overlapping pods of one writer role both restore at boot; CREATE INDEX IF NOT EXISTS is not atomic across sessions, so the two are serialized. Distinct from the other advisory-lock keys of this app. */
 export const INDEX_DEFERRAL_LOCK_KEY = 7_431_003;
+
+/** Drops and restores loop over this list and only check names against the database, so no text read from it runs as SQL. */
+const INDEXES_BY_NAME = sortBy(DEFERRABLE_INDEXES, "name");
 
 type PresentIndex = {
   schema: string;
@@ -49,7 +51,8 @@ export class DeferredIndexService {
         .insert(IndexerDeferredIndexes)
         .values(present.map(index => ({ name: index.name, definition: index.definition, deferredAt: new Date() })))
         .onConflictDoNothing();
-      for (const index of findDeferrableIndexes(names)) {
+      for (const index of INDEXES_BY_NAME) {
+        if (!names.includes(index.name)) continue;
         await tx.execute(sql`DROP INDEX IF EXISTS ${sql.identifier(index.schema)}.${sql.identifier(index.name)}`);
       }
     });
@@ -64,21 +67,22 @@ export class DeferredIndexService {
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       const rows = await tx.select({ name: IndexerDeferredIndexes.name }).from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
       const recorded = new Set(rows.map(row => row.name));
-      const restorable = findDeferrableIndexes([...recorded]);
+      const restored: string[] = [];
 
-      for (const index of restorable) {
+      for (const index of INDEXES_BY_NAME) {
+        if (!recorded.delete(index.name)) continue;
         const startedAt = Date.now();
         this.#logger.info({ event: "INDEX_RESTORING", index: index.name });
         await tx.execute(sql.raw(index.createStatement));
         await tx.delete(IndexerDeferredIndexes).where(eq(IndexerDeferredIndexes.name, index.name));
         this.#logger.info({ event: "INDEX_RESTORED", index: index.name, durationMs: Date.now() - startedAt });
-        recorded.delete(index.name);
+        restored.push(index.name);
       }
       if (recorded.size > 0) {
         this.#logger.error({ event: "DEFERRED_INDEXES_UNKNOWN", indexes: [...recorded] });
       }
 
-      return restorable.map(index => index.name);
+      return restored;
     });
   }
 
@@ -109,12 +113,4 @@ export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<bool
     ) AS running`
   );
   return row.running;
-}
-
-/** Statements are built from the list in code, so no text read from the database ever runs as SQL. */
-function findDeferrableIndexes(names: string[]): DeferrableIndex[] {
-  return sortBy(
-    DEFERRABLE_INDEXES.filter(index => names.includes(index.name)),
-    "name"
-  );
 }
