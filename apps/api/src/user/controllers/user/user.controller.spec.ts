@@ -94,12 +94,13 @@ describe(UserController.name, () => {
       expect(userService.registerUser).not.toHaveBeenCalled();
     });
 
-    it("passes the browser's address, user agent, fingerprint and id through to the user service", async () => {
+    it("passes the browser's address, user agent, fingerprint, id and location through to the user service", async () => {
       const clientInfo = {
         ip: faker.internet.ip(),
         userAgent: faker.internet.userAgent(),
         fingerprint: faker.string.alphanumeric(32),
-        browserId: faker.string.uuid()
+        browserId: faker.string.uuid(),
+        location: { countryCode: "FR", regionCode: "IDF" }
       };
       const { controller, userService, userAuthTokenService } = setup({ clientInfo });
       userAuthTokenService.getValidUserId.mockResolvedValue("external-user-id");
@@ -231,7 +232,7 @@ describe(UserController.name, () => {
     });
   });
 
-  function setup(input: { authorization?: string; clientInfo?: Record<string, string> } = {}) {
+  function setup(input: { authorization?: string; clientInfo?: Record<string, unknown> } = {}) {
     const authService = mock<AuthService>({ isAuthenticated: true });
     const httpContext = {
       req: { header: (name: string) => (name.toLowerCase() === "authorization" ? input.authorization : undefined) },

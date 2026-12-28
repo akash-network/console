@@ -15,12 +15,14 @@ import { getPostgresError, isUniqueViolation } from "@src/core/repositories/base
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { HardwareRequestClaimService } from "@src/hardware-request/services/hardware-request-claim/hardware-request-claim.service";
+import type { ClientLocation } from "@src/middlewares/clientInfoMiddleware";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import type { OrganizationOutput } from "@src/organization/repositories/organization/organization.repository";
 import { PersonalOrganizationService } from "@src/organization/services/personal-organization/personal-organization.service";
 import { DataKeyService } from "@src/secret/services/data-key/data-key.service";
 import { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
+import { SignInHistoryService } from "@src/user/services/sign-in-history/sign-in-history.service";
 import { toIanaTimeZone } from "@src/utils/date/date";
 import type { Browser } from "@src/workload-abuse/lib/account-hashes/account-hashes";
 import { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
@@ -49,7 +51,8 @@ export class UserService {
     private readonly referralService: ReferralService,
     private readonly refusedSignupService: RefusedSignupService,
     private readonly customerEmailSyncService: CustomerEmailSyncService,
-    private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService
+    private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService,
+    private readonly signInHistoryService: SignInHistoryService
   ) {
     this.logger = createLogger({ context: UserService.name });
   }
@@ -90,6 +93,7 @@ export class UserService {
       username: data.wantedUsername
     });
     const { wasInserted, emailChanged, organization } = upserted;
+    await this.signInHistoryService.record({ userId: upserted.user.id, ip: data.ip, location: data.location });
     const user = await this.sanctionedRegionScreeningService.screen(await this.#rememberDetectedTimezone(upserted.user, data.timezone), "sign_in");
 
     if (emailChanged) {
@@ -359,5 +363,6 @@ export interface RegisterUserInput {
   userAgent: string;
   fingerprint: string;
   browserId?: string;
+  location?: ClientLocation;
   referralCode?: string;
 }
