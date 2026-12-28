@@ -167,13 +167,17 @@ export class ValidatorUptimeService {
         SELECT unnest(${BlockSignatures.missedValidatorIds}), 0, 1
         FROM ${BlockSignatures}
         WHERE ${BlockSignatures.height} BETWEEN ${range.fromHeight} AND ${range.toHeight}
+      ),
+      totals AS (
+        SELECT validator_id, sum(signed)::integer AS signed, sum(missed)::integer AS missed
+        FROM counted
+        GROUP BY validator_id
       )
-      SELECT ca.hex_address AS "hexAddress", v.operator_address AS "operatorAddress", v.moniker, sum(counted.signed)::integer AS signed, sum(counted.missed)::integer AS missed
-      FROM counted
-      JOIN ${ConsensusAddresses} ca ON ca.id = counted.validator_id
+      SELECT ca.hex_address AS "hexAddress", v.operator_address AS "operatorAddress", v.moniker, totals.signed, totals.missed
+      FROM totals
+      JOIN ${ConsensusAddresses} ca ON ca.id = totals.validator_id
       LEFT JOIN ${Validators} v ON v.hex_address = ca.hex_address
-      GROUP BY ca.hex_address, v.operator_address, v.moniker
-      ORDER BY missed DESC, ca.hex_address
+      ORDER BY totals.missed DESC, ca.hex_address
     `);
     return [...rows];
   }
