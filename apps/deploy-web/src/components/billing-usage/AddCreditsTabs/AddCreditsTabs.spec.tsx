@@ -99,10 +99,18 @@ describe(AddCreditsTabs.name, () => {
     expect(screen.getByText(/Your account has been terminated, so you can't buy credits or redeem coupons\./)).toBeInTheDocument();
   });
 
+  it("tells the purchase form when the smallest top-up is already stated", () => {
+    const AddCreditsForm = vi.fn(() => <></>);
+    setup({ isSmallestTopUpStated: true, dependencies: { AddCreditsForm } });
+
+    expect(AddCreditsForm).toHaveBeenCalledWith(expect.objectContaining({ isSmallestTopUpStated: true }), expect.anything());
+  });
+
   function setup(input: {
     initialTab?: "purchase" | "coupon";
     context?: string;
     deploymentDailyCostUsd?: number;
+    isSmallestTopUpStated?: boolean;
     onDone?: (amount: number, bonusAmount?: number) => void;
     onRedeemed?: () => void;
     onProcessingChange?: (isProcessing: boolean) => void;
@@ -113,6 +121,7 @@ describe(AddCreditsTabs.name, () => {
         initialTab={input.initialTab}
         context={input.context}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}
+        isSmallestTopUpStated={input.isSmallestTopUpStated}
         onDone={input.onDone ?? vi.fn()}
         onRedeemed={input.onRedeemed}
         onProcessingChange={input.onProcessingChange}

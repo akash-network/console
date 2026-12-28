@@ -15,13 +15,23 @@ interface AddCreditsAmountFieldsProps {
   value: AddCreditsAmountValue;
   onChange: (value: AddCreditsAmountValue) => void;
   minAmount: number;
+  /** The locked-GPU offer above the form already states the smallest top-up. */
+  isSmallestTopUpStated?: boolean;
   error?: string;
   /** Fired when the user commits an amount — a preset pick or a blurred custom amount — for analytics. */
   onAmountCommit?: (amount: number, isCustom: boolean) => void;
   deploymentDailyCostUsd?: number;
 }
 
-export function AddCreditsAmountFields({ value, onChange, minAmount, error, onAmountCommit, deploymentDailyCostUsd }: AddCreditsAmountFieldsProps) {
+export function AddCreditsAmountFields({
+  value,
+  onChange,
+  minAmount,
+  isSmallestTopUpStated = false,
+  error,
+  onAmountCommit,
+  deploymentDailyCostUsd
+}: AddCreditsAmountFieldsProps) {
   const changePredefinedAmount = useCallback(
     (predefinedAmount: string) => {
       onChange({ predefinedAmount, customAmount: "" });
@@ -49,7 +59,10 @@ export function AddCreditsAmountFields({ value, onChange, minAmount, error, onAm
       <h3 className="text-left text-sm font-medium text-muted-foreground">Credit amount</h3>
 
       <div className="space-y-1">
-        <h3 className="text-sm font-medium leading-snug">Choose your amount</h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-sm font-medium leading-snug">Choose your amount</h3>
+          {!isSmallestTopUpStated && <p className="text-sm">The smallest top-up is ${minAmount}</p>}
+        </div>
         <RadioGroup value={value.predefinedAmount} className="grid-cols-3" onValueChange={changePredefinedAmount}>
           {PRESET_AMOUNTS_USD.map(amountUsd => (
             <FieldLabel key={amountUsd} htmlFor={`preset-amount-${amountUsd}`}>
@@ -67,7 +80,7 @@ export function AddCreditsAmountFields({ value, onChange, minAmount, error, onAm
 
       <Field className="gap-1">
         <FieldLabel htmlFor="custom-amount" className="font-medium">
-          Or enter custom amount <span className="text-muted-foreground">(minimum {minAmount})</span>
+          Or enter custom amount {isSmallestTopUpStated && <span className="text-muted-foreground">(minimum {minAmount})</span>}
         </FieldLabel>
         <Input
           id="custom-amount"
