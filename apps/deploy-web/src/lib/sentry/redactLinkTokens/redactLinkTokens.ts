@@ -1,16 +1,10 @@
 import type { Breadcrumb, Event } from "@sentry/nextjs";
 
-const TOKEN_PARAMETER = /(^|[#&?;])(token=)[^&#;\s]*/gi;
-
-const REDACTED = "[redacted]";
+import { redactUrlTokens } from "@src/utils/redactUrlTokens/redactUrlTokens";
 
 const URL_DATA_KEYS = ["from", "to", "url", "http.url", "url.full", "http.target", "http.query", "http.fragment", "url.query", "url.fragment"];
 
 type SpanLike = { description?: string; data?: Record<string, unknown> };
-
-export function redactUrlTokens(url: string): string {
-  return url.replace(TOKEN_PARAMETER, `$1$2${REDACTED}`);
-}
 
 /** Navigation, fetch and xhr breadcrumbs record full URLs, fragment and query included. */
 export function redactBreadcrumbTokens(breadcrumb: Breadcrumb): Breadcrumb {
