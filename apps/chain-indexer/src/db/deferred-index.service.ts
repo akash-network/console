@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import sortBy from "lodash/sortBy";
 import { inject, singleton } from "tsyringe";
 
+import type { DeferrableIndex } from "@src/db/deferrable-indexes";
 import { DEFERRABLE_INDEXES } from "@src/db/deferrable-indexes";
 import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { IndexerDeferredIndexes } from "@src/db/schema";
@@ -40,6 +41,7 @@ export class DeferredIndexService {
       return [];
     }
 
+    const names = present.map(index => index.name);
     await this.#db.transaction(async tx => {
       await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
@@ -47,12 +49,11 @@ export class DeferredIndexService {
         .insert(IndexerDeferredIndexes)
         .values(present.map(index => ({ name: index.name, definition: index.definition, deferredAt: new Date() })))
         .onConflictDoNothing();
-      for (const index of present) {
+      for (const index of findDeferrableIndexes(names)) {
         await tx.execute(sql`DROP INDEX IF EXISTS ${sql.identifier(index.schema)}.${sql.identifier(index.name)}`);
       }
     });
 
-    const names = present.map(index => index.name);
     this.#logger.info({ event: "INDEXES_DEFERRED", indexes: names });
     return names;
   }
@@ -63,10 +64,7 @@ export class DeferredIndexService {
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
       const rows = await tx.select({ name: IndexerDeferredIndexes.name }).from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
       const recorded = new Set(rows.map(row => row.name));
-      const restorable = sortBy(
-        DEFERRABLE_INDEXES.filter(index => recorded.has(index.name)),
-        "name"
-      );
+      const restorable = findDeferrableIndexes([...recorded]);
 
       for (const index of restorable) {
         const startedAt = Date.now();
@@ -111,4 +109,12 @@ export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<bool
     ) AS running`
   );
   return row.running;
+}
+
+/** Statements are built from the list in code, so no text read from the database ever runs as SQL. */
+function findDeferrableIndexes(names: string[]): DeferrableIndex[] {
+  return sortBy(
+    DEFERRABLE_INDEXES.filter(index => names.includes(index.name)),
+    "name"
+  );
 }
