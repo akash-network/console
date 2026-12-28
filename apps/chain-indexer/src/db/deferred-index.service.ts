@@ -1,46 +1,16 @@
 import { eq, sql } from "drizzle-orm";
+import sortBy from "lodash/sortBy";
 import { inject, singleton } from "tsyringe";
 
+import { DEFERRABLE_INDEXES } from "@src/db/deferrable-indexes";
 import { liftWriterTimeouts } from "@src/db/lift-writer-timeouts";
 import { IndexerDeferredIndexes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
-/**
- * Secondary indexes no writer consults. Primary keys and unique indexes stay because the natural-key
- * upserts depend on them, and `balance_changes_account_denom_height_idx` stays because the ledger
- * seeks through it for every batch's running-balance baseline.
- */
 /** Overlapping pods of one writer role both restore at boot; CREATE INDEX IF NOT EXISTS is not atomic across sessions, so the two are serialized. Distinct from the other advisory-lock keys of this app. */
 export const INDEX_DEFERRAL_LOCK_KEY = 7_431_003;
-
-export const DEFERRABLE_INDEXES: ReadonlyArray<{ schema: string; name: string }> = [
-  { schema: "cosmos", name: "blocks_datetime_idx" },
-  { schema: "cosmos", name: "blocks_hash_idx" },
-  { schema: "cosmos", name: "blocks_proposer_address_height_idx" },
-  { schema: "cosmos", name: "transactions_hash_idx" },
-  { schema: "cosmos", name: "transactions_memo_height_idx" },
-  { schema: "cosmos", name: "transactions_failed_height_idx" },
-  { schema: "cosmos", name: "messages_type_id_height_idx" },
-  { schema: "cosmos", name: "message_dead_letters_type_id_idx" },
-  { schema: "cosmos", name: "block_events_type_ids_idx" },
-  { schema: "cosmos", name: "balance_changes_account_height_idx" },
-  { schema: "akash", name: "deployments_owner_created_idx" },
-  { schema: "akash", name: "deployments_owner_open_idx" },
-  { schema: "akash", name: "deployments_created_height_idx" },
-  { schema: "akash", name: "deployments_dseq_text_owner_idx" },
-  { schema: "akash", name: "deployments_owner_legacy_open_idx" },
-  { schema: "akash", name: "leases_provider_idx" },
-  { schema: "akash", name: "leases_open_idx" },
-  { schema: "akash", name: "leases_provider_created_covering_idx" },
-  { schema: "akash", name: "leases_closed_height_idx" },
-  { schema: "akash", name: "deployment_events_lease_created_idx" },
-  { schema: "akash", name: "bme_ledger_records_height_idx" },
-  { schema: "akash", name: "bme_ledger_records_burned_denom_height_idx" },
-  { schema: "akash", name: "bme_ledger_records_minted_to_denom_height_idx" },
-  { schema: "akash", name: "bme_canceled_records_height_idx" }
-];
 
 type PresentIndex = {
   schema: string;
@@ -49,9 +19,9 @@ type PresentIndex = {
 };
 
 /**
- * Drops the deferrable secondary indexes for a heavy backfill and recreates them afterwards from the
- * definitions recorded in `indexer_deferred_indexes`, so a dropped index can never be forgotten: any
- * run that starts without the deferral flag restores whatever is recorded before doing anything else.
+ * Drops the deferrable secondary indexes for a heavy backfill and recreates the ones recorded in
+ * `indexer_deferred_indexes` afterwards, so a dropped index can never be forgotten: any run that
+ * starts without the deferral flag restores whatever is recorded before doing anything else.
  */
 @singleton()
 export class DeferredIndexService {
@@ -91,17 +61,26 @@ export class DeferredIndexService {
     return this.#db.transaction(async tx => {
       await liftWriterTimeouts(tx);
       await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${INDEX_DEFERRAL_LOCK_KEY})`));
-      const deferred = await tx.select().from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
+      const rows = await tx.select({ name: IndexerDeferredIndexes.name }).from(IndexerDeferredIndexes).orderBy(IndexerDeferredIndexes.name);
+      const recorded = new Set(rows.map(row => row.name));
+      const restorable = sortBy(
+        DEFERRABLE_INDEXES.filter(index => recorded.has(index.name)),
+        "name"
+      );
 
-      for (const index of deferred) {
+      for (const index of restorable) {
         const startedAt = Date.now();
         this.#logger.info({ event: "INDEX_RESTORING", index: index.name });
-        await tx.execute(sql.raw(asIdempotentCreate(index.definition)));
+        await tx.execute(sql.raw(index.createStatement));
         await tx.delete(IndexerDeferredIndexes).where(eq(IndexerDeferredIndexes.name, index.name));
         this.#logger.info({ event: "INDEX_RESTORED", index: index.name, durationMs: Date.now() - startedAt });
+        recorded.delete(index.name);
+      }
+      if (recorded.size > 0) {
+        this.#logger.error({ event: "DEFERRED_INDEXES_UNKNOWN", indexes: [...recorded] });
       }
 
-      return deferred.map(index => index.name);
+      return restorable.map(index => index.name);
     });
   }
 
@@ -132,9 +111,4 @@ export async function isIndexMaintenanceRunning(db: ChainDatabase): Promise<bool
     ) AS running`
   );
   return row.running;
-}
-
-/** pg_indexes renders `CREATE INDEX name ...`; IF NOT EXISTS makes a restore interrupted between the create and the record deletion safe to rerun. */
-function asIdempotentCreate(definition: string): string {
-  return definition.replace(/^CREATE (UNIQUE )?INDEX /, "CREATE $1INDEX IF NOT EXISTS ");
 }
