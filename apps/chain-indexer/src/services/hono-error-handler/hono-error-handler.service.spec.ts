@@ -10,6 +10,12 @@ import { HonoErrorHandlerService } from "@src/services/hono-error-handler/hono-e
 import type { AppEnv } from "@src/types/app-context";
 
 describe(HonoErrorHandlerService.name, () => {
+  it("labels its logs as the error handler's", () => {
+    const { logger } = setup();
+
+    expect(logger.setContext).toHaveBeenCalledWith("ErrorHandler");
+  });
+
   it.each([
     { name: "an http error", error: createError(404, "Validator not found"), status: 404 },
     { name: "an HTTPException", error: new HTTPException(400, { message: "Malformed JSON" }), status: 400 },
