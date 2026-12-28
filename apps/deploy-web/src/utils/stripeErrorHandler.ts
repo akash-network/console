@@ -53,6 +53,10 @@ function handleErrorByCode(errorCode: string, originalMessage?: string): StripeE
       message: "Your card was declined. Please check with your bank or try a different card.",
       userAction: "Contact your bank or try a different card."
     },
+    incorrect_cvc: {
+      message: "Your bank refused this card because its security code (CVC) didn't match.",
+      userAction: "Enter the card again with the right code, or use another payment method."
+    },
     invalid_card_info: {
       message: "Invalid card information. Please check your details and try again.",
       userAction: "Verify your card details and try again."
