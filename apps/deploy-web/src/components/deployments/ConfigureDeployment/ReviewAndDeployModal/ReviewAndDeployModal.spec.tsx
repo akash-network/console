@@ -192,6 +192,29 @@ describe(ReviewAndDeployModal.name, () => {
     }
   );
 
+  it("tells a user without a card up front that their credits cover the deployment", () => {
+    setup({ fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+
+    expect(screen.getByText("Covered by your credits")).toBeInTheDocument();
+    expect(screen.getByText("You don't need a card to confirm.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm and deploy/i })).toBeEnabled();
+  });
+
+  it.each(["funded", "crosses-threshold", "trial", "not-enough-available"] as const)("does not mention a missing card when the funding state is %s", state => {
+    setup({ fundingImpact: visibleFundingImpact({ state }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("leaves credits out of a deploy the reservation pays for", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("does not claim credit coverage for a GPU that needs credits added first", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
   it("does not claim trial coverage while the funding impact is unknown", () => {
     setup({ fundingImpact: { kind: "loading" } });
     expect(screen.queryByText("Covered by your free trial credit")).not.toBeInTheDocument();

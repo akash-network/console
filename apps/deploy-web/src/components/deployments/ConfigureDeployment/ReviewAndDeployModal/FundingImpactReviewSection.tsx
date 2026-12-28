@@ -44,7 +44,6 @@ type StateActions = {
 const STATE_BADGES: Partial<Record<VisibleImpact["state"], Badge>> = {
   "crosses-threshold": { label: "Buys credits", tone: "warning" },
   trial: { label: "Trial", tone: "neutral" },
-  "no-payment-method": { label: "No payment method", tone: "warning" },
   "not-enough-available": { label: "Not enough available", tone: "warning" }
 };
 
@@ -109,7 +108,7 @@ export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHour
     addCredits: renderAddCredits("default"),
     addCreditsSecondary: renderAddCredits("outline"),
     setUpAutoTopUp: (
-      <Button size="sm" asChild>
+      <Button size="sm" variant="outline" asChild>
         <d.Link href={UrlService.billing({ setupAutoTopUp: true })} target="_blank" rel="noopener noreferrer">
           Add Payment Method
         </d.Link>
@@ -209,9 +208,7 @@ function renderStateDetails(impact: VisibleImpact, usd: (value: number) => React
     case "no-payment-method":
       return (
         <Callout tone="neutral">
-          <span className="flex-1">
-            No payment method on file, so nothing is charged automatically. Add a card and turn on Auto Top-Up to keep this deployment funded.
-          </span>
+          <span className="flex-1">Optional: add a card and turn on Auto Top-Up to keep this deployment funded when your credits run low.</span>
           {actions.setUpAutoTopUp}
         </Callout>
       );
