@@ -110,6 +110,8 @@ export type FundingClaim = {
   claimedAt: string;
 };
 
+export type FailoverDeployment = { owner: string; dseq: string; walletId: number; organizationId: string; userId: string | null };
+
 export type ExpiredRuntimeDeployment = {
   id: string;
   userId: FilerId;
@@ -544,6 +546,32 @@ export class DeploymentSettingRepository extends OrgScopedRepository<Table, Depl
       .limit(1);
 
     return row && this.toOutput(row);
+  }
+
+  /** Paid deployments with failover on, by the on-demand wallet that owns them on chain; one a reservation owns has no lease under that address. */
+  async findWithFailoverAcrossOrganizations(): Promise<FailoverDeployment[]> {
+    const rows = await this.cursor
+      .select({
+        owner: UserWallets.address,
+        dseq: this.table.dseq,
+        walletId: UserWallets.id,
+        organizationId: this.table.organizationId,
+        userId: sql<string | null>`coalesce(${UserWallets.userId}, ${this.table.userId})`
+      })
+      .from(this.table)
+      .innerJoin(UserWallets, and(eq(UserWallets.organizationId, this.table.organizationId), isOnDemandWallet(UserWallets)))
+      .where(
+        and(
+          eq(this.table.failoverEnabled, true),
+          eq(this.table.closed, false),
+          isNotNull(this.table.sdl),
+          isNotNull(UserWallets.address),
+          eq(UserWallets.isTrialing, false),
+          isNull(UserWallets.abuseLockedAt)
+        )
+      );
+
+    return rows.map(({ owner, ...row }) => ({ ...row, owner: owner! }));
   }
 
   async findFiledRowsOfWallet(wallet: DeploymentWallet, dseqs: readonly string[]): Promise<{ id: string; dseq: string }[]> {

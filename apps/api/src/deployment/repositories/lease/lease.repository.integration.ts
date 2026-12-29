@@ -69,6 +69,43 @@ describe(LeaseRepository.name, () => {
     });
   });
 
+  describe("findLatestLeasesOf", () => {
+    it("returns the newest lease of each placement, closed or not, with its price", async () => {
+      const { repository } = setup();
+      const [first, second] = await Promise.all([seedProvider(), seedProvider()]);
+      const deployment = await seedDeployment();
+      await seedLease(deployment, { providerAddress: first, oseq: 1, closedHeight: 10 });
+      await seedLease(deployment, { providerAddress: second, oseq: 2, price: 12.5, denom: "uact" });
+      await seedLease(deployment, { providerAddress: first, gseq: 2, closedHeight: 20, price: 3, denom: "uakt" });
+
+      const found = await repository.findLatestLeasesOf([{ owner: deployment.owner, dseq: deployment.dseq }]);
+
+      const { owner, dseq } = deployment;
+      expect(found).toEqual([
+        { owner, dseq, gseq: 1, oseq: 2, provider: second, price: { denom: "uact", amount: "12.5" }, isClosed: false },
+        { owner, dseq, gseq: 2, oseq: 1, provider: first, price: { denom: "uakt", amount: "3" }, isClosed: true }
+      ]);
+    });
+
+    it("leaves out closed deployments and another owner's deployment with the same dseq", async () => {
+      const { repository } = setup();
+      const provider = await seedProvider();
+      const [closed, open] = await Promise.all([seedDeployment({ closedHeight: 30 }), seedDeployment()]);
+      const namesake = await seedDeployment({ dseq: open.dseq });
+      for (const deployment of [closed, open, namesake]) await seedLease(deployment, { providerAddress: provider, closedHeight: 30 });
+
+      const found = await repository.findLatestLeasesOf([closed, open].map(({ owner, dseq }) => ({ owner, dseq })));
+
+      expect(found.map(({ owner }) => owner)).toEqual([open.owner]);
+    });
+
+    it("asks nothing when there is no deployment to look up", async () => {
+      const { repository } = setup();
+
+      expect(await repository.findLatestLeasesOf([])).toEqual([]);
+    });
+  });
+
   describe("findActiveLeasesOfDeployment", () => {
     it("returns every active lease of the deployment, dark provider or not", async () => {
       const { repository } = setup();
@@ -566,8 +603,8 @@ async function seedProvider() {
   return provider.owner;
 }
 
-async function seedDeployment(input: { owner?: string; dseq?: string } = {}) {
-  const deployment = await createDeployment({ owner: input.owner ?? createAkashAddress(), dseq: input.dseq ?? faker.string.numeric(10) });
+async function seedDeployment(input: { owner?: string; dseq?: string; closedHeight?: number } = {}) {
+  const deployment = await createDeployment({ ...input, owner: input.owner ?? createAkashAddress(), dseq: input.dseq ?? faker.string.numeric(10) });
   return { id: deployment.id, owner: deployment.owner, dseq: deployment.dseq };
 }
 

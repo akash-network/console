@@ -22,6 +22,7 @@ import { autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.
 import { createLeaseKeyFor } from "@src/deployment/services/create-lease/create-lease.job";
 import type { DeploymentOrganizationActivityService } from "@src/deployment/services/deployment-organization-activity/deployment-organization-activity.service";
 import type { SystemCloseActivityService } from "@src/deployment/services/system-close-activity/system-close-activity.service";
+import type { FailoverWatchlistService } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
 import { StaleManagedDeploymentsCleanerService } from "./stale-managed-deployments-cleaner.service";
 
 import { createUserWallet } from "@test/seeders/user-wallet.seeder";
@@ -140,6 +141,19 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
       await service.cleanUpForWallet(wallet, 0);
 
       expect(jobQueueService.findPendingSingletonKeys).toHaveBeenCalledWith("AutoLease");
+      expect(rpcMessageService.getCloseDeploymentMsg).toHaveBeenCalledTimes(1);
+      expect(rpcMessageService.getCloseDeploymentMsg).toHaveBeenCalledWith(OWNER, "2");
+    });
+
+    it("leaves alone a deployment that is moving to another provider, and closes the rest", async () => {
+      const { service, rpcMessageService, failoverWatchlistService, wallet } = setup({ staleDeployments: ["1", "2"], betweenProviders: [`${OWNER}/1`] });
+
+      await service.cleanUpForWallet(wallet, 0);
+
+      expect(failoverWatchlistService.findBetweenProviders).toHaveBeenCalledWith([
+        { owner: OWNER, dseq: "1" },
+        { owner: OWNER, dseq: "2" }
+      ]);
       expect(rpcMessageService.getCloseDeploymentMsg).toHaveBeenCalledTimes(1);
       expect(rpcMessageService.getCloseDeploymentMsg).toHaveBeenCalledWith(OWNER, "2");
     });
@@ -871,6 +885,7 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
     walletIdsByAddress?: Record<string, number>;
     executeDerivedTx?: ManagedSignerService["executeDerivedTx"];
     leasesUnderway?: StaleDeployment[];
+    betweenProviders?: string[];
     matchesUnderway?: StaleDeployment[];
     liveLeasesOnChain?: { dseq: string; state: LeaseState }[];
   }) {
@@ -933,6 +948,10 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
     };
     jobQueueService.findPendingSingletonKeys.mockImplementation(async name => pendingKeysByJobName[name] ?? new Set());
 
+    const failoverWatchlistService = mock<FailoverWatchlistService>({
+      findBetweenProviders: vi.fn().mockResolvedValue(new Set(input?.betweenProviders ?? []))
+    });
+
     const currentHeight = input?.currentHeight ?? 1_000_000;
     blockRepository.getLatestProcessedHeight.mockResolvedValue(currentHeight);
     blockHttpService.getCurrentHeight.mockResolvedValue(input?.chainHeight ?? currentHeight);
@@ -955,6 +974,7 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
       deploymentOrganizationActivityService,
       systemCloseActivityService,
       jobQueueService,
+      failoverWatchlistService,
       createLogger
     );
 
@@ -974,6 +994,7 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
       deploymentOrganizationActivityService,
       systemCloseActivityService,
       jobQueueService,
+      failoverWatchlistService,
       logger,
       createLogger,
       errorLogger,
