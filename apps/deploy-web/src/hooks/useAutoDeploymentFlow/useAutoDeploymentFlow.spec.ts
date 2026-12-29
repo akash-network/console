@@ -1022,6 +1022,7 @@ describe(useAutoDeploymentFlow.name, () => {
         pendingClose: null,
         isCreatingInBackground: autoLeasedDseq !== null,
         isLeaseInFlight: false,
+        isManifestOwedByPage: false,
         autoLeasedDseq,
         recommendedBidIds: [],
         recommendedPicks: {},

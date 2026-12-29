@@ -3200,6 +3200,58 @@ describe(useDeploymentFlow.name, () => {
         }
       });
 
+      it.each([
+        {
+          case: "needs the page after the api left the transaction undecided, since only the page still sends the manifest",
+          unanswered: UNDECIDED,
+          isOwed: true
+        },
+        { case: "goes on without the page after a cut-off request, which the api still finishes", unanswered: CUT_OFF, isOwed: false }
+      ])("$case", async ({ unanswered, isOwed }) => {
+        vi.useFakeTimers();
+        try {
+          const { result, chain } = await renderCutOffDeploy({ unanswered });
+          expect(result.current.isManifestOwedByPage).toBe(isOwed);
+
+          chain.leases = [leaseOf({})];
+          await act(async () => vi.advanceTimersByTimeAsync(5_000));
+          expect(result.current.isManifestOwedByPage).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("counts a failure of its own that reached the feed before the request was cut off", async () => {
+        vi.useFakeTimers();
+        try {
+          const { result, analyticsService } = await renderCutOffDeploy({ activitiesBeforeAnswer: [leaseActivity("failed")] });
+
+          await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+          expect(result.current.phase).toBe("quoting");
+          expect(failuresReportedBy(analyticsService)).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("ends the deploy on a failure in the feed while the deployment can't be read", async () => {
+        vi.useFakeTimers();
+        try {
+          const { result, feed, rerender, analyticsService } = await renderCutOffDeploy({ isUnreadable: true });
+          feed.activities = [leaseActivity("failed")];
+          rerender();
+
+          await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+          expect(result.current.phase).toBe("quoting");
+          expect(result.current.isLeaseInFlight).toBe(false);
+          expect(failuresReportedBy(analyticsService)).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it("fails the deploy when its lease landed but the provider never got the manifest", async () => {
         vi.useFakeTimers();
         try {
@@ -3447,6 +3499,7 @@ describe(useDeploymentFlow.name, () => {
         otherBidId?: string;
         isUnreadable?: boolean;
         activities?: Activity[];
+        activitiesBeforeAnswer?: Activity[];
         unanswered?: ApiError;
       }) {
         const chain = { leases: input.leases ?? [], isUnreadable: input.isUnreadable ?? false };
@@ -3460,6 +3513,10 @@ describe(useDeploymentFlow.name, () => {
         );
         const flow = await renderDeployingFlow({ getDeployment, feed, otherBidId: input.otherBidId });
         act(() => vi.advanceTimersByTime(30_000));
+        if (input.activitiesBeforeAnswer) {
+          feed.activities = input.activitiesBeforeAnswer;
+          flow.rerender();
+        }
         await act(async () => flow.lease.calls[0].options.onError?.(input.unanswered ?? CUT_OFF));
         return { ...flow, chain, feed, getDeployment };
       }

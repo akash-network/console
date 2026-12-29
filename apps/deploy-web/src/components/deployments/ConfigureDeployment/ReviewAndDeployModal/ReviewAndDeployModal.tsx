@@ -63,8 +63,8 @@ interface Props {
   open: boolean;
   isDeploying: boolean;
   isDeployTakingLong: boolean;
-  /** Until the lease is sent, the steps before it run in this page and stop when it closes. */
-  isLeaseInFlight: boolean;
+  /** False while a step of the deploy still runs in this page and would stop when it closes. */
+  continuesWithoutPage: boolean;
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
@@ -88,7 +88,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   open,
   isDeploying,
   isDeployTakingLong,
-  isLeaseInFlight,
+  continuesWithoutPage,
   dseq,
   placements,
   selections,
@@ -281,7 +281,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
         </DialogV2Body>
 
         {isDeployTakingLong ? (
-          <TakingLongFooter isLeaseInFlight={isLeaseInFlight} onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
+          <TakingLongFooter continuesWithoutPage={continuesWithoutPage} onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
         ) : (
           <DialogV2Footer>
             <Button variant="ghost" onClick={goBack} disabled={updateSetting.isPending || isDeploying}>
@@ -403,11 +403,19 @@ function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: numbe
   );
 }
 
-function TakingLongFooter({ isLeaseInFlight, onRetryDeploy, onBackToBids }: { isLeaseInFlight: boolean; onRetryDeploy: () => void; onBackToBids: () => void }) {
+function TakingLongFooter({
+  continuesWithoutPage,
+  onRetryDeploy,
+  onBackToBids
+}: {
+  continuesWithoutPage: boolean;
+  onRetryDeploy: () => void;
+  onBackToBids: () => void;
+}) {
   return (
     <DialogV2Footer className="sm:justify-between">
       <p role="status" className="self-center text-sm text-muted-foreground">
-        {isLeaseInFlight ? (
+        {continuesWithoutPage ? (
           <>
             Still deploying. It keeps going if you leave this page, and you can follow it in{" "}
             <Link href={UrlService.deploymentList()} className="underline">

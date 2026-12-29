@@ -278,14 +278,14 @@ describe(ReviewAndDeployModal.name, () => {
   });
 
   it("tells the user a sent deploy goes on without the page and where to follow it", () => {
-    setup({ isDeploying: true, isDeployTakingLong: true, isLeaseInFlight: true });
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: true });
 
     expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. It keeps going if you leave this page, and you can follow it in Deployments.$/);
     expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", UrlService.deploymentList());
   });
 
-  it("asks the user to stay on the page while the steps before the lease still run in it", () => {
-    setup({ isDeploying: true, isDeployTakingLong: true, isLeaseInFlight: false });
+  it("asks the user to stay on the page while a step of the deploy still depends on it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: false });
 
     expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. Keep this page open until it finishes.$/);
     expect(screen.queryByRole("link", { name: "Deployments" })).not.toBeInTheDocument();
@@ -528,7 +528,7 @@ describe(ReviewAndDeployModal.name, () => {
     onBackToBids?: () => void;
     isDeploying?: boolean;
     isDeployTakingLong?: boolean;
-    isLeaseInFlight?: boolean;
+    continuesWithoutPage?: boolean;
     runtimeLimitHours?: number;
     storedRuntimeLimitHours?: number;
     isStoredSettingLoading?: boolean;
@@ -618,7 +618,7 @@ describe(ReviewAndDeployModal.name, () => {
         open
         isDeploying={input.isDeploying ?? false}
         isDeployTakingLong={input.isDeployTakingLong ?? false}
-        isLeaseInFlight={input.isLeaseInFlight ?? false}
+        continuesWithoutPage={input.continuesWithoutPage ?? false}
         dseq="55"
         placements={[mock<PlacementType>({ id: "p1", name: "placement-1", regions: [] })]}
         selections={input.selections ?? { p1: "akash1a/55/1/2" }}
