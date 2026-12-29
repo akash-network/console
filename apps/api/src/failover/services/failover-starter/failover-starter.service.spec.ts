@@ -74,11 +74,12 @@ describe(FailoverStarterService.name, () => {
     expect(options).toEqual({ singletonKey: `failover.${owner}.${dseq}.${gseq}`, retryLimit: 5, retryBackoff: true, retryDelay: 10, retryDelayMax: 60 });
   });
 
-  it("queues no step for a move whose member is gone, since no one's definition could be sent", async () => {
-    const { service, jobQueueService, failover } = setup({ failover: { userId: null } });
+  it("ends a move whose member is gone, since no one's definition could be sent", async () => {
+    const { service, repository, jobQueueService, failover } = setup({ failover: { userId: null } });
 
     await service.enqueueStep(failover);
 
+    expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "cancelled", outcome: "turned_off" });
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 

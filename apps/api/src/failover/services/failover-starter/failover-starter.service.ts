@@ -50,8 +50,10 @@ export class FailoverStarterService {
     this.#logger.warn({ event: "FAILOVER_NOT_STARTED", reason, outcome, ...lease });
   }
 
+  /** Without the member it was filed under no provider can be sent the app, so the move ends rather than holding its placement forever. */
   async enqueueStep({ id, walletId, organizationId, userId, owner, dseq, gseq }: DeploymentFailoverOutput): Promise<void> {
     if (!userId) {
+      await this.failoverRepository.finish(id, { status: "cancelled", outcome: "turned_off" });
       this.#logger.warn({ event: "FAILOVER_WITHOUT_FILER", failoverId: id, owner, dseq });
       return;
     }
