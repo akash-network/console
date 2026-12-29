@@ -1,0 +1,124 @@
+import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { AuthService } from "@src/auth/services/auth.service";
+import type { UserWalletOutput } from "@src/billing/repositories";
+import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import type { UserOutput } from "@src/user/repositories";
+import { DeploymentFailoverService } from "./deployment-failover.service";
+
+import { createInitializedUserWallet } from "@test/seeders/user-wallet.seeder";
+
+type WalletOverrides = Pick<Partial<UserWalletOutput>, "isTrialing" | "reservationId">;
+
+const DSEQ = "1234567";
+
+const INELIGIBLE_CASES: { eligibility: string; status: number; wallet?: WalletOverrides; setting?: Partial<DeploymentSettingsOutput> }[] = [
+  { eligibility: "trial", status: 402, wallet: { isTrialing: true } },
+  { eligibility: "reservation", status: 409, wallet: { reservationId: faker.string.uuid() } },
+  { eligibility: "closed", status: 409, setting: { closed: true } },
+  { eligibility: "no_definition", status: 409, setting: { sdl: null } }
+];
+
+describe(DeploymentFailoverService.name, () => {
+  describe("get", () => {
+    it("returns the switch of an eligible deployment", async () => {
+      const { service, repository, wallet } = setup({ setting: { failoverEnabled: true } });
+
+      expect(await service.get(DSEQ)).toEqual({ isEnabled: true, eligibility: "eligible" });
+      expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "read");
+      expect(repository.findOneOfWallet).toHaveBeenCalledWith(wallet, DSEQ);
+    });
+
+    it.each(INELIGIBLE_CASES)("says why a deployment is not eligible: $eligibility", async ({ eligibility, wallet, setting }) => {
+      const { service } = setup({ wallet, setting });
+
+      expect(await service.get(DSEQ)).toEqual({ isEnabled: false, eligibility });
+    });
+
+    it("answers not found for a deployment the caller can't read", async () => {
+      const { service } = setup({ isMissing: true });
+
+      await expect(service.get(DSEQ)).rejects.toMatchObject({ status: 404, message: "Deployment not found" });
+    });
+  });
+
+  describe("update", () => {
+    it("turns failover on for an eligible deployment and records who did it", async () => {
+      const { service, repository, logger, setting, user } = setup();
+
+      expect(await service.update(DSEQ, true)).toEqual({ isEnabled: true, eligibility: "eligible" });
+      expect(repository.accessibleBy.mock.calls.map(([, action]) => action)).toEqual(["update", "update"]);
+      expect(repository.updateBy).toHaveBeenCalledWith({ id: setting.id }, { failoverEnabled: true }, { returning: true });
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "DEPLOYMENT_FAILOVER_CHANGED",
+        dseq: DSEQ,
+        userId: user.id,
+        organizationId: setting.organizationId,
+        isEnabled: true
+      });
+    });
+
+    it.each(INELIGIBLE_CASES)("refuses to turn failover on: $eligibility", async ({ eligibility, status, wallet, setting }) => {
+      const { service, repository } = setup({ wallet, setting });
+
+      await expect(service.update(DSEQ, true)).rejects.toMatchObject({
+        status,
+        errorCode: "failover_unavailable",
+        data: { eligibility },
+        message: expect.stringMatching(/\w+/)
+      });
+      expect(repository.updateBy).not.toHaveBeenCalled();
+    });
+
+    it.each(INELIGIBLE_CASES)("still turns failover off: $eligibility", async ({ eligibility, wallet, setting }) => {
+      const { service } = setup({ wallet, setting: { ...setting, failoverEnabled: true } });
+
+      expect(await service.update(DSEQ, false)).toEqual({ isEnabled: false, eligibility });
+    });
+
+    it("answers not found for a deployment the caller can't update", async () => {
+      const { service, repository } = setup({ isMissing: true });
+
+      await expect(service.update(DSEQ, true)).rejects.toMatchObject({ status: 404 });
+      expect(repository.updateBy).not.toHaveBeenCalled();
+    });
+
+    it("answers not found when the deployment is gone by the time it is written", async () => {
+      const { service, repository, logger } = setup();
+      repository.updateBy.mockResolvedValue(undefined);
+
+      await expect(service.update(DSEQ, true)).rejects.toMatchObject({ status: 404, message: "Deployment not found" });
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+  });
+
+  function setup(input: { wallet?: WalletOverrides; setting?: Partial<DeploymentSettingsOutput>; isMissing?: boolean } = {}) {
+    const user = mock<UserOutput>({ id: faker.string.uuid() });
+    const wallet = createInitializedUserWallet({ isTrialing: false, ...input.wallet });
+    const setting = mock<DeploymentSettingsOutput>({
+      id: faker.string.uuid(),
+      organizationId: faker.string.uuid(),
+      dseq: DSEQ,
+      closed: false,
+      sdl: "version: '2.0'",
+      failoverEnabled: false,
+      ...input.setting
+    });
+    const walletReaderService = mock<WalletReaderService>();
+    walletReaderService.getReadableWalletByUserId.mockResolvedValue(wallet);
+    walletReaderService.getWalletByUserId.mockResolvedValue(wallet);
+    const repository = mock<DeploymentSettingRepository>();
+    repository.accessibleBy.mockReturnValue(repository);
+    repository.findOneOfWallet.mockResolvedValue(input.isMissing ? undefined : setting);
+    repository.updateBy.mockImplementation(async (_query, changes) => ({ ...setting, ...changes }) as never);
+    const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
+    const logger = mock<ReturnType<CreateLogger>>();
+    const service = new DeploymentFailoverService(walletReaderService, repository, authService, () => logger);
+
+    return { service, repository, logger, setting, wallet, user };
+  }
+});

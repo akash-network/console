@@ -44,6 +44,7 @@ import { deploymentSettingRouter } from "@src/deployment/routes/deployment-setti
 import { deploymentsRouter } from "@src/deployment/routes/deployments/deployments.router";
 import { getSDLSecretsContextRouter } from "@src/deployment/routes/get-sdl-secrets-context/get-sdl-secrets-context.router";
 import { leasesRouter } from "@src/deployment/routes/leases/leases.router";
+import { deploymentFailoverRouter } from "@src/failover";
 import { assistantConversationRouter, assistantPrivacyRouter, feedbackRouter } from "@src/feedback";
 import { appsRouter, gitDeploymentMachineCallbacksRouter, githubRouter } from "@src/git-deployment";
 import { gpuRouter } from "@src/gpu";
@@ -182,5 +183,6 @@ export const openApiHonoHandlers: OpenApiHonoHandler[] = [
   communityTemplatesRouter,
   appsRouter,
   githubRouter,
-  gitDeploymentMachineCallbacksRouter
+  gitDeploymentMachineCallbacksRouter,
+  deploymentFailoverRouter
 ];

@@ -1,0 +1,84 @@
+import assert from "http-assert";
+import createError from "http-errors";
+import { inject, singleton } from "tsyringe";
+
+import { AuthService } from "@src/auth/services/auth.service";
+import type { UserWalletOutput } from "@src/billing/repositories";
+import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { DeploymentSettingRepository, type DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import type { DeploymentFailoverResponse, FailoverEligibility } from "@src/failover/http-schemas/deployment-failover.schema";
+
+type DeploymentFailover = DeploymentFailoverResponse["data"];
+
+export const FAILOVER_UNAVAILABLE_ERROR_CODE = "failover_unavailable";
+
+const INELIGIBLE_MESSAGES: Record<Exclude<FailoverEligibility, "eligible">, string> = {
+  trial: "Failover is available once you add credits to your account",
+  reservation: "This deployment runs on a reservation, which is tied to one provider",
+  closed: "This deployment is closed",
+  no_definition: "Console has no definition for this deployment, so it can't start it on another provider"
+};
+
+@singleton()
+export class DeploymentFailoverService {
+  readonly #logger: ReturnType<CreateLogger>;
+
+  constructor(
+    private readonly walletReaderService: WalletReaderService,
+    private readonly deploymentSettingRepository: DeploymentSettingRepository,
+    private readonly authService: AuthService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.#logger = createLogger({ context: DeploymentFailoverService.name });
+  }
+
+  async get(dseq: string): Promise<DeploymentFailover> {
+    const wallet = await this.walletReaderService.getReadableWalletByUserId(this.authService.currentUser.id);
+    const setting = await this.#findSetting(wallet, dseq, "read");
+
+    return { isEnabled: setting.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
+  }
+
+  /** Turning it off is always allowed, so a deployment that stopped being eligible never stays opted in against its owner's wish. */
+  async update(dseq: string, isEnabled: boolean): Promise<DeploymentFailover> {
+    const { id: userId } = this.authService.currentUser;
+    const wallet = await this.walletReaderService.getWalletByUserId(userId);
+    const setting = await this.#findSetting(wallet, dseq, "update");
+    const eligibility = failoverEligibilityOf(wallet, setting);
+
+    if (isEnabled && eligibility !== "eligible") {
+      throw createError(eligibility === "trial" ? 402 : 409, INELIGIBLE_MESSAGES[eligibility], {
+        errorCode: FAILOVER_UNAVAILABLE_ERROR_CODE,
+        data: { eligibility }
+      });
+    }
+
+    const updated = await this.deploymentSettingRepository
+      .accessibleBy(this.authService.ability, "update")
+      .updateBy({ id: setting.id }, { failoverEnabled: isEnabled }, { returning: true });
+    assert(updated, 404, "Deployment not found");
+
+    this.#logger.info({ event: "DEPLOYMENT_FAILOVER_CHANGED", dseq, userId, organizationId: setting.organizationId, isEnabled });
+
+    return { isEnabled: updated.failoverEnabled, eligibility };
+  }
+
+  async #findSetting(wallet: UserWalletOutput, dseq: string, action: "read" | "update"): Promise<DeploymentSettingsOutput> {
+    const setting = await this.deploymentSettingRepository.accessibleBy(this.authService.ability, action).findOneOfWallet(wallet, dseq);
+    assert(setting, 404, "Deployment not found");
+
+    return setting;
+  }
+}
+
+export function failoverEligibilityOf(
+  wallet: Pick<UserWalletOutput, "isTrialing" | "reservationId">,
+  setting: Pick<DeploymentSettingsOutput, "closed" | "sdl">
+): FailoverEligibility {
+  if (setting.closed) return "closed";
+  if (wallet.reservationId) return "reservation";
+  if (wallet.isTrialing) return "trial";
+
+  return setting.sdl ? "eligible" : "no_definition";
+}
