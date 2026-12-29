@@ -3206,6 +3206,35 @@ describe(AddCreditsForm.name, () => {
       expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment went through.");
     });
 
+    it.each([
+      { order: "after a check saw the earlier one go through", answersWatcherFirst: true, charges: 1 },
+      { order: "before any check saw the earlier one go through", answersWatcherFirst: false, charges: 2 }
+    ])("sends $charges charge(s) when a stale read arrives $order", async ({ answersWatcherFirst, charges }) => {
+      const { confirmPayment, getCustomerTransactions, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      const settled = Promise.withResolvers<void>();
+      const stale = Promise.withResolvers<void>();
+      const answerWith = (status: string) => ({
+        transactions: [transaction({ status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })],
+        totalCount: 1,
+        hasMore: false
+      });
+      getCustomerTransactions
+        .mockImplementationOnce(() => settled.promise.then(() => answerWith("succeeded")))
+        .mockImplementationOnce(() => stale.promise.then(() => answerWith("created")));
+      const readsBefore = getCustomerTransactions.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await submitWithAmount("500");
+      expect(getCustomerTransactions).toHaveBeenCalledTimes(readsBefore + 2);
+
+      const [first, second] = answersWatcherFirst ? [settled, stale] : [stale, settled];
+      await act(async () => first.resolve());
+      await act(async () => second.resolve());
+
+      expect(confirmPayment).toHaveBeenCalledTimes(charges);
+    });
+
     it("takes another payment as its own charge once the unanswered one is known to have failed", async () => {
       const { confirmPayment, reportStatus } = await stopWaitingForCharge();
       reportStatus("failed");
@@ -3399,7 +3428,7 @@ describe(AddCreditsForm.name, () => {
       const reportStatus = (status: string, overrides?: Partial<BillingTransaction>) => {
         transactions = [transaction({ ...overrides, status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })];
       };
-      return { confirmPayment, reportStatus, answerCharge: chargeAnswer.resolve, refuseCharge: chargeAnswer.reject, unmount, input };
+      return { confirmPayment, getCustomerTransactions, reportStatus, answerCharge: chargeAnswer.resolve, refuseCharge: chargeAnswer.reject, unmount, input };
     }
 
     async function stopWaitingForCharge(overrides: Partial<SetupInput> = {}) {
