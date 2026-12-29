@@ -108,6 +108,34 @@ describe(AddCreditsForm.name, () => {
     expect(screen.getByTestId("first-purchase-bonus-alert")).toHaveTextContent("0");
   });
 
+  it("says choosing an amount is the next step until one is chosen", () => {
+    setup({ status: "idle", paymentMethods: [paymentMethod()] });
+
+    expect(screen.getByRole("button", { name: "Choose an amount to continue" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("custom-amount"), { target: { value: "20" } });
+
+    expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+  });
+
+  it("leaves an amount under the minimum to its own error", () => {
+    setup({ status: "idle", paymentMethods: [paymentMethod()] });
+
+    fireEvent.change(screen.getByLabelText("custom-amount"), { target: { value: "5" } });
+
+    expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Minimum amount is $20");
+  });
+
+  it.each([
+    { case: "states the smallest top-up itself", isSmallestTopUpStated: undefined, statements: 1 },
+    { case: "does not repeat a smallest top-up stated above it", isSmallestTopUpStated: true, statements: 0 }
+  ])("$case", ({ isSmallestTopUpStated, statements }) => {
+    setup({ status: "idle", isSmallestTopUpStated });
+
+    expect(screen.queryAllByText("The smallest top-up is $20")).toHaveLength(statements);
+  });
+
   it("pre-selects the default saved payment method", () => {
     setup({
       status: "idle",
@@ -441,7 +469,7 @@ describe(AddCreditsForm.name, () => {
   it("disables the submit button until an amount is chosen", () => {
     setup({ status: "success", clientSecret: "seti_secret" });
 
-    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Choose an amount to continue" })).toBeDisabled();
   });
 
   it("on submit: adds the payment method, charges via confirmPayment, and starts polling without calling onDone yet", async () => {
@@ -748,7 +776,7 @@ describe(AddCreditsForm.name, () => {
     });
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
+      fireEvent.submit(screen.getByRole("button", { name: "Choose an amount to continue" }).closest("form")!);
     });
 
     await waitFor(() => expect(addPaymentMethod).not.toHaveBeenCalled());
@@ -792,7 +820,7 @@ describe(AddCreditsForm.name, () => {
 
     fireEvent.change(screen.getByLabelText(/custom-amount/i), { target: { value: "30" } });
 
-    expect(screen.getByText(/minimum 50/)).toBeInTheDocument();
+    expect(screen.getByText("The smallest top-up is $50")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Minimum amount is $50");
     expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
 
@@ -1733,6 +1761,8 @@ describe(AddCreditsForm.name, () => {
 
   describe("when the bank refuses a card", () => {
     const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
+    const SECURITY_CODE_REFUSAL = { response: { status: 402, data: { code: "incorrect_cvc" } } };
+    const SECURITY_CODE_MESSAGE = "Your bank refused this card because its security code (CVC) didn't match.";
     const BANK_REFUSAL = { failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" } };
 
     it("moves a refused saved card off the default selection and says the bank refused it", async () => {
@@ -1960,6 +1990,83 @@ describe(AddCreditsForm.name, () => {
       expect(reset).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("tells the payer their card's security code didn't match and lets them enter the card again", async () => {
+      const mutate = vi.fn();
+      setup({
+        status: "idle",
+        mutate,
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter the card again with the right code, or use another payment method.");
+      expect(mutate).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Enter the card again" }));
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
+      expect(mutate).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't hold the refused security code against another saved card", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [
+          paymentMethod({ id: "pm_refused", isDefault: true }),
+          paymentMethod({ id: "pm_other", card: { brand: "mastercard", last4: "5555", exp_month: 12, exp_year: 2030, funding: "credit" } })
+        ]
+      });
+      await submitWithAmount("100");
+
+      fireEvent.click(screen.getByRole("button", { name: /5555/ }));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
+    });
+
+    it("still names the security code when a second refusal moves the payer to a new payment method", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.queryByText(BANK_REFUSED_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it("stops offering to enter the card again once the card is refused for another reason", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi
+          .fn()
+          .mockRejectedValueOnce(SECURITY_CODE_REFUSAL)
+          .mockRejectedValue({ response: { status: 500 } }),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Payment processing error. Please try again.");
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
     });
 
     it("moves off a saved card once the server reports its charge failed a second time", async () => {
@@ -3639,6 +3746,7 @@ describe(AddCreditsForm.name, () => {
     onProcessingChange?: (isProcessing: boolean) => void;
     context?: string;
     deploymentDailyCostUsd?: number;
+    isSmallestTopUpStated?: boolean;
     isTrialing?: boolean;
     isPolling?: boolean;
     lastOutcome?: ReturnType<typeof DEPENDENCIES.usePaymentPolling>["lastOutcome"];
@@ -3736,6 +3844,7 @@ describe(AddCreditsForm.name, () => {
         onProcessingChange={input.onProcessingChange}
         context={input.context}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}
+        isSmallestTopUpStated={input.isSmallestTopUpStated}
         dependencies={{
           AddCreditsAmountFields,
           AddCreditsNewPaymentMethodFields: makePaymentMethodFieldsMock().Mock,

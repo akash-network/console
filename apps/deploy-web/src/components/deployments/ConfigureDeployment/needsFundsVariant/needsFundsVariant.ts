@@ -2,6 +2,7 @@ import { type DepositShortfall, formatUsd } from "../depositShortfall/depositSho
 
 export type NeedsFundsVariant =
   | { name: "trial_unavailable" }
+  | { name: "trial_credit_held"; heldAmountUsd: number }
   | { name: "trial_credit_used_up" }
   | { name: "trial_credit_below_minimum"; availableAmountUsd: number; minimumDepositUsd: number }
   | { name: "not_enough_balance" };
@@ -11,13 +12,24 @@ type VariantInput = {
   isTrialUnavailable?: boolean;
   availableAmountUsd?: number;
   minimumDepositUsd?: number;
+  heldTrialCreditUsd?: number;
 };
 
-export function needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableAmountUsd, minimumDepositUsd }: VariantInput): NeedsFundsVariant {
+export function needsFundsVariantOf({
+  isTrialing,
+  isTrialUnavailable,
+  availableAmountUsd,
+  minimumDepositUsd,
+  heldTrialCreditUsd
+}: VariantInput): NeedsFundsVariant {
   if (isTrialUnavailable && !hasCredit(availableAmountUsd)) return { name: "trial_unavailable" };
   if (!isTrialing || availableAmountUsd === undefined) return { name: "not_enough_balance" };
-  if (displaysAsNoCredit(availableAmountUsd)) return { name: "trial_credit_used_up" };
-  if (minimumDepositUsd !== undefined && availableAmountUsd < minimumDepositUsd) {
+
+  const isUsedUp = displaysAsNoCredit(availableAmountUsd);
+  const isBelowMinimum = minimumDepositUsd !== undefined && availableAmountUsd < minimumDepositUsd;
+  if (heldTrialCreditUsd && (isUsedUp || isBelowMinimum)) return { name: "trial_credit_held", heldAmountUsd: heldTrialCreditUsd };
+  if (isUsedUp) return { name: "trial_credit_used_up" };
+  if (isBelowMinimum) {
     return { name: "trial_credit_below_minimum", availableAmountUsd, minimumDepositUsd };
   }
   return { name: "not_enough_balance" };
@@ -25,13 +37,19 @@ export function needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableA
 
 type FundsRefusal = { shortfall?: DepositShortfall; isTrialUnavailable?: true };
 
-type DeployFunds = { isTrialing: boolean; deployBalanceUsd?: number; minimumDepositUsd?: number };
+type DeployFunds = { isTrialing: boolean; deployBalanceUsd?: number; minimumDepositUsd?: number; heldTrialCreditUsd?: number };
 
 export function needsFundsVariantOfRefusal(
   { shortfall, isTrialUnavailable }: FundsRefusal,
-  { isTrialing, deployBalanceUsd, minimumDepositUsd }: DeployFunds
+  { isTrialing, deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd }: DeployFunds
 ): NeedsFundsVariant {
-  return needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableAmountUsd: shortfall?.availableAmountUsd ?? deployBalanceUsd, minimumDepositUsd });
+  return needsFundsVariantOf({
+    isTrialing,
+    isTrialUnavailable,
+    availableAmountUsd: shortfall?.availableAmountUsd ?? deployBalanceUsd,
+    minimumDepositUsd,
+    heldTrialCreditUsd
+  });
 }
 
 export function shortfallPropertiesOf({ shortfall }: FundsRefusal) {
@@ -42,7 +60,7 @@ function hasCredit(amountUsd: number | undefined): boolean {
   return amountUsd !== undefined && !displaysAsNoCredit(amountUsd);
 }
 
-function displaysAsNoCredit(amountUsd: number): boolean {
+export function displaysAsNoCredit(amountUsd: number): boolean {
   return formatUsd(Math.max(amountUsd, 0)) === formatUsd(0);
 }
 

@@ -228,6 +228,27 @@ describe(StripeErrorService.name, () => {
         expect(result).toHaveProperty("message", "Your card has insufficient funds");
       });
 
+      it.each([
+        ["code incorrect_cvc", { code: "incorrect_cvc", decline_code: undefined }],
+        ["code invalid_cvc", { code: "invalid_cvc", decline_code: undefined }],
+        ["decline code incorrect_cvc", { code: "card_declined", decline_code: "incorrect_cvc" }],
+        ["decline code invalid_cvc", { code: "card_declined", decline_code: "invalid_cvc" }]
+      ])("names the security code in the error code for %s", (_, codes) => {
+        const { service } = setup();
+
+        const result = service.toAppError(createStripeError("StripeCardError", { message: "Your card's security code is incorrect.", ...codes }), "payment");
+
+        expect(result).toMatchObject({ status: 402, errorCode: "incorrect_cvc" });
+      });
+
+      it("keeps the card details error code for an invalid card number", () => {
+        const { service } = setup();
+
+        const result = service.toAppError(createStripeError("StripeCardError", { message: "Invalid number", code: "invalid_number" }), "payment");
+
+        expect(result).toMatchObject({ status: 402, errorCode: "invalid_card_info" });
+      });
+
       it("should handle StripeCardError with unknown decline code", () => {
         const { service } = setup();
         const error = createStripeError("StripeCardError", {

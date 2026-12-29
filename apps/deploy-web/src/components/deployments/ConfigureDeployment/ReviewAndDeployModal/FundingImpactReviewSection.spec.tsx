@@ -89,17 +89,25 @@ describe("FundingImpactReviewSection", () => {
     expect(callout).toHaveTextContent("Visa **** 4242 is charged $100 for credits");
   });
 
-  it("sends the user to set up a card and auto top-up when no payment method is on file", async () => {
+  it("shows no label when the credits cover the deployment and no card is saved", () => {
     setup({ impact: visible({ state: "no-payment-method", cardLabel: null }) });
 
-    expect(screen.getByText("No payment method")).toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveTextContent(/^Escrow ~\$144 · available after \$56$/);
+  });
+
+  it("offers a card and auto top-up as optional when the credits cover the deployment", async () => {
+    setup({ impact: visible({ state: "no-payment-method", cardLabel: null }) });
+
     await userEvent.click(screen.getByRole("button", { name: /Escrow/ }));
 
-    expect(screen.getByText(/nothing is charged automatically/)).toBeInTheDocument();
+    expect(screen.getByText("Optional: add a card and turn on Auto Top-Up to keep this deployment funded when your credits run low.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/charged \$/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add Credits" })).not.toBeInTheDocument();
 
     const cta = screen.getByRole("link", { name: "Add Payment Method" });
+    expect(cta).toHaveClass("border-input");
+    expect(cta).not.toHaveClass("bg-primary");
     expect(cta).toHaveAttribute("href", UrlService.billing({ setupAutoTopUp: true }));
     expect(cta).toHaveAttribute("target", "_blank");
   });

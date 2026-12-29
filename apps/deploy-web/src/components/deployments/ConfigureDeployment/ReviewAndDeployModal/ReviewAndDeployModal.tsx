@@ -1,5 +1,5 @@
 "use client";
-import type { ComponentProps, FC } from "react";
+import type { ComponentProps, FC, ReactNode } from "react";
 import { useState } from "react";
 import {
   Badge,
@@ -15,6 +15,7 @@ import {
   Spinner
 } from "@akashnetwork/ui/components";
 import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useSnackbar } from "notistack";
 
 import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
@@ -29,6 +30,7 @@ import type { AppError, PlacementType } from "@src/types";
 import { parseBidId } from "@src/utils/bids/bidId";
 import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
+import { UrlService } from "@src/utils/urlUtils";
 import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { useDeploymentHasGpu } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
 import { formatUsd } from "../depositShortfall/depositShortfall";
@@ -61,6 +63,8 @@ interface Props {
   open: boolean;
   isDeploying: boolean;
   isDeployTakingLong: boolean;
+  /** False while a step of the deploy still runs in this page and would stop when it closes. */
+  continuesWithoutPage: boolean;
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
@@ -84,6 +88,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   open,
   isDeploying,
   isDeployTakingLong,
+  continuesWithoutPage,
   dseq,
   placements,
   selections,
@@ -134,6 +139,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const isRuntimeLimitIncomplete = isRuntimeLimitOffered && isRuntimeLimitOn && runtimeLimitHours === undefined;
   const fundingImpact = d.useFundingImpact({ rows, runtimeLimitHours: effectiveRuntimeLimitHours });
   const isCoveredByTrial = fundingImpact.kind === "visible" && fundingImpact.state === "trial";
+  const isCoveredWithoutCard = fundingImpact.kind === "visible" && fundingImpact.state === "no-payment-method" && !isIncludedInReservation;
   const trialShortfall = fundingImpact.kind === "visible" ? fundingImpact.trialShortfall : null;
   const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null, { needsCreditsForGpu });
   /**
@@ -208,7 +214,14 @@ export const ReviewAndDeployModal: FC<Props> = ({
 
         <DialogV2Body className="space-y-4">
           {needsCreditsForGpu && <GpuNeedsCreditsNotice />}
-          {isCoveredByTrial && !needsCreditsForGpu && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+          {isCoveredByTrial && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your free trial credit">
+              Confirming uses trial credit and needs no payment. Trial deployments close automatically after {fundingImpact.trialDurationHours} hours.
+            </CoverageNotice>
+          )}
+          {isCoveredWithoutCard && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your credits">You don&apos;t need a card to confirm.</CoverageNotice>
+          )}
           {trialShortfall && !needsCreditsForGpu && (
             <TrialShortfallNotice shortfall={trialShortfall} onAddCredits={() => openAddCredits(TRIAL_SHORTFALL_CREDITS_REQUEST)} />
           )}
@@ -276,7 +289,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
         </DialogV2Body>
 
         {isDeployTakingLong ? (
-          <TakingLongFooter onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
+          <TakingLongFooter continuesWithoutPage={continuesWithoutPage} onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
         ) : (
           <DialogV2Footer>
             <Button variant="ghost" onClick={goBack} disabled={updateSetting.isPending || isDeploying}>
@@ -384,25 +397,41 @@ function GpuNeedsCreditsNotice() {
   );
 }
 
-function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: number }) {
+function CoverageNotice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-lg border border-success/40 bg-success/5 p-4">
       <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
       <div className="space-y-1">
-        <p className="text-sm font-medium">Covered by your free trial credit</p>
-        <p className="text-sm text-muted-foreground">
-          Confirming uses trial credit and needs no payment. Trial deployments close automatically after {trialDurationHours} hours.
-        </p>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{children}</p>
       </div>
     </div>
   );
 }
 
-function TakingLongFooter({ onRetryDeploy, onBackToBids }: { onRetryDeploy: () => void; onBackToBids: () => void }) {
+function TakingLongFooter({
+  continuesWithoutPage,
+  onRetryDeploy,
+  onBackToBids
+}: {
+  continuesWithoutPage: boolean;
+  onRetryDeploy: () => void;
+  onBackToBids: () => void;
+}) {
   return (
     <DialogV2Footer className="sm:justify-between">
       <p role="status" className="self-center text-sm text-muted-foreground">
-        Taking longer than usual
+        {continuesWithoutPage ? (
+          <>
+            Still deploying. It keeps going if you leave this page, and you can follow it in{" "}
+            <Link href={UrlService.deploymentList()} className="underline">
+              Deployments
+            </Link>
+            .
+          </>
+        ) : (
+          "Still deploying. Keep this page open until it finishes."
+        )}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         <Button variant="ghost" onClick={onBackToBids}>

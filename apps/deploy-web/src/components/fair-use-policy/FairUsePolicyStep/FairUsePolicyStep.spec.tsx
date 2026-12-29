@@ -35,10 +35,24 @@ describe(FairUsePolicyStep.name, () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  function setup(input: { isAccepting: boolean }) {
+  it("says that accepting leads to a free first deployment", () => {
+    setup({ isAccepting: false });
+
+    expect(screen.getByRole("heading", { name: "Review and accept our Fair Use Policy to deploy your first app for free" })).toBeInTheDocument();
+  });
+
+  it.each([{ isOutOfCredit: true }, { isTrialUnavailable: true }])("promises no free deployment to an account that needs credits (%o)", input => {
+    setup({ isAccepting: false, ...input });
+
+    expect(screen.getByRole("heading", { name: "Review and accept our Fair Use Policy before you deploy on Akash Console" })).toBeInTheDocument();
+  });
+
+  function setup(input: { isAccepting: boolean; isOutOfCredit?: boolean; isTrialUnavailable?: boolean }) {
     const onAccept = vi.fn();
     const dependencies: typeof DEPENDENCIES = {
-      OnboardingHeader: () => <header data-testid="onboarding-header" />
+      OnboardingHeader: () => <header data-testid="onboarding-header" />,
+      useIsOutOfDeployCredit: () => input.isOutOfCredit ?? false,
+      useIsTrialUnavailable: () => input.isTrialUnavailable ?? false
     };
 
     render(<FairUsePolicyStep onAccept={onAccept} isAccepting={input.isAccepting} dependencies={dependencies} />);

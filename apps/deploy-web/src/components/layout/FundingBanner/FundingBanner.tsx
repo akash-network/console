@@ -2,11 +2,13 @@
 import { Banner } from "@akashnetwork/ui/components";
 import { usePathname, useRouter } from "next/navigation";
 
+import { formatUsd } from "@src/components/deployments/ConfigureDeployment/depositShortfall/depositShortfall";
 import { useGetStartedQuickPicks } from "@src/components/projects/GetStartedChecklist/useGetStartedQuickPicks";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
+import { useHeldTrialCredit } from "@src/hooks/useHeldTrialCredit/useHeldTrialCredit";
 import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
 
@@ -17,6 +19,7 @@ const DEPLOYMENT_CREATION_PATH = "/new-deployment";
 export const DEPENDENCIES = {
   useAddCredits,
   useIsOutOfDeployCredit,
+  useHeldTrialCredit,
   useWallet,
   useLeaseExistenceQuery,
   usePathname,
@@ -32,11 +35,23 @@ interface FundingBannerProps {
 
 export function FundingBanner({ dependencies: d = DEPENDENCIES }: FundingBannerProps) {
   const openAddCredits = d.useAddCredits();
-  const isTrialCreditUsedUp = d.useIsOutOfDeployCredit();
+  const isOutOfDeployCredit = d.useIsOutOfDeployCredit();
+  const heldTrialCreditUsd = d.useHeldTrialCredit();
   const { address, hasWallet } = d.useWallet();
   const leaseExistenceQuery = d.useLeaseExistenceQuery(address, { enabled: hasWallet && !!address, refetchOnMount: false });
 
-  if (isTrialCreditUsedUp) {
+  if (isOutOfDeployCredit && heldTrialCreditUsd) {
+    return (
+      <Banner variant="info">
+        <span>
+          <span className="font-semibold">{formatUsd(heldTrialCreditUsd)} of your free trial credit is held by your open deployments</span> · What they
+          don&apos;t spend comes back when you close them.
+        </span>
+      </Banner>
+    );
+  }
+
+  if (isOutOfDeployCredit) {
     return (
       <Banner
         variant="warning"

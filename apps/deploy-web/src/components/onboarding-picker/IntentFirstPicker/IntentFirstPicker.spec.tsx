@@ -26,6 +26,13 @@ describe(IntentFirstPicker.name, () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
+  it("points a trial user who isn't sure where to start to a free deployment that needs no card", () => {
+    setup({ isCoveredByTrial: true });
+
+    expect(screen.getByText("Not sure where to start? Deploy Hello world. It's free on your trial credit, with no card needed.")).toBeInTheDocument();
+    expect(screen.queryByText("Deploy your first app in one click, or pick where to start.")).not.toBeInTheDocument();
+  });
+
   it("offers deploying an app, connecting an agent or code and running an AI model", () => {
     setup({});
 
@@ -295,6 +302,7 @@ describe(IntentFirstPicker.name, () => {
   function setup(input: {
     searchParams?: string | null;
     isOutOfCredit?: boolean;
+    isCoveredByTrial?: boolean;
     maxCpu?: number;
     maxMemoryGi?: number;
     onRedeemCoupon?: () => void;
@@ -327,6 +335,7 @@ describe(IntentFirstPicker.name, () => {
     render(
       <IntentFirstPicker
         isOutOfCredit={input.isOutOfCredit ?? false}
+        isCoveredByTrial={input.isCoveredByTrial ?? false}
         onDeployTemplate={onDeployTemplate}
         onDeployImage={onDeployImage}
         onRedeemCoupon={input.onRedeemCoupon}

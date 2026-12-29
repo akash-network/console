@@ -79,7 +79,7 @@ export const DeploymentFlowProvider: FC<Props> = ({ intent, pendingCreate, child
   const isCreating = flow.phase === "creating" && !flow.isCreatingInBackground;
   const { isLeaseInFlight } = flow;
   const holdsUnleasedDeployment = isAwaitingLease(flow) && !flow.isCreatingInBackground && !isLeaseInFlight;
-  const keepsDeployingWithoutPage = isLeaseInFlight || flow.deploySucceeded || flow.autoLeasedDseq !== null;
+  const keepsDeployingWithoutPage = (isLeaseInFlight && !flow.isManifestOwedByPage) || flow.deploySucceeded || flow.autoLeasedDseq !== null;
   const { discard } = flow.actions;
   d.useWarnBeforeUnload(isCreating);
   d.useUnlockAppOnFirstCreate(flow.dseq ?? flow.autoLeasedDseq);

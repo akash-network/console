@@ -1,7 +1,7 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { describe, expect, it } from "vitest";
 
-import { canLeaseElsewhere, deployErrorKindOf } from "./deployErrorKind";
+import { canLeaseElsewhere, deployErrorKindOf, isLeaseOutcomeUnknown } from "./deployErrorKind";
 
 describe(deployErrorKindOf.name, () => {
   it.each([
@@ -18,7 +18,7 @@ describe(deployErrorKindOf.name, () => {
     expect(deployErrorKindOf(apiError(status, { code }))).toBe("timeout");
   });
 
-  it.each([408, 504])("reads a gateway that gave up with a %i and no error code as a timeout", status => {
+  it.each([408, 499, 504])("reads a gateway that gave up with a %i and no error code as a timeout", status => {
     expect(deployErrorKindOf(apiError(status, "<html>Gateway Timeout</html>"))).toBe("timeout");
   });
 
@@ -36,6 +36,26 @@ describe(deployErrorKindOf.name, () => {
 
   it("reads a failure the api never answered as unknown", () => {
     expect(deployErrorKindOf(new TypeError("Failed to fetch"))).toBe("unknown");
+  });
+});
+
+describe(isLeaseOutcomeUnknown.name, () => {
+  it.each([408, 499, 504])("leaves the outcome open when a gateway cut the request off with a %i", status => {
+    expect(isLeaseOutcomeUnknown(apiError(status, '{"error":"Proxy error"}'))).toBe(true);
+  });
+
+  it("leaves the outcome open while the transaction may still land", () => {
+    expect(isLeaseOutcomeUnknown(apiError(504, { code: "tx_outcome_unknown" }))).toBe(true);
+  });
+
+  it.each([
+    ["the api answers a gateway's status with its own code", apiError(504, { code: "provider_unreachable" })],
+    ["the transaction expired before it landed", apiError(502, { code: "tx_not_included" })],
+    ["the api refused the lease", apiError(400, { code: "bad_request" })],
+    ["the api failed without a code", apiError(500, "Internal Server Error")],
+    ["the request never reached the api", Object.assign(new TypeError("Failed to fetch"), { status: 504 })]
+  ])("takes the failure as final when %s", (_, cause) => {
+    expect(isLeaseOutcomeUnknown(cause)).toBe(false);
   });
 });
 

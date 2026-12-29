@@ -3,6 +3,7 @@
 import * as amplitude from "@amplitude/analytics-browser";
 import { sessionReplayPlugin } from "@amplitude/plugin-session-replay-browser";
 
+import { createLinkTokenRedactionPlugin } from "./link-token-redaction.plugin";
 import { createMarketplacePageTitlePlugin } from "./marketplace-page-title.plugin";
 
 declare global {
@@ -174,6 +175,7 @@ export type AnalyticsEvent =
   | "cancel_during_create"
   | "close_deployment_failed"
   | "deploy_failed"
+  | "deploy_slow"
   | "review_deploy_opened"
   | "review_deploy_confirmed"
   | "review_deploy_dismissed"
@@ -435,6 +437,7 @@ export class AnalyticsService {
     const { serverUrl } = this.options.amplitude;
     const initOptions = serverUrl ? { serverUrl } : undefined;
 
+    this.amplitudeClient.add(createLinkTokenRedactionPlugin());
     const sessionReplayTracking = sessionReplayPlugin();
     this.amplitudeClient.add(sessionReplayTracking);
     this.amplitudeClient.add(createStaticDeploymentPageViewPlugin());

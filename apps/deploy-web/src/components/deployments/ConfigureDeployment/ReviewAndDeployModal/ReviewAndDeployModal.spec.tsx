@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { PlacementType } from "@src/types";
 import { MAX_RUNTIME_LIMIT_HOURS, MAX_RUNTIME_LIMIT_INCREMENT_HOURS } from "@src/utils/runtimeLimitUtils";
+import { UrlService } from "@src/utils/urlUtils";
 import type { DEPENDENCIES } from "./ReviewAndDeployModal";
 import { ReviewAndDeployModal } from "./ReviewAndDeployModal";
 import type { FundingImpact } from "./useFundingImpact";
@@ -192,6 +193,29 @@ describe(ReviewAndDeployModal.name, () => {
     }
   );
 
+  it("tells a user without a card up front that their credits cover the deployment", () => {
+    setup({ fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+
+    expect(screen.getByText("Covered by your credits")).toBeInTheDocument();
+    expect(screen.getByText("You don't need a card to confirm.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm and deploy/i })).toBeEnabled();
+  });
+
+  it.each(["funded", "crosses-threshold", "trial", "not-enough-available"] as const)("does not mention a missing card when the funding state is %s", state => {
+    setup({ fundingImpact: visibleFundingImpact({ state }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("leaves credits out of a deploy the reservation pays for", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("does not claim credit coverage for a GPU that needs credits added first", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
   it("does not claim trial coverage while the funding impact is unknown", () => {
     setup({ fundingImpact: { kind: "loading" } });
     expect(screen.queryByText("Covered by your free trial credit")).not.toBeInTheDocument();
@@ -276,10 +300,23 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.getByRole("button", { name: /back to marketplace/i })).toBeDisabled();
   });
 
-  it("tells the user a deploy is taking longer than usual and offers a retry and a way back to the bids instead of the pending deploy", () => {
+  it("tells the user a sent deploy goes on without the page and where to follow it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. It keeps going if you leave this page, and you can follow it in Deployments.$/);
+    expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", UrlService.deploymentList());
+  });
+
+  it("asks the user to stay on the page while a step of the deploy still depends on it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: false });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. Keep this page open until it finishes.$/);
+    expect(screen.queryByRole("link", { name: "Deployments" })).not.toBeInTheDocument();
+  });
+
+  it("offers a retry and a way back to the bids instead of the pending deploy once a deploy takes long", () => {
     setup({ isDeploying: true, isDeployTakingLong: true });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Taking longer than usual");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Back to bids" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Deploying…" })).not.toBeInTheDocument();
@@ -514,6 +551,7 @@ describe(ReviewAndDeployModal.name, () => {
     onBackToBids?: () => void;
     isDeploying?: boolean;
     isDeployTakingLong?: boolean;
+    continuesWithoutPage?: boolean;
     runtimeLimitHours?: number;
     storedRuntimeLimitHours?: number;
     isStoredSettingLoading?: boolean;
@@ -603,6 +641,7 @@ describe(ReviewAndDeployModal.name, () => {
         open
         isDeploying={input.isDeploying ?? false}
         isDeployTakingLong={input.isDeployTakingLong ?? false}
+        continuesWithoutPage={input.continuesWithoutPage ?? false}
         dseq="55"
         placements={[mock<PlacementType>({ id: "p1", name: "placement-1", regions: [] })]}
         selections={input.selections ?? { p1: "akash1a/55/1/2" }}

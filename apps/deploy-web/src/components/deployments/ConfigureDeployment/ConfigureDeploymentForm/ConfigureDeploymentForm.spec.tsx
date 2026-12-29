@@ -516,6 +516,22 @@ describe(ConfigureDeploymentForm.name, () => {
       expect(DeployProgressOverlay).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { case: "goes on without the page once its lease was sent", isLeaseInFlight: true, isManifestOwedByPage: false, continuesWithoutPage: true },
+      { case: "needs the page before its lease is sent", isLeaseInFlight: false, isManifestOwedByPage: false, continuesWithoutPage: false },
+      { case: "needs the page while only the page can send the manifest", isLeaseInFlight: true, isManifestOwedByPage: true, continuesWithoutPage: false }
+    ])("tells the review that a deploy taking long $case", ({ isLeaseInFlight, isManifestOwedByPage, continuesWithoutPage }) => {
+      const { ReviewAndDeployModal } = setup({
+        initialSdl: undefined,
+        phase: "deploying",
+        isDeployTakingLong: true,
+        isLeaseInFlight,
+        isManifestOwedByPage
+      });
+
+      expect(ReviewAndDeployModal).toHaveBeenLastCalledWith(expect.objectContaining({ continuesWithoutPage }), expect.anything());
+    });
+
     it("sends the deploy again from the form values when the user retries a deploy taking long", async () => {
       const { flow, analyticsService, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
 
@@ -664,6 +680,42 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  describe("opening balance notice", () => {
+    it("is on the page as soon as the setup opens", () => {
+      setup({ initialSdl: undefined });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("stays on the page when bids could not be requested for another reason than funds", () => {
+      setup({ initialSdl: undefined, phase: "error", flowError: { message: "Invalid SDL", kind: "create" } });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("gives way to the refusal, so the same shortfall is never told twice", () => {
+      setup({
+        initialSdl: undefined,
+        phase: "error",
+        flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } }
+      });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Add credits to deploy");
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { moment: "bids are being requested", input: { phase: "creating" } },
+      { moment: "the deployment exists, since its deposit is already paid", input: { phase: "error", dseq: "123" } },
+      { moment: "a cancelled deployment is still returning its deposit", input: { pendingClose: { dseq: "123", failed: false } } },
+      { moment: "the deploy is paid by a reservation's wallet", input: { reservationId: "res-1" } }
+    ] as const)("is left out while $moment", ({ input }) => {
+      setup({ initialSdl: undefined, ...input });
+
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+  });
+
   it("explains the refusal with the api's reason when it reports no amounts, so a trial gpu refusal reads correctly too", () => {
     const message = "GPU interconnect not available on free trial: Add funds to unlock GPU interconnect";
     const { analyticsService } = setup({
@@ -681,6 +733,20 @@ describe(ConfigureDeploymentForm.name, () => {
       context: "configure_quotes_needs_funds",
       variant: "not_enough_balance"
     });
+  });
+
+  it("tells a trial whose credit is held by its open deployments so, rather than that it is used up", () => {
+    const { analyticsService } = setup({
+      initialSdl: undefined,
+      phase: "error",
+      flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } },
+      isTrialing: true,
+      minimumDepositUsd: 0.5,
+      heldTrialCreditUsd: 0.98
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is held by your open deployments");
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", expect.objectContaining({ variant: "trial_credit_held" }));
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -1910,6 +1976,8 @@ describe(ConfigureDeploymentForm.name, () => {
     isDeployedInBackground?: boolean;
     showsDeployProgress?: boolean;
     isDeployTakingLong?: boolean;
+    isLeaseInFlight?: boolean;
+    isManifestOwedByPage?: boolean;
     flowError?: FlowError;
     noBidsReceived?: boolean;
     vm?: boolean;
@@ -1927,10 +1995,12 @@ describe(ConfigureDeploymentForm.name, () => {
     isTrialing?: boolean;
     deployBalanceUsd?: number;
     minimumDepositUsd?: number;
+    heldTrialCreditUsd?: number;
     reviewFundingState?: FundingImpactState;
     reviewNeedsCreditsForGpu?: boolean;
     templateSource?: TemplateSource;
     dseq?: string;
+    reservationId?: string;
   }) {
     const ConfigureWorkspace = vi.fn(input.Workspace ?? (() => <div data-testid="workspace-mock" />));
     const enqueueSnackbar = vi.fn();
@@ -2003,6 +2073,8 @@ describe(ConfigureDeploymentForm.name, () => {
         isDeployedInBackground: input.isDeployedInBackground ?? false,
         showsDeployProgress: input.showsDeployProgress ?? false,
         isDeployTakingLong: input.isDeployTakingLong ?? false,
+        isLeaseInFlight: input.isLeaseInFlight ?? false,
+        isManifestOwedByPage: input.isManifestOwedByPage ?? false,
         noBidsReceived: input.noBidsReceived ?? false,
         pendingClose: input.pendingClose ?? null,
         recommendedBidIds: input.recommendedBidIds ?? [],
@@ -2017,6 +2089,7 @@ describe(ConfigureDeploymentForm.name, () => {
     const useRecommendedProviders = vi.fn<typeof DEPENDENCIES.useRecommendedProviders>(() => ({ rememberUserPick }));
     const dependencies: typeof DEPENDENCIES = {
       NeedsFundsAlert,
+      OpeningBalanceNotice: () => <div data-testid="opening-balance-notice" />,
       ProjectBudgetRefusal: vi.fn(() => <></>),
       Layout: vi.fn(({ children }) => <div data-testid="layout-mock">{children}</div>) as never,
       NextSeo: vi.fn(() => null) as never,
@@ -2043,6 +2116,7 @@ describe(ConfigureDeploymentForm.name, () => {
       useAddCredits: () => openAddCredits,
       useWallet: walletWith(input.isTrialing ?? false),
       useWalletBalance: walletBalanceWith(input.deployBalanceUsd),
+      useHeldTrialCredit: () => input.heldTrialCreditUsd,
       useDeploymentFundingConfigQuery: fundingConfigQueryWith(input.minimumDepositUsd)
     };
 
@@ -2057,7 +2131,8 @@ describe(ConfigureDeploymentForm.name, () => {
           draftId: input.draftId,
           vm: input.vm ?? false,
           exampleImage: input.exampleImage,
-          gpu: input.gpu
+          gpu: input.gpu,
+          reservationId: input.reservationId
         }}
         flow={flow}
         templateSource={input.templateSource}

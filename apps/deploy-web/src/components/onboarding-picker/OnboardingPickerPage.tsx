@@ -64,6 +64,7 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
   const isTrialUnavailable = d.useIsTrialUnavailable();
   const needsCreditsToDeploy = isOutOfCredit || isTrialUnavailable;
   const { isActivating, isSlow } = d.useTrialActivation();
+  const isCoveredByTrial = !needsCreditsToDeploy && (isTrialing || isActivating);
   const [queuedDeploy, setQueuedDeploy] = useState<QueuedDeploy | null>(null);
   const isTrialSettled = hasWallet || isTrialUnavailable;
   const markAutoDeployStart = d.useMarkAutoDeployStart();
@@ -182,6 +183,7 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
             )}
             <d.IntentFirstPicker
               isOutOfCredit={needsCreditsToDeploy}
+              isCoveredByTrial={isCoveredByTrial}
               onDeployTemplate={deployTemplate}
               onDeployImage={deployCustomImage}
               onRedeemCoupon={showHackathonEntry ? openHackathonCoupon : undefined}

@@ -43,6 +43,7 @@ import { useManagedWallet } from "@src/hooks/useManagedWallet";
 import { useUser } from "@src/hooks/useUser";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { usePaymentMethodsQuery, usePaymentMutations, useRecentPaymentRefusalsQuery, useRefreshPaymentMethods, useSetupIntentMutation } from "@src/queries";
+import type { StripeErrorInfo } from "@src/utils/stripeErrorHandler";
 import { handleStripeError } from "@src/utils/stripeErrorHandler";
 import type { UnansweredStage } from "./UnansweredPaymentNotices/UnansweredPaymentNotices";
 import { EarlierPaymentNotice, SlowPaymentNotice } from "./UnansweredPaymentNotices/UnansweredPaymentNotices";
@@ -74,6 +75,10 @@ const SPENT_SETUP_INTENT_CODE = "setup_intent_unexpected_state";
 const MS_PER_MINUTE = 60_000;
 
 const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
+
+const BANK_REFUSAL: StripeErrorInfo = { message: BANK_REFUSED_MESSAGE };
+
+const SECURITY_CODE_REFUSAL_CODE = "incorrect_cvc";
 
 const PAYMENT_IN_PROGRESS_CODE = "payment_in_progress";
 
@@ -130,6 +135,7 @@ interface AddCreditsFormProps {
   onProcessingChange?: (isProcessing: boolean) => void;
   context?: string;
   deploymentDailyCostUsd?: number;
+  isSmallestTopUpStated?: boolean;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -187,7 +193,14 @@ interface PendingCharge {
  * saved payment method instead of re-confirming a consumed intent. Each charge
  * carries a replay-safe idempotency key managed by useTopUpAttemptKey.
  */
-export function AddCreditsForm({ onDone, onProcessingChange, context, deploymentDailyCostUsd, dependencies: d = DEPENDENCIES }: AddCreditsFormProps) {
+export function AddCreditsForm({
+  onDone,
+  onProcessingChange,
+  context,
+  deploymentDailyCostUsd,
+  isSmallestTopUpStated,
+  dependencies: d = DEPENDENCIES
+}: AddCreditsFormProps) {
   const { data: setupIntent, mutate: createSetupIntent, status: setupIntentStatus, reset: resetSetupIntent } = d.useSetupIntentMutation();
   const { user } = d.useUser();
   const { pollForPayment, isPolling, lastOutcome } = d.usePaymentPolling();
@@ -213,6 +226,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const [charge, setCharge] = useState<PendingCharge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorAction, setErrorAction] = useState<string | null>(null);
+  const [isSecurityCodeRefused, setIsSecurityCodeRefused] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletMethod, setWalletMethod] = useState<{ paymentMethodId: string; type: string } | null>(null);
@@ -269,6 +283,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   });
   const isEarlierPaymentUncheckable = isOrganizationUnavailable && !!user?.id && !!attempt.getUnresolved(user.id)?.sentAt;
   const isAwaitingPayer = isLoadingOrganization || isEarlierPaymentUncheckable;
+  const canPayOnceAmountIsChosen =
+    !isBusy && !isPaused && !isAwaitingPayer && !isLoadingMethods && (isNewCard ? paymentFormLoad.status === "ready" : selectedMethodId !== undefined);
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;
   const pendingWalletType = pendingWallet?.type;
@@ -423,6 +439,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     const paymentRun = ++paymentRunRef.current;
     setError(null);
     setErrorAction(null);
+    setIsSecurityCodeRefused(false);
     setIsProcessing(true);
 
     if (isAnotherPayment(user.id, wallet) && (await earlier.holdsAnotherPayment())) {
@@ -539,18 +556,21 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     refreshRecentRefusals();
   }, [refreshPaymentMethods, refreshRecentRefusals]);
 
-  const moveOffRefusedMethod = useCallback(() => {
-    finalizeFailure(BANK_REFUSED_MESSAGE);
-    leadWithNewPaymentMethod();
-  }, [finalizeFailure, leadWithNewPaymentMethod]);
+  const moveOffRefusedMethod = useCallback(
+    ({ message, userAction }: StripeErrorInfo = BANK_REFUSAL) => {
+      finalizeFailure(message, userAction);
+      leadWithNewPaymentMethod();
+    },
+    [finalizeFailure, leadWithNewPaymentMethod]
+  );
 
   const failRefusedCharge = useCallback(
-    (paymentMethodId: string, message: string, userAction?: string | null) => {
+    (paymentMethodId: string, refusal: StripeErrorInfo, repeatedRefusal?: StripeErrorInfo) => {
       refreshRecentRefusals();
       if (refusals.record(paymentMethodId) >= REFUSALS_PER_PAYMENT_METHOD) {
-        moveOffRefusedMethod();
+        moveOffRefusedMethod(repeatedRefusal);
       } else {
-        finalizeFailure(message, userAction);
+        finalizeFailure(refusal.message, refusal.userAction);
       }
     },
     [refusals, refreshRecentRefusals, moveOffRefusedMethod, finalizeFailure]
@@ -570,7 +590,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       trackThreeDSecureCompleted("failed");
       trackPaymentFailed(pending?.analytics ?? null, "three_d_secure");
       if (pending && isDecline) {
-        failRefusedCharge(pending.paymentMethodId, message);
+        failRefusedCharge(pending.paymentMethodId, { message });
       } else {
         finalizeFailure(message);
       }
@@ -624,7 +644,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
         }
 
         trackPaymentFailed(pending.analytics, "charge_declined");
-        failRefusedCharge(pending.paymentMethodId, "Payment failed. Please try again.");
+        failRefusedCharge(pending.paymentMethodId, { message: "Payment failed. Please try again." });
       } catch (err) {
         if (paymentRun !== paymentRunRef.current) return;
         setWaitingOn(null);
@@ -657,8 +677,11 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
         }
 
         const stripeError = d.handleStripeError(err);
-        if (details.httpStatus === 402) {
-          failRefusedCharge(pending.paymentMethodId, stripeError.message, stripeError.userAction);
+        if (details.errorCode === SECURITY_CODE_REFUSAL_CODE) {
+          failRefusedCharge(pending.paymentMethodId, stripeError, stripeError);
+          setIsSecurityCodeRefused(true);
+        } else if (details.httpStatus === 402) {
+          failRefusedCharge(pending.paymentMethodId, stripeError);
         } else {
           finalizeFailure(stripeError.message, stripeError.userAction);
         }
@@ -786,11 +809,16 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       }
       setSelectedMethodId(methodId);
       const method = methodId === NEW_CARD ? undefined : paymentMethods?.find(candidate => candidate.id === methodId);
+      if (method && isSecurityCodeRefused) {
+        setError(null);
+        setErrorAction(null);
+        setIsSecurityCodeRefused(false);
+      }
       if (method) {
         analyticsService.track("add_credits_payment_method_selected", { category: "billing", type: toPaymentMethodType(method.type) });
       }
     },
-    [resetSetupIntent, paymentMethods, analyticsService]
+    [resetSetupIntent, paymentMethods, isSecurityCodeRefused, analyticsService]
   );
 
   const trackAmountSelected = useCallback(
@@ -891,6 +919,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             value={amountInput}
             onChange={setAmountInput}
             minAmount={topUpMinAmountUsd}
+            isSmallestTopUpStated={isSmallestTopUpStated}
             error={amountError}
             onAmountCommit={trackAmountSelected}
             deploymentDailyCostUsd={deploymentDailyCostUsd}
@@ -1030,6 +1059,11 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
                 <span className="block font-medium">{error}</span>
                 {errorAction && <span className="mt-1 block text-sm">{errorAction}</span>}
               </AlertDescription>
+              {isSecurityCodeRefused && !isNewCard && (
+                <Button type="button" variant="outline" onClick={() => changeSelectedMethod(NEW_CARD)} className="mt-2">
+                  Enter the card again
+                </Button>
+              )}
             </Alert>
           )}
 
@@ -1039,21 +1073,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             </Alert>
           )}
 
-          <LoadingButton
-            type="submit"
-            className="w-full"
-            loading={isProcessing}
-            disabled={
-              isBusy ||
-              isPaused ||
-              isAwaitingPayer ||
-              amount < topUpMinAmountUsd ||
-              isLoadingMethods ||
-              (!isNewCard && selectedMethodId === undefined) ||
-              (isNewCard && paymentFormLoad.status !== "ready")
-            }
-          >
-            {isPaymentFormLoading || isPaymentFormSlow ? "Loading card form…" : "Purchase Credits"}
+          <LoadingButton type="submit" className="w-full" loading={isProcessing} disabled={!canPayOnceAmountIsChosen || amount < topUpMinAmountUsd}>
+            {isPaymentFormPending ? "Loading card form…" : canPayOnceAmountIsChosen && amount <= 0 ? "Choose an amount to continue" : "Purchase Credits"}
           </LoadingButton>
         </fieldset>
 

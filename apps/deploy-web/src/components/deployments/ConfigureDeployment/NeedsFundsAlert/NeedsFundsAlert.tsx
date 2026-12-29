@@ -50,6 +50,11 @@ function copyOf(variant: NeedsFundsVariant, balanceDescription: string) {
         title: "Your free trial credit is used up",
         description: "Add credits to deploy. Your deployment carries on from here once they land."
       };
+    case "trial_credit_held":
+      return {
+        title: "Your free trial credit is held by your open deployments",
+        description: `They hold ${formatUsd(variant.heldAmountUsd)} of it, and what they don't spend comes back when you close them. Add credits to deploy without closing one.`
+      };
     case "trial_credit_below_minimum":
       return {
         title: "Your free trial credit is below the deployment minimum",
