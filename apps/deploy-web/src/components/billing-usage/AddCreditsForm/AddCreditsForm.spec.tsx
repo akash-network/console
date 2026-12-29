@@ -1744,6 +1744,8 @@ describe(AddCreditsForm.name, () => {
 
   describe("when the bank refuses a card", () => {
     const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
+    const SECURITY_CODE_REFUSAL = { response: { status: 402, data: { code: "incorrect_cvc" } } };
+    const SECURITY_CODE_MESSAGE = "Your bank refused this card because its security code (CVC) didn't match.";
     const BANK_REFUSAL = { failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" } };
 
     it("moves a refused saved card off the default selection and says the bank refused it", async () => {
@@ -1971,6 +1973,83 @@ describe(AddCreditsForm.name, () => {
       expect(reset).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("tells the payer their card's security code didn't match and lets them enter the card again", async () => {
+      const mutate = vi.fn();
+      setup({
+        status: "idle",
+        mutate,
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter the card again with the right code, or use another payment method.");
+      expect(mutate).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Enter the card again" }));
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
+      expect(mutate).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't hold the refused security code against another saved card", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [
+          paymentMethod({ id: "pm_refused", isDefault: true }),
+          paymentMethod({ id: "pm_other", card: { brand: "mastercard", last4: "5555", exp_month: 12, exp_year: 2030, funding: "credit" } })
+        ]
+      });
+      await submitWithAmount("100");
+
+      fireEvent.click(screen.getByRole("button", { name: /5555/ }));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
+    });
+
+    it("still names the security code when a second refusal moves the payer to a new payment method", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(SECURITY_CODE_MESSAGE);
+      expect(screen.queryByText(BANK_REFUSED_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it("stops offering to enter the card again once the card is refused for another reason", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi
+          .fn()
+          .mockRejectedValueOnce(SECURITY_CODE_REFUSAL)
+          .mockRejectedValue({ response: { status: 500 } }),
+        handleStripeError,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Payment processing error. Please try again.");
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
     });
 
     it("moves off a saved card once the server reports its charge failed a second time", async () => {

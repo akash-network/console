@@ -333,8 +333,8 @@ export class StripeErrorService {
       errorCode = "insufficient_funds";
     } else if (error.code === "expired_card" || error.decline_code === "expired_card") {
       errorCode = "card_expired";
-    } else if (error.code === "incorrect_cvc" || error.decline_code === "incorrect_cvc") {
-      errorCode = "invalid_card_info";
+    } else if ([error.code, error.decline_code].some(code => code === "incorrect_cvc" || code === "invalid_cvc")) {
+      errorCode = "incorrect_cvc";
     } else if (error.code === "invalid_number" || error.decline_code === "incorrect_number") {
       errorCode = "invalid_card_info";
     }
