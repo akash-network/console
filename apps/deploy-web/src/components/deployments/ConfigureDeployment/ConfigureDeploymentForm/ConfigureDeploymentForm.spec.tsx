@@ -664,6 +664,42 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  describe("opening balance notice", () => {
+    it("is on the page as soon as the setup opens", () => {
+      setup({ initialSdl: undefined });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("stays on the page when bids could not be requested for another reason than funds", () => {
+      setup({ initialSdl: undefined, phase: "error", flowError: { message: "Invalid SDL", kind: "create" } });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("gives way to the refusal, so the same shortfall is never told twice", () => {
+      setup({
+        initialSdl: undefined,
+        phase: "error",
+        flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } }
+      });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Add credits to deploy");
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { moment: "bids are being requested", input: { phase: "creating" } },
+      { moment: "the deployment exists, since its deposit is already paid", input: { phase: "error", dseq: "123" } },
+      { moment: "a cancelled deployment is still returning its deposit", input: { pendingClose: { dseq: "123", failed: false } } },
+      { moment: "the deploy is paid by a reservation's wallet", input: { reservationId: "res-1" } }
+    ] as const)("is left out while $moment", ({ input }) => {
+      setup({ initialSdl: undefined, ...input });
+
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+  });
+
   it("explains the refusal with the api's reason when it reports no amounts, so a trial gpu refusal reads correctly too", () => {
     const message = "GPU interconnect not available on free trial: Add funds to unlock GPU interconnect";
     const { analyticsService } = setup({
@@ -1931,6 +1967,7 @@ describe(ConfigureDeploymentForm.name, () => {
     reviewNeedsCreditsForGpu?: boolean;
     templateSource?: TemplateSource;
     dseq?: string;
+    reservationId?: string;
   }) {
     const ConfigureWorkspace = vi.fn(input.Workspace ?? (() => <div data-testid="workspace-mock" />));
     const enqueueSnackbar = vi.fn();
@@ -2017,6 +2054,7 @@ describe(ConfigureDeploymentForm.name, () => {
     const useRecommendedProviders = vi.fn<typeof DEPENDENCIES.useRecommendedProviders>(() => ({ rememberUserPick }));
     const dependencies: typeof DEPENDENCIES = {
       NeedsFundsAlert,
+      OpeningBalanceNotice: () => <div data-testid="opening-balance-notice" />,
       ProjectBudgetRefusal: vi.fn(() => <></>),
       Layout: vi.fn(({ children }) => <div data-testid="layout-mock">{children}</div>) as never,
       NextSeo: vi.fn(() => null) as never,
@@ -2057,7 +2095,8 @@ describe(ConfigureDeploymentForm.name, () => {
           draftId: input.draftId,
           vm: input.vm ?? false,
           exampleImage: input.exampleImage,
-          gpu: input.gpu
+          gpu: input.gpu,
+          reservationId: input.reservationId
         }}
         flow={flow}
         templateSource={input.templateSource}

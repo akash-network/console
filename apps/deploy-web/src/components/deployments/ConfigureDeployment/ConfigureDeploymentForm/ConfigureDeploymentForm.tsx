@@ -37,6 +37,7 @@ import { InheritedSecretsProvider } from "../InheritedSecretsProvider/InheritedS
 import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
 import type { NeedsFundsVariant } from "../needsFundsVariant/needsFundsVariant";
 import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "../needsFundsVariant/needsFundsVariant";
+import { OpeningBalanceNotice } from "../OpeningBalanceNotice/OpeningBalanceNotice";
 import { PlacementManagerProvider } from "../PlacementManagerProvider/PlacementManagerProvider";
 import { ReviewAndDeployModal } from "../ReviewAndDeployModal/ReviewAndDeployModal";
 import type { FundingImpactState } from "../ReviewAndDeployModal/useFundingImpact";
@@ -55,6 +56,7 @@ import { useSyncLogCollectors } from "../useSyncLogCollectors/useSyncLogCollecto
 
 export const DEPENDENCIES = {
   NeedsFundsAlert,
+  OpeningBalanceNotice,
   ProjectBudgetRefusal,
   Layout,
   NextSeo,
@@ -514,6 +516,8 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     analyticsService.track("configure_reset_confirmed", { category: "deployments" });
     applyImportedState(withUnsetYesNoAnswered(getInitialState(startingSdl, intent), askedValues));
   }, [analyticsService, applyImportedState, startingSdl, intent, askedValues]);
+  /** A deployment holds its own deposit until its close lands, so only a setup without one can be short of it. */
+  const isBeforeDeposit = !flow.dseq && !flow.pendingClose && (flow.phase === "configuring" || flow.phase === "error");
   /** The review stays up, its deploy pending, until the api has the deploy, and comes back once that takes too long, which also keeps Edit and Leave out of reach. */
   const isHandingOffDeploy = flow.phase === "deploying" && (!flow.showsDeployProgress || flow.isDeployTakingLong);
   const variablesCard = templateSource && (
@@ -536,6 +540,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
             <div className="relative flex min-h-0 flex-1 flex-col">
               {importChanges.length > 0 && <d.SdlImportChangesBanner changes={importChanges} onDismiss={() => setImportChanges([])} />}
               <d.ConfigureDeployTargetChip />
+              {isBeforeDeposit && !shownFundsRefusal && !intent.reservationId && <d.OpeningBalanceNotice />}
               {shownFundsRefusal && (
                 <div className="px-4 pt-4 sm:px-6">
                   <d.NeedsFundsAlert
