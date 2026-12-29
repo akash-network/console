@@ -1,0 +1,118 @@
+import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { singleton } from "tsyringe";
+
+import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
+import { OrgScopedRepository } from "@src/core/repositories/org-scoped.repository";
+import { TxService } from "@src/core/services";
+import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { FailoverOutcome, FailoverStatus } from "@src/failover/model-schemas";
+
+type Table = ApiPgTables["DeploymentFailovers"];
+export type DeploymentFailoverInput = Partial<Table["$inferInsert"]>;
+export type DeploymentFailoverOutput = Table["$inferSelect"];
+
+type NewFailover = Pick<
+  Table["$inferInsert"],
+  | "walletId"
+  | "organizationId"
+  | "userId"
+  | "owner"
+  | "dseq"
+  | "gseq"
+  | "reason"
+  | "status"
+  | "outcome"
+  | "finishedAt"
+  | "fromProvider"
+  | "fromOseq"
+  | "fromPrice"
+>;
+
+type DeploymentKey = { owner: string; dseq: string };
+
+export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "status" | "outcome" | "fromOseq">;
+
+type FailoverProgress = Partial<Pick<DeploymentFailoverOutput, "toProvider" | "toOseq" | "toPrice" | "chosenAt" | "bidsRequestedAt" | "excludedProviders">>;
+
+@singleton()
+export class DeploymentFailoverRepository extends OrgScopedRepository<Table, DeploymentFailoverInput, DeploymentFailoverOutput> {
+  constructor(
+    @InjectPg() protected readonly pg: ApiPgDatabase,
+    @InjectPgTable("DeploymentFailovers") protected readonly table: Table,
+    protected readonly txManager: TxService,
+    protected readonly executionContextService: ExecutionContextService
+  ) {
+    super(pg, table, txManager, executionContextService, "DeploymentFailover", "DeploymentFailovers");
+  }
+
+  protected newInstance() {
+    return new DeploymentFailoverRepository(this.pg, this.table, this.txManager, this.executionContextService) as this;
+  }
+
+  /** Undefined when the placement is already moving, so two sweeps that see the same loss start one move. */
+  async start(failover: NewFailover): Promise<DeploymentFailoverOutput | undefined> {
+    const [row] = await this.cursor.insert(this.table).values(failover).onConflictDoNothing().returning();
+
+    return row;
+  }
+
+  async findMoving(id: string): Promise<DeploymentFailoverOutput | undefined> {
+    return await this.findOneBy({ id, status: "moving" });
+  }
+
+  async saveProgress(id: string, progress: FailoverProgress): Promise<DeploymentFailoverOutput> {
+    const [row] = await this.cursor
+      .update(this.table)
+      .set({ ...progress, updatedAt: sql`now()` })
+      .where(and(eq(this.table.id, id), isNull(this.table.finishedAt)))
+      .returning();
+    if (!row) throw new Error(`Failover ${id} is already finished`);
+
+    return row;
+  }
+
+  /** Undefined when another run finished it first, so what follows a finished move happens once. */
+  async finish(
+    id: string,
+    { status, outcome = null }: { status: Exclude<FailoverStatus, "moving">; outcome?: FailoverOutcome | null }
+  ): Promise<DeploymentFailoverOutput | undefined> {
+    const [row] = await this.cursor
+      .update(this.table)
+      .set({ status, outcome, finishedAt: sql`now()`, updatedAt: sql`now()` })
+      .where(and(eq(this.table.id, id), isNull(this.table.finishedAt)))
+      .returning();
+
+    return row;
+  }
+
+  async findAllMoving(): Promise<DeploymentFailoverOutput[]> {
+    return await this.cursor.select().from(this.table).where(eq(this.table.status, "moving"));
+  }
+
+  /** The newest move of each placement of these deployments. */
+  async findLatestOf(deployments: DeploymentKey[]): Promise<LatestFailover[]> {
+    if (!deployments.length) return [];
+
+    const { owner, dseq, gseq, status, outcome, fromOseq, createdAt } = this.table;
+
+    return await this.cursor
+      .selectDistinctOn([owner, dseq, gseq], { owner, dseq, gseq, status, outcome, fromOseq })
+      .from(this.table)
+      .where(
+        inArray(
+          sql`(${owner}, ${dseq})`,
+          deployments.map(deployment => sql`(${deployment.owner}, ${deployment.dseq})`)
+        )
+      )
+      .orderBy(owner, dseq, gseq, desc(createdAt));
+  }
+
+  async countMovedSince({ owner, dseq }: DeploymentKey, since: Date): Promise<number> {
+    const [row] = await this.cursor
+      .select({ count: count() })
+      .from(this.table)
+      .where(and(eq(this.table.owner, owner), eq(this.table.dseq, dseq), eq(this.table.status, "moved"), gt(this.table.finishedAt, since)));
+
+    return row.count;
+  }
+}

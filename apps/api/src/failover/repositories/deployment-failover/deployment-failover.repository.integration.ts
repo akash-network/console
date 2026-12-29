@@ -1,0 +1,110 @@
+import { subHours, subMinutes } from "date-fns";
+import { container } from "tsyringe";
+import { describe, expect, it } from "vitest";
+
+import { DeploymentFailoverRepository } from "./deployment-failover.repository";
+
+import { createAkashAddress } from "@test/seeders/akash-address.seeder";
+import { seedDeploymentFailover } from "@test/seeders/db/deployment-failover.seeder";
+import { createDseq } from "@test/seeders/db/deployment-setting.seeder";
+import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
+
+const FROM = { fromOseq: 1, fromPrice: { denom: "uact", amount: "10" } };
+
+describe(DeploymentFailoverRepository.name, () => {
+  it("starts one move per placement however many sweeps see the same loss", async () => {
+    const { repository, newFailover } = await setup();
+
+    const started = await Promise.all(Array.from({ length: 4 }, () => repository.start(newFailover)));
+
+    expect(started.filter(Boolean)).toHaveLength(1);
+    expect(started.find(Boolean)).toMatchObject({ status: "moving", excludedProviders: [], finishedAt: null });
+  });
+
+  it("starts another placement of the same deployment alongside", async () => {
+    const { repository, newFailover } = await setup();
+    await repository.start(newFailover);
+
+    expect(await repository.start({ ...newFailover, gseq: 2 })).toBeDefined();
+  });
+
+  it("starts a placement again once its earlier move is over", async () => {
+    const { repository, newFailover } = await setup();
+    const first = await repository.start(newFailover);
+    await repository.finish(first!.id, { status: "moved" });
+
+    expect(await repository.start(newFailover)).toMatchObject({ status: "moving" });
+  });
+
+  it("finishes a move once and changes it no further", async () => {
+    const { repository, newFailover } = await setup();
+    const { id } = (await repository.start(newFailover))!;
+
+    expect(await repository.saveProgress(id, { toProvider: "akash1new", excludedProviders: ["akash1old"] })).toMatchObject({
+      toProvider: "akash1new",
+      excludedProviders: ["akash1old"]
+    });
+    expect(await repository.finish(id, { status: "cancelled", outcome: "provider_back" })).toMatchObject({
+      status: "cancelled",
+      outcome: "provider_back",
+      finishedAt: expect.any(Date)
+    });
+    expect(await repository.finish(id, { status: "moved" })).toBeUndefined();
+    await expect(repository.saveProgress(id, { toProvider: "akash1later" })).rejects.toThrow("already finished");
+    expect(await repository.findMoving(id)).toBeUndefined();
+  });
+
+  it("finds moves under way and none that are over", async () => {
+    const { repository, seed } = await setup();
+    const moving = await seed({ status: "moving" });
+    const over = await seed({ status: "moved", finishedAt: new Date() });
+
+    const ids = (await repository.findAllMoving()).map(({ id }) => id);
+
+    expect(await repository.findMoving(moving.id)).toMatchObject({ id: moving.id });
+    expect(ids).toContain(moving.id);
+    expect(ids).not.toContain(over.id);
+  });
+
+  it("finds the newest move of each placement of exactly the deployments asked for", async () => {
+    const { repository, seed, owner } = await setup();
+    const [dseq, otherDseq] = [createDseq(), createDseq()];
+    await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 2) });
+    await seed({ dseq, status: "failed", outcome: "no_provider", fromOseq: 3, createdAt: subHours(new Date(), 1) });
+    await seed({ dseq, gseq: 2, status: "cancelled", outcome: "turned_off" });
+    await seed({ dseq: otherDseq });
+    await seed({ dseq, owner: createAkashAddress() });
+
+    expect(await repository.findLatestOf([{ owner, dseq }])).toEqual([
+      { owner, dseq, gseq: 1, status: "failed", outcome: "no_provider", fromOseq: 3 },
+      { owner, dseq, gseq: 2, status: "cancelled", outcome: "turned_off", fromOseq: 1 }
+    ]);
+    expect(await repository.findLatestOf([])).toEqual([]);
+  });
+
+  it("counts only the deployment's own moves that landed since the given time", async () => {
+    const { repository, seed, owner } = await setup();
+    const dseq = createDseq();
+    const recently = subMinutes(new Date(), 5);
+    await seed({ dseq, status: "moved", finishedAt: recently });
+    await seed({ dseq, gseq: 2, status: "moved", finishedAt: recently });
+    await seed({ dseq, status: "failed", finishedAt: recently });
+    await seed({ dseq, status: "moved", finishedAt: subHours(new Date(), 25) });
+    await seed({ dseq: createDseq(), status: "moved", finishedAt: recently });
+    await seed({ dseq, owner: createAkashAddress(), status: "moved", finishedAt: recently });
+
+    expect(await repository.countMovedSince({ owner, dseq }, subHours(new Date(), 24))).toBe(2);
+  });
+
+  async function setup() {
+    const { wallet, user, address: owner } = await seedUserWithWallet();
+    const tenant = { walletId: wallet.id, organizationId: wallet.organizationId!, owner };
+
+    return {
+      repository: container.resolve(DeploymentFailoverRepository),
+      owner,
+      newFailover: { ...tenant, ...FROM, userId: user.id, dseq: createDseq(), gseq: 1, reason: "lease_lost" as const, fromProvider: createAkashAddress() },
+      seed: async (overrides: Partial<Parameters<typeof seedDeploymentFailover>[0]>) => await seedDeploymentFailover({ ...tenant, ...overrides })
+    };
+  }
+});

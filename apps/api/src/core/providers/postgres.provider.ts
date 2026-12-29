@@ -16,6 +16,7 @@ import type { AppInitializer } from "@src/core/providers/app-initializer";
 import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializer";
 import * as dashboardSchemas from "@src/dashboard/model-schemas";
 import * as deploymentSchemas from "@src/deployment/model-schemas";
+import * as failoverSchemas from "@src/failover/model-schemas";
 import * as feedbackSchemas from "@src/feedback/model-schemas";
 import * as gitDeploymentSchemas from "@src/git-deployment/model-schemas";
 import * as gpuSchemas from "@src/gpu/model-schemas";
@@ -86,6 +87,7 @@ const schema = {
   ...dashboardSchemas,
   ...gitDeploymentSchemas,
   ...cloudflareSchemas,
+  ...failoverSchemas,
   ...yearRecapSchemas
 };
 const getDrizzleOptions = (config: Pick<CoreConfig, "SQL_LOG_FORMAT">) => ({
