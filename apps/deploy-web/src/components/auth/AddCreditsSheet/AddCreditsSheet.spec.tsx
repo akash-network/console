@@ -75,6 +75,37 @@ describe(AddCreditsSheet.name, () => {
     expect(dependencies.AddCreditsTabs.mock.lastCall?.[0]).toMatchObject({ isSmallestTopUpStated });
   });
 
+  describe("when no provider can host the configuration it was opened from", () => {
+    const UNHOSTABLE_NOTICE = /No provider can host your configuration right now/;
+
+    it("says so before the user pays, with the purchase still available", () => {
+      const { dependencies } = setup({ open: true, isUnhostable: true });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(UNHOSTABLE_NOTICE);
+      expect(dependencies.AddCreditsTabs).toHaveBeenCalled();
+    });
+
+    it("drops the notice once the credits are bought", () => {
+      const { purchase } = setup({ open: true, isUnhostable: true });
+
+      purchase(20);
+
+      expect(screen.queryByText(UNHOSTABLE_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("leaves the notice out for a member who can't add credits", () => {
+      setup({ open: true, isUnhostable: true, canManageBilling: false });
+
+      expect(screen.queryByText(UNHOSTABLE_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("says nothing while a provider fits", () => {
+      setup({ open: true, trialGpu: {} });
+
+      expect(screen.queryByText(UNHOSTABLE_NOTICE)).not.toBeInTheDocument();
+    });
+  });
+
   it("drops the GPU price once the credits are bought", () => {
     const TrialGpuOffer = () => <p>GPU price</p>;
     const { purchase } = setup({ open: true, trialGpu: {}, dependencies: { TrialGpuOffer } });
@@ -221,6 +252,12 @@ describe(AddCreditsSheet.name, () => {
     const { analyticsService } = setup({ open: true, context: "skip-trial" });
 
     expect(analyticsService.track).toHaveBeenCalledWith("add_credits_opened", { category: "billing", context: "skip-trial" });
+  });
+
+  it("tracks whether the sheet opened for a configuration no provider can host", () => {
+    const { analyticsService } = setup({ open: true, context: "trial_gpu_locked", isUnhostable: true });
+
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_opened", { category: "billing", context: "trial_gpu_locked", isUnhostable: true });
   });
 
   it("leaves tracking the purchase to the purchase form when the tabs report completion", () => {
@@ -517,6 +554,7 @@ describe(AddCreditsSheet.name, () => {
     apiKeys?: { data?: ApiKeyResponse[]; isSuccess?: boolean; isError?: boolean };
     canManageBilling?: boolean;
     trialGpu?: { hourlyPriceUsd?: number; isGpuOnlyPrice?: boolean };
+    isUnhostable?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const analyticsService = mock<AnalyticsService>();
@@ -559,6 +597,7 @@ describe(AddCreditsSheet.name, () => {
         suggestFirstDeployment={input.suggestFirstDeployment}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}
         trialGpu={input.trialGpu}
+        isUnhostable={input.isUnhostable}
         dependencies={dependencies}
       />
     );
