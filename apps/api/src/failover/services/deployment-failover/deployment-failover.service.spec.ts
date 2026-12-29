@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput } from "@src/billing/repositories";
+import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
@@ -96,6 +97,20 @@ describe(DeploymentFailoverService.name, () => {
       expect(repository.updateBy).not.toHaveBeenCalled();
     });
 
+    it("answers not found for a deployment that is also filed in a project the caller can't reach", async () => {
+      const { service, repository, signerService, wallet } = setup({ isOutsideProjectScope: true });
+
+      await expect(service.get(DSEQ)).rejects.toMatchObject({ status: 404 });
+      await expect(service.update(DSEQ, true)).rejects.toMatchObject({ status: 404 });
+      await expect(service.update(DSEQ, false)).rejects.toMatchObject({ status: 404 });
+      expect(signerService.isDeploymentInProjectScope.mock.calls).toEqual([
+        [wallet, DSEQ, "read"],
+        [wallet, DSEQ, "update"],
+        [wallet, DSEQ, "update"]
+      ]);
+      expect(repository.updateBy).not.toHaveBeenCalled();
+    });
+
     it("turns failover off without asking the chain", async () => {
       const { service, deploymentReaderService } = setup({ setting: { failoverEnabled: true } });
       deploymentReaderService.findListedByOwnerAndDseq.mockRejectedValue(new Error("chain is down"));
@@ -112,7 +127,15 @@ describe(DeploymentFailoverService.name, () => {
     });
   });
 
-  function setup(input: { wallet?: WalletOverrides; setting?: Partial<DeploymentSettingsOutput>; isMissing?: boolean; isOwnedByAnotherWallet?: boolean } = {}) {
+  function setup(
+    input: {
+      wallet?: WalletOverrides;
+      setting?: Partial<DeploymentSettingsOutput>;
+      isMissing?: boolean;
+      isOwnedByAnotherWallet?: boolean;
+      isOutsideProjectScope?: boolean;
+    } = {}
+  ) {
     const user = mock<UserOutput>({ id: faker.string.uuid() });
     const wallet = createInitializedUserWallet({ isTrialing: false, ...input.wallet });
     const setting = mock<DeploymentSettingsOutput>({
@@ -137,10 +160,12 @@ describe(DeploymentFailoverService.name, () => {
         ? mock<NonNullable<Awaited<ReturnType<DeploymentReaderService["findListedByOwnerAndDseq"]>>>>()
         : null
     );
+    const signerService = mock<ManagedSignerService>();
+    signerService.isDeploymentInProjectScope.mockResolvedValue(!input.isOutsideProjectScope);
     const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
     const logger = mock<ReturnType<CreateLogger>>();
-    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, authService, () => logger);
+    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, signerService, authService, () => logger);
 
-    return { service, repository, deploymentReaderService, logger, setting, wallet, user };
+    return { service, repository, deploymentReaderService, signerService, logger, setting, wallet, user };
   }
 });
