@@ -3201,20 +3201,36 @@ describe(useDeploymentFlow.name, () => {
       });
 
       it.each([
-        {
-          case: "needs the page after the api left the transaction undecided, since only the page still sends the manifest",
-          unanswered: UNDECIDED,
-          isOwed: true
-        },
-        { case: "goes on without the page after a cut-off request, which the api still finishes", unanswered: CUT_OFF, isOwed: false }
-      ])("$case", async ({ unanswered, isOwed }) => {
+        { case: "was cut off, which can hide that the api left it undecided", unanswered: CUT_OFF },
+        { case: "left its transaction undecided", unanswered: UNDECIDED }
+      ])("needs the page to send the manifest after a request that $case", async ({ unanswered }) => {
         vi.useFakeTimers();
         try {
           const { result, chain } = await renderCutOffDeploy({ unanswered });
-          expect(result.current.isManifestOwedByPage).toBe(isOwed);
+          expect(result.current.isManifestOwedByPage).toBe(true);
 
           chain.leases = [leaseOf({})];
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
+          expect(result.current.isManifestOwedByPage).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("no longer counts a lease as in flight when the retry that replaced a cut-off deploy fails before sending one", async () => {
+        vi.useFakeTimers();
+        try {
+          const patchDeployment = mockMutation();
+          const { result } = await renderCutOffDeploy({ patchDeployment, servicesPatchBetween: () => ({}) });
+          expect(result.current.isLeaseInFlight).toBe(true);
+          patchDeployment.mutate.mockImplementation((_args, options) => options?.onError?.(new Error("refused")));
+
+          await act(async () => result.current.actions.deploy("sdl", { secrets: { API_KEY: "x" } }));
+          await act(async () => vi.advanceTimersByTimeAsync(10_000));
+
+          expect(patchDeployment.mutate).toHaveBeenCalledOnce();
+          expect(result.current.phase).toBe("quoting");
+          expect(result.current.isLeaseInFlight).toBe(false);
           expect(result.current.isManifestOwedByPage).toBe(false);
         } finally {
           vi.useRealTimers();
@@ -3347,7 +3363,8 @@ describe(useDeploymentFlow.name, () => {
         { case: "an earlier lease that had already failed", before: [leaseActivity("failed")], after: [leaseActivity("failed")] },
         { case: "another deployment's failed lease", before: [], after: [leaseActivity("failed", { meta: { dseq: "777" } })] },
         { case: "a failed update of the deployment", before: [], after: [leaseActivity("failed", { type: "deployment_update" })] },
-        { case: "its own lease still pending", before: [], after: [leaseActivity("pending")] }
+        { case: "its own lease still pending", before: [], after: [leaseActivity("pending")] },
+        { case: "an earlier lease that only failed after this one was sent", before: [leaseActivity("pending")], after: [leaseActivity("failed")] }
       ])("does not count $case as this deploy failing", async ({ before, after }) => {
         vi.useFakeTimers();
         try {
@@ -3501,6 +3518,8 @@ describe(useDeploymentFlow.name, () => {
         activities?: Activity[];
         activitiesBeforeAnswer?: Activity[];
         unanswered?: ApiError;
+        patchDeployment?: ReturnType<typeof mockMutation>;
+        servicesPatchBetween?: NonNullable<Parameters<typeof renderFlow>[0]>["servicesPatchBetween"];
       }) {
         const chain = { leases: input.leases ?? [], isUnreadable: input.isUnreadable ?? false };
         const feed = { activities: input.activities };
@@ -3511,7 +3530,8 @@ describe(useDeploymentFlow.name, () => {
             return { data: { deployment: { id: { owner: "akash1owner" } }, leases: chain.leases } };
           })
         );
-        const flow = await renderDeployingFlow({ getDeployment, feed, otherBidId: input.otherBidId });
+        const { otherBidId, patchDeployment, servicesPatchBetween } = input;
+        const flow = await renderDeployingFlow({ getDeployment, feed, otherBidId, patchDeployment, servicesPatchBetween });
         act(() => vi.advanceTimersByTime(30_000));
         if (input.activitiesBeforeAnswer) {
           feed.activities = input.activitiesBeforeAnswer;

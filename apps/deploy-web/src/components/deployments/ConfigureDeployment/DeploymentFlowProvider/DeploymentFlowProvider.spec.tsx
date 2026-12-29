@@ -134,6 +134,7 @@ describe(DeploymentFlowProvider.name, () => {
   it.each([
     ["nothing has been sent to lease it", {}, false],
     ["its lease is in flight", { phase: "deploying", isLeaseInFlight: true }, true],
+    ["only the page can send its lease's manifest", { phase: "deploying", isLeaseInFlight: true, isManifestOwedByPage: true }, false],
     ["it got its lease", { phase: "deploying", deploySucceeded: true }, true],
     ["the api took the whole one-click deploy on", { phase: "creating", autoLeasedDseq: "1234" }, true]
   ] as const)("tells its descendants whether the deployment keeps going without the page once %s", (_, state, keepsDeployingWithoutPage) => {
@@ -228,7 +229,15 @@ describe(DeploymentFlowProvider.name, () => {
     state: Partial<
       Pick<
         DeploymentFlow,
-        "phase" | "deploySucceeded" | "isCreatingInBackground" | "isDeployedInBackground" | "dseq" | "pendingClose" | "isLeaseInFlight" | "autoLeasedDseq"
+        | "phase"
+        | "deploySucceeded"
+        | "isCreatingInBackground"
+        | "isDeployedInBackground"
+        | "dseq"
+        | "pendingClose"
+        | "isLeaseInFlight"
+        | "isManifestOwedByPage"
+        | "autoLeasedDseq"
       >
     >
   ): DeploymentFlow {
@@ -236,6 +245,7 @@ describe(DeploymentFlowProvider.name, () => {
       isCreatingInBackground: false,
       isDeployedInBackground: false,
       isLeaseInFlight: false,
+      isManifestOwedByPage: false,
       deploySucceeded: false,
       dseq: null,
       pendingClose: null,

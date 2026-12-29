@@ -35,7 +35,7 @@ import { isWalletProvisioning, WALLET_PROVISIONING_ERROR_CODE, walletProvisionin
 import { aggregateDeploymentResources } from "../DeploymentResourceSummary/deploymentResources";
 import type { DepositShortfall } from "../depositShortfall/depositShortfall";
 import { extractDepositShortfall, isBalanceTopUpPending, isTrialUnavailable } from "../depositShortfall/depositShortfall";
-import { canLeaseElsewhere, deployErrorKindOf, isLeaseOutcomeUnknown, isTxOutcomeUnknown } from "./deployErrorKind";
+import { canLeaseElsewhere, deployErrorKindOf, isLeaseOutcomeUnknown } from "./deployErrorKind";
 import type { BidStrategy, DeploymentIntent } from "./deploymentIntent";
 
 export type DeploymentFlowPhase = "configuring" | "creating" | "quoting" | "deploying" | "error";
@@ -89,7 +89,7 @@ export interface DeploymentFlowState {
   isCreatingInBackground: boolean;
   /** True from sending the lease request until its outcome is known; the api finishes a lease it has been sent even once the page is gone. */
   isLeaseInFlight: boolean;
-  /** True while the api has given up on a lease that may still land, so its manifest is only sent if this page stays open to do it. */
+  /** True while a lease request ended without an answer, since the api may have given up before the manifest and only this page would then send it. */
   isManifestOwedByPage: boolean;
   /** The one-click deploy the api took on to create, match and lease by itself, which this page holds no dseq of and so can never close. */
   autoLeasedDseq: string | null;
@@ -509,6 +509,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const clearDeploymentState = useCallback(function clearDeploymentState() {
     deployAttemptRef.current += 1;
     setIsLeaseInFlight(false);
+    setIsManifestOwedByPage(false);
     setIsAwaitingLeaseHandoff(false);
     setDseq(null);
     setSelections({});
@@ -1028,6 +1029,11 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         analyticsService.track(event, properties);
       }
 
+      function stopFollowingLease() {
+        setIsManifestOwedByPage(false);
+        setIsLeaseInFlight(false);
+      }
+
       function refuseDeploy(stage: DeployFailureStage, message: string) {
         trackDeployFailed(stage);
         setDeployError({ message });
@@ -1070,6 +1076,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       const deployEvents = deployEventsOf(attempt, activeDseq, dependencies.deploymentResourcesFromSdl(sdl));
       const attemptNumber = ++deployAttemptRef.current;
       const isReplaced = () => attemptNumber !== deployAttemptRef.current;
+      if (isManifestOwedByPage) stopFollowingLease();
       setDeployError(undefined);
       setDeploySucceeded(false);
       setShowsDeployProgress(false);
@@ -1134,7 +1141,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
        */
       function submitLease({ followsUnanswered }: { followsUnanswered: boolean }) {
         if (isReplaced()) return;
-        const earlierFailureIds = failedLeaseActivityIds();
+        const earlierActivityIds = leaseActivities().map(({ id }) => id);
         setIsManifestOwedByPage(false);
         const lease = keepsStoredReference ? { leases } : { manifest: activeManifest, leases };
         forgetEarlierOutcomes("lease_create", activeDseq);
@@ -1158,8 +1165,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
             onError: function followOrFailDeploy(cause: unknown) {
               if (!isReplaced() && followsUnanswered && isLeaseOutcomeUnknown(cause)) {
                 setIsAwaitingLeaseHandoff(false);
-                setIsManifestOwedByPage(isTxOutcomeUnknown(cause));
-                void followUnansweredLease(cause, earlierFailureIds);
+                setIsManifestOwedByPage(true);
+                void followUnansweredLease(cause, earlierActivityIds);
                 return;
               }
               setIsLeaseInFlight(false);
@@ -1179,14 +1186,12 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         );
       }
 
-      function failedLeaseActivityIds() {
-        return (activitiesRef.current ?? [])
-          .filter(({ type, status, meta }) => type === "lease_create" && status === "failed" && meta.dseq === activeDseq)
-          .map(({ id }) => id);
+      function leaseActivities() {
+        return (activitiesRef.current ?? []).filter(({ type, meta }) => type === "lease_create" && meta.dseq === activeDseq);
       }
 
       /** The activity host already tells why a lease failed in the feed, so only a lease that never got there is explained here. */
-      async function followUnansweredLease(cause: unknown, earlierFailureIds: string[]) {
+      async function followUnansweredLease(cause: unknown, earlierActivityIds: string[]) {
         const giveUpAt = Date.now() + MAX_UNANSWERED_LEASE_WAIT_MS;
 
         while (!isReplaced()) {
@@ -1198,10 +1203,10 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
             return;
           }
 
-          const hasFailedInFeed = failedLeaseActivityIds().some(id => !earlierFailureIds.includes(id));
+          const hasFailedInFeed = leaseActivities().some(({ id, status }) => status === "failed" && !earlierActivityIds.includes(id));
           const hasRunOutOfTime = !!deployment && Date.now() >= giveUpAt;
           if (hasFailedInFeed || hasRunOutOfTime) {
-            setIsLeaseInFlight(false);
+            stopFollowingLease();
             trackDeployFailed("lease_create", cause);
             if (!hasFailedInFeed) setDeployError({ message: LEASE_NEVER_CREATED_MESSAGE });
             setPhase("quoting");
@@ -1298,7 +1303,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       markOutcomeHandled,
       api,
       settingsId,
-      holdActivityEvents
+      holdActivityEvents,
+      isManifestOwedByPage
     ]
   );
 

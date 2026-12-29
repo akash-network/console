@@ -31,16 +31,12 @@ export function deployErrorKindOf(cause: unknown): DeployErrorKind {
   return "chain_error";
 }
 
-/** The api sends no manifest once it answers this, even when the lease lands later. */
-export function isTxOutcomeUnknown(cause: unknown): boolean {
-  return isApiError(cause) && extractApiErrorCode(cause) === TX_OUTCOME_UNKNOWN;
-}
-
 /** The api finishes a lease request whose connection was cut, so neither a cut nor an undecided transaction says that no lease lands. */
 export function isLeaseOutcomeUnknown(cause: unknown): boolean {
   if (!isApiError(cause)) return false;
 
-  return isTxOutcomeUnknown(cause) || (extractApiErrorCode(cause) === null && TIMEOUT_STATUSES.has(cause.status));
+  const code = extractApiErrorCode(cause);
+  return code === TX_OUTCOME_UNKNOWN || (code === null && TIMEOUT_STATUSES.has(cause.status));
 }
 
 /** Another provider is safe to lease only once the api has ruled out this lease landing, or the two leases could both land. */
