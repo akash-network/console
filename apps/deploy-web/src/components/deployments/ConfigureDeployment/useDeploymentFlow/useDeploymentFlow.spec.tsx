@@ -3150,6 +3150,7 @@ describe(useDeploymentFlow.name, () => {
 
     describe("when the lease request is cut off before the api answers", () => {
       const CUT_OFF = new ApiError(499, '{"error":"Proxy error"}', "POST /v1/leases → 499");
+      const UNDECIDED = new ApiError(504, { code: "tx_outcome_unknown", message: "Your request is still being processed." }, "undecided");
 
       it("keeps the deploy in progress while no lease shows up, so a lease still on its way is not reported as failed", async () => {
         vi.useFakeTimers();
@@ -3168,13 +3169,23 @@ describe(useDeploymentFlow.name, () => {
         }
       });
 
-      it("finishes the deploy as usual once its lease shows up", async () => {
+      it.each([
+        { case: "was cut off", unanswered: CUT_OFF },
+        { case: "left its transaction undecided", unanswered: UNDECIDED }
+      ])("sends the lease again once it shows up after a request that $case, so its manifest goes out before the deploy is done", async ({ unanswered }) => {
         vi.useFakeTimers();
         try {
-          const { result, chain, analyticsService, router, markOutcomeHandled } = await renderCutOffDeploy({});
+          const { result, lease, chain, analyticsService, router, markOutcomeHandled } = await renderCutOffDeploy({ unanswered });
           chain.leases = [leaseOf({})];
 
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+          expect(lease.calls).toHaveLength(2);
+          expect(lease.calls[1].args).toEqual(lease.calls[0].args);
+          expect(result.current.deploySucceeded).toBe(false);
+          expect(result.current.isLeaseInFlight).toBe(true);
+
+          act(() => lease.calls[1].options.onSuccess?.(deployedResult("akash1owner")));
 
           expect(result.current.deploySucceeded).toBe(true);
           expect(result.current.isLeaseInFlight).toBe(false);
@@ -3189,6 +3200,44 @@ describe(useDeploymentFlow.name, () => {
         }
       });
 
+      it("fails the deploy when its lease landed but the provider never got the manifest", async () => {
+        vi.useFakeTimers();
+        try {
+          const { result, lease, chain, analyticsService } = await renderCutOffDeploy({});
+          chain.leases = [leaseOf({})];
+          await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+          act(() =>
+            lease.calls[1].options.onError?.(new ApiError(502, { code: "manifest_not_delivered", message: "The provider did not receive it" }, "refused"))
+          );
+
+          expect(result.current.phase).toBe("quoting");
+          expect(result.current.isLeaseInFlight).toBe(false);
+          expect(result.current.deployError?.message).toBe("The provider did not receive it");
+          expect(failuresReportedBy(analyticsService)).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("sends a lease that showed up only once more, and fails when that is cut off too", async () => {
+        vi.useFakeTimers();
+        try {
+          const { result, lease, chain, analyticsService } = await renderCutOffDeploy({});
+          chain.leases = [leaseOf({})];
+          await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+          act(() => lease.calls[1].options.onError?.(CUT_OFF));
+          await act(async () => vi.advanceTimersByTimeAsync(20_000));
+
+          expect(lease.calls).toHaveLength(2);
+          expect(result.current.phase).toBe("quoting");
+          expect(failuresReportedBy(analyticsService)).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it.each([
         { case: "is closed", lease: { state: "closed" } },
         { case: "is another provider's", lease: { provider: "akash1other" } },
@@ -3197,11 +3246,11 @@ describe(useDeploymentFlow.name, () => {
       ])("does not take a lease that $case for the one it sent", async ({ lease }) => {
         vi.useFakeTimers();
         try {
-          const { result } = await renderCutOffDeploy({ leases: [leaseOf(lease)] });
+          const { lease: leaseRequest } = await renderCutOffDeploy({ leases: [leaseOf(lease)] });
 
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
-          expect(result.current.deploySucceeded).toBe(false);
+          expect(leaseRequest.calls).toHaveLength(1);
         } finally {
           vi.useRealTimers();
         }
@@ -3210,13 +3259,13 @@ describe(useDeploymentFlow.name, () => {
       it("waits for the lease of every placement", async () => {
         vi.useFakeTimers();
         try {
-          const { result, chain } = await renderCutOffDeploy({ leases: [leaseOf({})], otherBidId: "akash1b/555/2/1" });
-          expect(result.current.deploySucceeded).toBe(false);
+          const { lease, chain } = await renderCutOffDeploy({ leases: [leaseOf({})], otherBidId: "akash1b/555/2/1" });
+          expect(lease.calls).toHaveLength(1);
 
           chain.leases = [leaseOf({}), leaseOf({ provider: "akash1b", gseq: 2, oseq: 1 })];
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
-          expect(result.current.deploySucceeded).toBe(true);
+          expect(lease.calls).toHaveLength(2);
         } finally {
           vi.useRealTimers();
         }
@@ -3303,7 +3352,7 @@ describe(useDeploymentFlow.name, () => {
       it("never calls the deploy failed while the deployment can't be read", async () => {
         vi.useFakeTimers();
         try {
-          const { result, chain, analyticsService } = await renderCutOffDeploy({ isUnreadable: true });
+          const { result, lease, chain, analyticsService } = await renderCutOffDeploy({ isUnreadable: true });
 
           await act(async () => vi.advanceTimersByTimeAsync(400_000));
           expect(result.current.phase).toBe("deploying");
@@ -3312,7 +3361,7 @@ describe(useDeploymentFlow.name, () => {
           chain.isUnreadable = false;
           chain.leases = [leaseOf({})];
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
-          expect(result.current.deploySucceeded).toBe(true);
+          expect(lease.calls).toHaveLength(2);
         } finally {
           vi.useRealTimers();
         }
@@ -3398,6 +3447,7 @@ describe(useDeploymentFlow.name, () => {
         otherBidId?: string;
         isUnreadable?: boolean;
         activities?: Activity[];
+        unanswered?: ApiError;
       }) {
         const chain = { leases: input.leases ?? [], isUnreadable: input.isUnreadable ?? false };
         const feed = { activities: input.activities };
@@ -3410,7 +3460,7 @@ describe(useDeploymentFlow.name, () => {
         );
         const flow = await renderDeployingFlow({ getDeployment, feed, otherBidId: input.otherBidId });
         act(() => vi.advanceTimersByTime(30_000));
-        await act(async () => flow.lease.calls[0].options.onError?.(CUT_OFF));
+        await act(async () => flow.lease.calls[0].options.onError?.(input.unanswered ?? CUT_OFF));
         return { ...flow, chain, feed, getDeployment };
       }
     });

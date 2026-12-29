@@ -1116,11 +1116,20 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setPhase("quoting");
       }
 
+      function sendManifestAndLease() {
+        submitLease({ followsUnanswered: !attempt.isAutoDeploy });
+      }
+
+      /** The api adopts leases that already landed, so asking again only sends the manifest an unanswered request may never have sent. */
+      function sendManifestOfLandedLease() {
+        submitLease({ followsUnanswered: false });
+      }
+
       /**
        * A manifest hashed from references would ship them to the provider as literal values, so the api's own derivation is
        * left as the only source. A lease the api took on in the background is not marked, as the activity host tells how it ends.
        */
-      function sendManifestAndLease() {
+      function submitLease({ followsUnanswered }: { followsUnanswered: boolean }) {
         if (isReplaced()) return;
         const lease = keepsStoredReference ? { leases } : { manifest: activeManifest, leases };
         forgetEarlierOutcomes("lease_create", activeDseq);
@@ -1142,7 +1151,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
               completeDeploy(result.data.deployment.id.owner);
             },
             onError: function followOrFailDeploy(cause: unknown) {
-              if (!isReplaced() && !attempt.isAutoDeploy && isLeaseOutcomeUnknown(cause)) {
+              if (!isReplaced() && followsUnanswered && isLeaseOutcomeUnknown(cause)) {
                 setIsAwaitingLeaseHandoff(false);
                 void followUnansweredLease(cause);
                 return;
@@ -1180,9 +1189,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
           if (isReplaced()) return;
 
           if (deployment && leases.every(lease => isLeasedIn(deployment.leases, lease))) {
-            setIsLeaseInFlight(false);
-            markOutcomeHandled("lease_create", activeDseq, "succeeded");
-            completeDeploy(deployment.deployment.id.owner);
+            sendManifestOfLandedLease();
             return;
           }
 
