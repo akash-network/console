@@ -6,6 +6,7 @@ import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput } from "@src/billing/repositories";
 import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import type { CloudflareDnsService } from "@src/cloudflare/services/cloudflare-dns/cloudflare-dns.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
@@ -31,7 +32,7 @@ describe(DeploymentFailoverService.name, () => {
     it("returns the switch of an eligible deployment", async () => {
       const { service, repository, wallet } = setup({ setting: { failoverEnabled: true } });
 
-      expect(await service.get(DSEQ)).toEqual({ isEnabled: true, eligibility: "eligible" });
+      expect(await service.get(DSEQ)).toMatchObject({ isEnabled: true, eligibility: "eligible" });
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "read");
       expect(repository.findOneOfWallet).toHaveBeenCalledWith(wallet, DSEQ);
     });
@@ -39,7 +40,33 @@ describe(DeploymentFailoverService.name, () => {
     it.each(INELIGIBLE_CASES)("says why a deployment is not eligible: $eligibility", async ({ eligibility, wallet, setting }) => {
       const { service } = setup({ wallet, setting });
 
-      expect(await service.get(DSEQ)).toEqual({ isEnabled: false, eligibility });
+      expect(await service.get(DSEQ)).toMatchObject({ isEnabled: false, eligibility });
+    });
+
+    it("says which of the app's domains Console can update and whether a move leaves data behind", async () => {
+      const { service, cloudflareDnsService, setting } = setup({ setting: { sdl: sdlWith({ isPersistent: true }) } });
+      cloudflareDnsService.findUpdatable.mockResolvedValue(new Set(["a.example.com"]));
+
+      expect(await service.get(DSEQ)).toMatchObject({
+        storesData: true,
+        domains: [
+          { domain: "a.example.com", isUpdatedByConsole: true },
+          { domain: "b.example.org", isUpdatedByConsole: false }
+        ]
+      });
+      expect(cloudflareDnsService.findUpdatable).toHaveBeenCalledWith(setting.organizationId, ["a.example.com", "b.example.org"]);
+    });
+
+    it("says a move leaves nothing behind when the app stores nothing", async () => {
+      const { service } = setup({ setting: { sdl: sdlWith({ isPersistent: false }) } });
+
+      expect(await service.get(DSEQ)).toMatchObject({ storesData: false });
+    });
+
+    it("names no domains or data for a deployment without a definition", async () => {
+      const { service } = setup({ setting: { sdl: null } });
+
+      expect(await service.get(DSEQ)).toMatchObject({ storesData: false, domains: [] });
     });
 
     it("answers not found for a deployment the caller can't read", async () => {
@@ -53,7 +80,7 @@ describe(DeploymentFailoverService.name, () => {
     it("turns failover on for an eligible deployment and records who did it", async () => {
       const { service, repository, logger, setting, user } = setup();
 
-      expect(await service.update(DSEQ, true)).toEqual({ isEnabled: true, eligibility: "eligible" });
+      expect(await service.update(DSEQ, true)).toMatchObject({ isEnabled: true, eligibility: "eligible" });
       expect(repository.accessibleBy.mock.calls.map(([, action]) => action)).toEqual(["update", "update"]);
       expect(repository.updateBy).toHaveBeenCalledWith({ id: setting.id }, { failoverEnabled: true }, { returning: true });
       expect(logger.info).toHaveBeenCalledWith({
@@ -80,7 +107,7 @@ describe(DeploymentFailoverService.name, () => {
     it.each(INELIGIBLE_CASES)("still turns failover off: $eligibility", async ({ eligibility, wallet, setting }) => {
       const { service } = setup({ wallet, setting: { ...setting, failoverEnabled: true } });
 
-      expect(await service.update(DSEQ, false)).toEqual({ isEnabled: false, eligibility });
+      expect(await service.update(DSEQ, false)).toMatchObject({ isEnabled: false, eligibility });
     });
 
     it("answers not found for a deployment the caller can't update", async () => {
@@ -116,7 +143,7 @@ describe(DeploymentFailoverService.name, () => {
       const { service, deploymentReaderService } = setup({ setting: { failoverEnabled: true } });
       deploymentReaderService.findListedByOwnerAndDseq.mockRejectedValue(new Error("chain is down"));
 
-      expect(await service.update(DSEQ, false)).toEqual({ isEnabled: false, eligibility: "eligible" });
+      expect(await service.update(DSEQ, false)).toMatchObject({ isEnabled: false, eligibility: "eligible" });
     });
 
     it("answers not found when the deployment is gone by the time it is written", async () => {
@@ -138,6 +165,14 @@ describe(DeploymentFailoverService.name, () => {
       expect(walletReaderService.getWalletByUserId).toHaveBeenCalledTimes(action === "update" ? 1 : 0);
     });
   });
+
+  function sdlWith({ isPersistent }: { isPersistent: boolean }) {
+    return JSON.stringify({
+      services: { web: { image: "nginx", expose: [{ port: 80, accept: ["a.example.com", "b.example.org"] }] } },
+      profiles: { compute: { web: { resources: { storage: { size: "1Gi", attributes: { persistent: isPersistent } } } } } },
+      deployment: { web: { dcloud: { profile: "web", count: 1 } } }
+    });
+  }
 
   function setup(
     input: {
@@ -177,8 +212,10 @@ describe(DeploymentFailoverService.name, () => {
     signerService.isDeploymentInProjectScope.mockResolvedValue(!input.isOutsideProjectScope);
     const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
     const logger = mock<ReturnType<CreateLogger>>();
-    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, signerService, authService, () => logger);
+    const cloudflareDnsService = mock<CloudflareDnsService>();
+    cloudflareDnsService.findUpdatable.mockResolvedValue(new Set());
+    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, signerService, cloudflareDnsService, authService, () => logger);
 
-    return { service, repository, walletReaderService, deploymentReaderService, signerService, logger, setting, leases, wallet, user };
+    return { service, repository, walletReaderService, deploymentReaderService, signerService, cloudflareDnsService, logger, setting, leases, wallet, user };
   }
 });

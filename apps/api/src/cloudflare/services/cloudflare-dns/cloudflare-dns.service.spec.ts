@@ -97,13 +97,52 @@ describe(CloudflareDnsService.name, () => {
     expect(JSON.stringify(logger.info.mock.calls)).not.toMatch(/cfut_|sealed/);
   });
 
-  function setup(input: { content?: string; count?: number; isConnected?: boolean; zones?: CloudflareZone[] } = {}) {
+  describe("findUpdatable", () => {
+    it("names the domains in connected zones without opening the token", async () => {
+      const { service, cipher } = setup();
+
+      expect(await service.findUpdatable(ORGANIZATION_ID, ["app.example.com", "example.com", "other.com"])).toEqual(
+        new Set(["app.example.com", "example.com"])
+      );
+
+      expect(cipher.decrypt).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { state: "there is no connection", input: { isConnected: false } },
+      { state: "the token has expired", input: { tokenExpiresAt: new Date(Date.now() - 1000) } }
+    ])("names none when $state", async ({ input }) => {
+      const { service } = setup(input);
+
+      expect(await service.findUpdatable(ORGANIZATION_ID, ["app.example.com"])).toEqual(new Set());
+    });
+
+    it("still counts on a token that expires later", async () => {
+      const { service } = setup({ tokenExpiresAt: new Date(Date.now() + 60_000) });
+
+      expect(await service.findUpdatable(ORGANIZATION_ID, ["app.example.com"])).toEqual(new Set(["app.example.com"]));
+    });
+
+    it("reads nothing for a deployment without domains", async () => {
+      const { service, repository } = setup();
+
+      expect(await service.findUpdatable(ORGANIZATION_ID, [])).toEqual(new Set());
+
+      expect(repository.findOneBy).not.toHaveBeenCalled();
+    });
+  });
+
+  function setup(input: { tokenExpiresAt?: Date; content?: string; count?: number; isConnected?: boolean; zones?: CloudflareZone[] } = {}) {
     const record: CnameRecord = { id: "record-1", type: "CNAME", name: "app.example.com", content: input.content ?? "oldlabel.old.net", ttl: 1, proxied: true };
     const repository = mock<CloudflareConnectionRepository>();
     repository.findOneBy.mockImplementation(async query =>
       input.isConnected === false || query?.organizationId !== ORGANIZATION_ID
         ? undefined
-        : mock<CloudflareConnectionOutput>({ sealedToken: "sealed", zones: input.zones ?? [{ id: "zone-1", name: "example.com" }] })
+        : mock<CloudflareConnectionOutput>({
+            sealedToken: "sealed",
+            zones: input.zones ?? [{ id: "zone-1", name: "example.com" }],
+            tokenExpiresAt: input.tokenExpiresAt ?? null
+          })
     );
     const client = mock<CloudflareClientService>();
     client.findCnameRecords.mockResolvedValue(Array.from({ length: input.count ?? 1 }, () => record));
@@ -117,6 +156,6 @@ describe(CloudflareDnsService.name, () => {
       vi.fn<CreateLogger>(() => logger)
     );
 
-    return { service, client, cipher, logger, record };
+    return { service, repository, client, cipher, logger, record };
   }
 });

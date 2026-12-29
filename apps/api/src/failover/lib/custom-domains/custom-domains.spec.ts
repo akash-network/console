@@ -26,6 +26,10 @@ describe(customDomainsOf.name, () => {
     expect(customDomainsOf("services: { worker: { image: a }, web: { image: b, expose: [{ port: 80 }] } }")).toEqual([]);
   });
 
+  it.each(["version: '2.0'", "", "services: ["])("finds none in %j, which defines no services", sdl => {
+    expect(customDomainsOf(sdl)).toEqual([]);
+  });
+
   function sdlOf(acceptByService: Record<string, string[]>) {
     return JSON.stringify({
       services: Object.fromEntries(Object.entries(acceptByService).map(([name, accept]) => [name, { image: "nginx", expose: [{ port: 80, accept }] }]))

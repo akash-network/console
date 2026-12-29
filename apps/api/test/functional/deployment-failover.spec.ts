@@ -45,17 +45,17 @@ describe("Deployment failover", () => {
   it("is off until the owner turns it on, and off again when they turn it off", async () => {
     const { alice } = await setup();
 
-    expect(await read(alice)).toEqual({ status: 200, data: { isEnabled: false, eligibility: "eligible" } });
-    expect(await write(alice, true)).toEqual({ status: 200, data: { isEnabled: true, eligibility: "eligible" } });
-    expect(await read(alice)).toEqual({ status: 200, data: { isEnabled: true, eligibility: "eligible" } });
-    expect(await write(alice, false)).toEqual({ status: 200, data: { isEnabled: false, eligibility: "eligible" } });
+    expect(await read(alice)).toMatchObject({ status: 200, data: { isEnabled: false, eligibility: "eligible" } });
+    expect(await write(alice, true)).toMatchObject({ status: 200, data: { isEnabled: true, eligibility: "eligible" } });
+    expect(await read(alice)).toMatchObject({ status: 200, data: { isEnabled: true, eligibility: "eligible" } });
+    expect(await write(alice, false)).toMatchObject({ status: 200, data: { isEnabled: false, eligibility: "eligible" } });
   });
 
   it("refuses to turn it on for an account on its trial", async () => {
     const { alice } = await setup({ isTrialing: true });
 
     expect((await write(alice, true)).status).toBe(402);
-    expect(await read(alice)).toEqual({ status: 200, data: { isEnabled: false, eligibility: "trial" } });
+    expect(await read(alice)).toMatchObject({ status: 200, data: { isEnabled: false, eligibility: "trial", storesData: true, domains: [] } });
   });
 
   it("hides another user's deployment", async () => {

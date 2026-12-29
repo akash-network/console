@@ -7,10 +7,13 @@ import { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput, WalletInitialized } from "@src/billing/repositories";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import { CloudflareDnsService } from "@src/cloudflare/services/cloudflare-dns/cloudflare-dns.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DeploymentSettingRepository, type DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { DeploymentFailoverResponse, FailoverEligibility } from "@src/failover/http-schemas/deployment-failover.schema";
+import { customDomainsOf } from "@src/failover/lib/custom-domains/custom-domains";
+import { hasCustomerStorage } from "@src/failover/lib/customer-storage/customer-storage";
 
 type DeploymentFailover = DeploymentFailoverResponse["data"];
 
@@ -34,6 +37,7 @@ export class DeploymentFailoverService {
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
     private readonly deploymentReaderService: DeploymentReaderService,
     private readonly signerService: ManagedSignerService,
+    private readonly cloudflareDnsService: CloudflareDnsService,
     private readonly authService: AuthService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -43,7 +47,7 @@ export class DeploymentFailoverService {
   async get(dseq: string): Promise<DeploymentFailover> {
     const { wallet, setting } = await this.findOwned(dseq, "read");
 
-    return { isEnabled: setting.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
+    return await this.#describe(wallet, setting);
   }
 
   /** Turning it off is always allowed and never waits on the chain, so no deployment stays opted in against its owner's wish. */
@@ -63,7 +67,7 @@ export class DeploymentFailoverService {
 
     this.#logger.info({ event: "DEPLOYMENT_FAILOVER_CHANGED", dseq, userId, organizationId: setting.organizationId, isEnabled });
 
-    return { isEnabled: updated.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
+    return await this.#describe(wallet, { ...setting, failoverEnabled: updated.failoverEnabled });
   }
 
   async findOwned(dseq: string, action: "read" | "update"): Promise<OwnedDeployment> {
@@ -73,6 +77,18 @@ export class DeploymentFailoverService {
     const setting = await this.#findSetting(wallet, dseq, action);
 
     return { wallet, setting, leases: await this.#findOnChain(wallet, dseq) };
+  }
+
+  async #describe(wallet: WalletInitialized, setting: DeploymentSettingsOutput): Promise<DeploymentFailover> {
+    const domains = setting.sdl ? customDomainsOf(setting.sdl).map(({ domain }) => domain) : [];
+    const updatable = await this.cloudflareDnsService.findUpdatable(setting.organizationId!, domains);
+
+    return {
+      isEnabled: setting.failoverEnabled,
+      eligibility: failoverEligibilityOf(wallet, setting),
+      storesData: !!setting.sdl && hasCustomerStorage(setting.sdl),
+      domains: domains.map(domain => ({ domain, isUpdatedByConsole: updatable.has(domain) }))
+    };
   }
 
   /** Members may have filed one deployment in several projects, so a caller limited to some projects needs to reach every one of its rows. */

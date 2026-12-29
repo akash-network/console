@@ -25,6 +25,16 @@ export class CloudflareDnsService {
     this.#logger = createLogger({ context: CloudflareDnsService.name });
   }
 
+  /** Those of the domains the organization's connection can still update, judged without opening its token. */
+  async findUpdatable(organizationId: string, domains: string[]): Promise<Set<string>> {
+    if (!domains.length) return new Set();
+
+    const connection = await this.connectionRepository.findOneBy({ organizationId });
+    if (!connection || (connection.tokenExpiresAt && connection.tokenExpiresAt <= new Date())) return new Set();
+
+    return new Set(domains.filter(domain => findZoneOf(domain, connection.zones)));
+  }
+
   /** Points a domain at a new host only while it still points at one of the given earlier hosts, so a record the owner changed is never touched. */
   async repoint(organizationId: string, { domain, fromLabels, toHost }: Repoint): Promise<RepointResult> {
     const connection = await this.connectionRepository.findOneBy({ organizationId });

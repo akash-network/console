@@ -10,10 +10,17 @@ export function isHostname(value: string): boolean {
 
 /** The domains a definition tells its services to answer to, without anything that is not a plain hostname. */
 export function customDomainsOf(sdl: string): CustomDomain[] {
-  const { services } = yaml.raw<SDLInput>(sdl);
-  const found = Object.entries(services).flatMap(([service, { expose }]) =>
+  const found = Object.entries(readServices(sdl)).flatMap(([service, { expose }]) =>
     (expose ?? []).flatMap(({ accept }) => (accept ?? []).map(domain => ({ service, domain: String(domain).trim().toLowerCase() })))
   );
 
   return found.filter(({ domain }, index) => isHostname(domain) && found.findIndex(other => other.domain === domain) === index);
+}
+
+function readServices(sdl: string): SDLInput["services"] {
+  try {
+    return yaml.raw<SDLInput>(sdl).services ?? {};
+  } catch {
+    return {};
+  }
 }
