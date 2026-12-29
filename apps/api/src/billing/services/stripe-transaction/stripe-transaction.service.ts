@@ -403,6 +403,7 @@ export class StripeTransactionService {
       switch (paymentIntent.status) {
         case "succeeded":
         case "requires_capture":
+        case "processing":
           return { success: true, paymentIntentId: paymentIntent.id, transactionId: transaction.id, transactionStatus };
 
         case "requires_action":

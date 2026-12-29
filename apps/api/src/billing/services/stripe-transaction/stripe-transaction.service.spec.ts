@@ -177,6 +177,19 @@ describe(StripeTransactionService.name, () => {
         expect(result).toEqual(expect.objectContaining({ success: true, paymentIntentId: "pi_live", transactionStatus: "pending" }));
       });
 
+      it("keeps a new payment that Stripe is still processing as pending instead of failed", async () => {
+        const { service, stripeTransactionRepository } = setup({ paymentIntent: createTestPaymentIntent({ id: "pi_new", status: "processing" }) });
+        const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+        stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+
+        const result = await service.createPaymentIntent(keyedParams);
+
+        expect(stripeTransactionRepository.updateByIdUnlessSettled.mock.calls).toEqual([
+          [transaction.id, { stripePaymentIntentId: "pi_new", status: "pending" }]
+        ]);
+        expect(result).toEqual({ success: true, paymentIntentId: "pi_new", transactionId: transaction.id, transactionStatus: "pending" });
+      });
+
       it("records the mapped status when the live intent is processing", async () => {
         const { service, stripe, stripeTransactionRepository } = setup();
         const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "requires_action", stripePaymentIntentId: "pi_live" });
