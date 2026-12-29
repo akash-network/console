@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { atom, useAtom, useSetAtom } from "jotai";
 
 import type { DeploymentIntent } from "@src/components/deployments/ConfigureDeployment/useDeploymentFlow/deploymentIntent";
+import { dropAutoDeployStartHandover, handOverAutoDeployStartOnUnload, takeHandedOverAutoDeployStart } from "./autoDeployStartHandover";
 
-/** Held in memory, so only a click in this tab sets it and a reload or a link from another site arrives without it. */
-const autoDeployStartAtom = atom<string | null>(null);
+/** Held in memory, so only a click in this tab sets it; a page load begins with one only when that click itself ended in the load. */
+const autoDeployStartAtom = atom<string | null>(takeHandedOverAutoDeployStart());
 
 type ConfigureLocation = Partial<Pick<DeploymentIntent, "templateId" | "dseq" | "draftId" | "sdlStrategy" | "bidStrategy">>;
 
@@ -26,7 +27,13 @@ type Decision = AutoDeployStart & { decidedForTemplateId?: string };
 export function useMarkAutoDeployStart() {
   const setAutoDeployStart = useSetAtom(autoDeployStartAtom);
 
-  return useCallback((templateId: string) => setAutoDeployStart(templateId), [setAutoDeployStart]);
+  return useCallback(
+    (templateId: string) => {
+      setAutoDeployStart(templateId);
+      handOverAutoDeployStartOnUnload(templateId);
+    },
+    [setAutoDeployStart]
+  );
 }
 
 /** Takes each mark as it is set and decides when the click's push lands, since a push onto the mounted screen keeps it mounted. */
@@ -52,6 +59,14 @@ export function useTakeAutoDeployStart(location: ConfigureLocation, { hasStarted
       setTakenTemplateId(mark);
     },
     [mark, setMark]
+  );
+
+  const isStartSettled = decision.templateId !== null || hasStartedDeploying;
+  useEffect(
+    function keepSettledStartFromStartingAgain() {
+      if (isStartSettled) dropAutoDeployStartHandover();
+    },
+    [isStartSettled, mark]
   );
 
   return { templateId: decision.templateId, key: decision.key };

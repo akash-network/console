@@ -1,18 +1,28 @@
 import type { PropsWithChildren } from "react";
 import { createStore, Provider } from "jotai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { UrlService } from "@src/utils/urlUtils";
 import { useMarkAutoDeployStart, useTakeAutoDeployStart } from "./useAutoDeployStart";
 
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 
 type Location = Parameters<typeof useTakeAutoDeployStart>[0];
 
 type ScreenState = Parameters<typeof useTakeAutoDeployStart>[1];
 
+type AutoDeployStartHooks = { useMarkAutoDeployStart: typeof useMarkAutoDeployStart; useTakeAutoDeployStart: typeof useTakeAutoDeployStart };
+
 const CONSOLE_START_URL = { sdlStrategy: "default", bidStrategy: "auto" } as const;
 
 describe(useTakeAutoDeployStart.name, () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("starts the template a deploy button marked before the screen opened", () => {
     const { mark, openScreen } = setup();
     mark("hello-world");
@@ -205,16 +215,78 @@ describe(useTakeAutoDeployStart.name, () => {
     expect(screen.result.current).toEqual({ templateId: null, key: 0 });
   });
 
-  function setup() {
+  it("starts the marked template when the click ends in a full page load", async () => {
+    const { mark } = setup();
+    mark("hello-world");
+
+    const { openScreen } = setup(await loadConfigurePage("hello-world"));
+
+    expect(openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current).toEqual({ templateId: "hello-world", key: 0 });
+  });
+
+  it("starts it once, so loading the page again opens the form", async () => {
+    const { mark } = setup();
+    mark("hello-world");
+    const firstLoad = setup(await loadConfigurePage("hello-world"));
+    firstLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL });
+
+    const secondLoad = setup(await loadConfigurePage("hello-world"));
+
+    expect(secondLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBeNull();
+  });
+
+  it("leaves nothing for a page load once a screen started the template", async () => {
+    const { mark, openScreen } = setup();
+    mark("hello-world");
+    openScreen({ templateId: "hello-world", ...CONSOLE_START_URL });
+
+    const nextLoad = setup(await loadConfigurePage("hello-world"));
+
+    expect(nextLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBeNull();
+  });
+
+  it("leaves nothing for a page load when the template being deployed is marked again", async () => {
+    const { mark, openScreen } = setup();
+    mark("hello-world");
+    openScreen({ templateId: "hello-world", ...CONSOLE_START_URL });
+    mark("hello-world");
+
+    const nextLoad = setup(await loadConfigurePage("hello-world"));
+
+    expect(nextLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBeNull();
+  });
+
+  it("starts a template marked on the form when that click ends in a full page load", async () => {
+    const { mark, openScreen } = setup();
+    openScreen({ templateId: "tpl-1" });
+    mark("hello-world");
+
+    const nextLoad = setup(await loadConfigurePage("hello-world"));
+
+    expect(nextLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBe("hello-world");
+  });
+
+  async function loadConfigurePage(templateId: string): Promise<AutoDeployStartHooks> {
+    window.dispatchEvent(new Event("beforeunload"));
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+    window.history.replaceState(null, "", UrlService.configureDeployment({ templateId, ...CONSOLE_START_URL }));
+    vi.spyOn(document, "referrer", "get").mockReturnValue(`${window.location.origin}/onboarding`);
+    vi.stubGlobal("performance", { getEntriesByType: () => [{ type: "navigate" }] });
+    vi.resetModules();
+    return await import("./useAutoDeployStart");
+  }
+
+  function setup(hooks: AutoDeployStartHooks = { useMarkAutoDeployStart, useTakeAutoDeployStart }) {
     const store = createStore();
     const wrapper = ({ children }: PropsWithChildren) => <Provider store={store}>{children}</Provider>;
-    const markHook = renderHook(() => useMarkAutoDeployStart(), { wrapper });
+    const markHook = renderHook(() => hooks.useMarkAutoDeployStart(), { wrapper });
 
     return {
       markHook,
       mark: (templateId: string) => act(() => markHook.result.current(templateId)),
       openScreen: (location: Location, state: ScreenState = { hasStartedDeploying: false }) => {
-        const screen = renderHook(({ location, state }: { location: Location; state: ScreenState }) => useTakeAutoDeployStart(location, state), {
+        const screen = renderHook(({ location, state }: { location: Location; state: ScreenState }) => hooks.useTakeAutoDeployStart(location, state), {
           initialProps: { location, state },
           wrapper
         });
