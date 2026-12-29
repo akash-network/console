@@ -10,7 +10,10 @@ import { ProviderOutagesHttpService } from "@src/deployment/services/provider-ou
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { AdvanceFailoverHandler } from "@src/failover/services/advance-failover/advance-failover.handler";
 import { AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
+import { FailoverDnsService } from "@src/failover/services/failover-dns/failover-dns.service";
 import { FailoverMoveService } from "@src/failover/services/failover-move/failover-move.service";
+import { UpdateFailoverDnsHandler } from "@src/failover/services/update-failover-dns/update-failover-dns.handler";
+import { UpdateFailoverDns } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { NotificationHandler } from "@src/notifications/services/notification-handler/notification.handler";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
@@ -28,6 +31,7 @@ const STATELESS_SDL = fs.readFileSync(path.resolve(__dirname, "../../../../test/
 const jobWorkers = useJobWorkers(() => [
   container.resolve(WatchFailoversHandler),
   container.resolve(AdvanceFailoverHandler),
+  container.resolve(UpdateFailoverDnsHandler),
   container.resolve(NotificationHandler)
 ]);
 
@@ -106,6 +110,18 @@ describe(WatchFailoversHandler.name, () => {
     expect(await findJobRows(AdvanceFailover[JOB_NAME], { singletonKey: steppingKey })).toHaveLength(1);
   });
 
+  it("queues the DNS update of a move that has none left, and none once its domains are settled", async () => {
+    const { run, seedWatched } = await setup();
+    const landed = { status: "moved", toProvider: "akash1new", toOseq: 2, finishedAt: new Date() } as const;
+    const { id: stalledId } = await seedDeploymentFailover({ ...withoutProvider(await seedWatched({})), ...landed });
+    const { id: settledId } = await seedDeploymentFailover({ ...withoutProvider(await seedWatched({})), ...landed, dnsChanges: [] });
+
+    await run();
+
+    await expectJobCompleted(UpdateFailoverDns[JOB_NAME], { data: { failoverId: stalledId } });
+    expect(await findJobRows(UpdateFailoverDns[JOB_NAME], { data: { failoverId: settledId } })).toEqual([]);
+  });
+
   it("ends a move whose member deleted their account, so the placement is free to move again", async () => {
     const { run, findMoves, seedWatched } = await setup();
     const orphaned = await seedWatched({});
@@ -134,6 +150,7 @@ describe(WatchFailoversHandler.name, () => {
     vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     vi.spyOn(container.resolve(BidScreeningHttpService), "findScreenedProviders").mockResolvedValue(["akash1another"]);
     vi.spyOn(container.resolve(ProviderService), "isUnreachable").mockResolvedValue(true);
+    vi.spyOn(container.resolve(FailoverDnsService), "advance").mockResolvedValue(undefined);
     const advance = vi.spyOn(container.resolve(FailoverMoveService), "advance").mockResolvedValue(undefined);
 
     return {

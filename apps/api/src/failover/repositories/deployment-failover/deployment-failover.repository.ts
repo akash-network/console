@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -35,7 +35,9 @@ export type EarlierMove = Pick<DeploymentFailoverOutput, "fromProvider" | "fromP
 
 export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "reason" | "status" | "outcome" | "fromOseq">;
 
-type FailoverProgress = Partial<Pick<DeploymentFailoverOutput, "toProvider" | "toOseq" | "toPrice" | "chosenAt" | "bidsRequestedAt" | "excludedProviders">>;
+type FailoverProgress = Partial<
+  Pick<DeploymentFailoverOutput, "toProvider" | "toOseq" | "toPrice" | "chosenAt" | "bidsRequestedAt" | "excludedProviders" | "outcome">
+>;
 
 @singleton()
 export class DeploymentFailoverRepository extends OrgScopedRepository<Table, DeploymentFailoverInput, DeploymentFailoverOutput> {
@@ -109,6 +111,17 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
 
   async findAllMoving(): Promise<DeploymentFailoverOutput[]> {
     return await this.cursor.select().from(this.table).where(eq(this.table.status, "moving"));
+  }
+
+  /** Moves that landed since then with a domain still waiting, or whose domains were never looked at. */
+  async findMovedWithPendingDns(since: Date): Promise<DeploymentFailoverOutput[]> {
+    const { status, finishedAt, dnsChanges } = this.table;
+    const hasPendingDomain = sql`${dnsChanges} @> '[{"state":"pending"}]'::jsonb`;
+
+    return await this.cursor
+      .select()
+      .from(this.table)
+      .where(and(eq(status, "moved"), gt(finishedAt, since), or(isNull(dnsChanges), hasPendingDomain)));
   }
 
   /** The newest move of each placement of these deployments. */

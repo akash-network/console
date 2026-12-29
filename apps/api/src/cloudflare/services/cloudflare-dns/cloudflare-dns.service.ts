@@ -7,7 +7,7 @@ import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-co
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 
-/** `fromLabels`: the hosts of the deployment's own earlier leases, the only targets that may be replaced. */
+/** `fromLabels`: the first label of each host the deployment's own earlier leases had, the only targets that may be replaced. */
 export type Repoint = { domain: string; fromLabels: readonly string[]; toHost: string };
 
 export type RepointResult = "updated" | "not_connected" | "domain_not_connected" | "no_record" | "points_elsewhere";

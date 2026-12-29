@@ -52,11 +52,12 @@ export class FailoverDnsService {
     if (!failover || !isMoved(failover) || failover.dnsChanges?.every(isSettled)) return undefined;
 
     const later = history.slice(0, history.indexOf(failover));
-    if (later.some(({ status }) => status === "moved")) return undefined;
     if (later.some(({ status }) => status === "moving")) return NEXT_TRY_SECONDS;
 
     const isLastTry = new Date() >= addMinutes(failover.finishedAt, GIVE_UP_AFTER_MINUTES);
     const known = failover.dnsChanges ?? (await this.#findDomains(failover));
+    if (later.some(({ status }) => status === "moved")) return await this.#abandon(failover, known);
+
     const leaseState = await this.#readLeaseState(failover);
     if (leaseState === "closed") return await this.#abandon(failover, known);
     if (leaseState === "unknown" && !isLastTry) return NEXT_TRY_SECONDS;

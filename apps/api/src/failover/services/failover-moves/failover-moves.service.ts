@@ -1,4 +1,5 @@
 import { LIVE_LEASE_STATES, type RpcLease } from "@akashnetwork/http-sdk";
+import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
@@ -53,6 +54,7 @@ export class FailoverMovesService {
     const deployment = await this.deploymentFailoverService.findOwned(dseq, "update");
     const { wallet, setting } = deployment;
     assertEligible(wallet, setting);
+    assert(wallet.organizationId, 404, "Deployment not found");
 
     const held = await this.#findHeldByData(deployment, await this.#findHistory(deployment));
     if (!held.length) {
@@ -64,7 +66,7 @@ export class FailoverMovesService {
       throw createError(409, "No other provider can run this deployment right now. Try again later.", { errorCode: FAILOVER_NO_OTHER_PROVIDER_ERROR_CODE });
     }
 
-    const subject = { walletId: wallet.id, organizationId: setting.organizationId!, userId: setting.userId ?? currentUser.id };
+    const subject = { walletId: wallet.id, organizationId: wallet.organizationId, userId: setting.userId ?? currentUser.id };
     for (const { id, price } of held) {
       const { owner, gseq, oseq, provider } = id;
       await this.failoverStarterService.start(subject, { owner, dseq, gseq, oseq, provider, price }, "requested");

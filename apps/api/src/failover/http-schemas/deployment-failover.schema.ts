@@ -62,9 +62,10 @@ export const DeploymentFailoverResponseSchema = z.object({
       description:
         "Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks."
     }),
-    domains: z
-      .array(z.object({ domain: z.string(), isUpdatedByConsole: z.boolean() }))
-      .openapi({ description: "The app's own domains, and whether Console can point each one at a new provider or its owner has to" }),
+    domains: z.array(z.object({ domain: z.string(), isUpdatedByConsole: z.boolean() })).openapi({
+      description:
+        "The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left."
+    }),
     eligibility: z.enum(FAILOVER_ELIGIBILITIES).openapi({
       description:
         "Whether failover can be turned on: `eligible`, or why not. `trial` needs credits first, `reservation` is tied to one provider, `closed` is no longer running, and `no_definition` was not recorded by Console, which then has nothing to send another provider."

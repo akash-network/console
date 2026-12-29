@@ -26578,7 +26578,7 @@ export interface operations {
               isEnabled: boolean;
               /** @description Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks. */
               storesData: boolean;
-              /** @description The app's own domains, and whether Console can point each one at a new provider or its owner has to */
+              /** @description The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left. */
               domains: {
                 domain: string;
                 isUpdatedByConsole: boolean;
@@ -26645,7 +26645,7 @@ export interface operations {
               isEnabled: boolean;
               /** @description Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks. */
               storesData: boolean;
-              /** @description The app's own domains, and whether Console can point each one at a new provider or its owner has to */
+              /** @description The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left. */
               domains: {
                 domain: string;
                 isUpdatedByConsole: boolean;

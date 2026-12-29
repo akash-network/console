@@ -96,7 +96,7 @@ describe(FailoverMovesService.name, () => {
 
       expect(deploymentFailoverService.findOwned).toHaveBeenCalledWith(DSEQ, "update");
       expect(offlineLeases.hasOtherHost).toHaveBeenCalledWith(setting.sdl, expect.objectContaining({ gseq: 1, provider: "akash1dark" }));
-      const subject = { walletId: wallet.id, organizationId: "org-1", userId: "filer-1" };
+      const subject = { walletId: wallet.id, organizationId: wallet.organizationId, userId: "filer-1" };
       const lease = { owner: wallet.address, dseq: DSEQ, oseq: 1, provider: "akash1dark", price: { denom: "uact", amount: "10" } };
       expect(starter.start.mock.calls).toEqual([
         [subject, { ...lease, gseq: 1 }, "requested"],
@@ -167,7 +167,7 @@ describe(FailoverMovesService.name, () => {
     stuckGseq?: number;
     answering?: string[];
   }) {
-    const wallet = createInitializedUserWallet({ isTrialing: false, reservationId: null, ...input.wallet });
+    const wallet = createInitializedUserWallet({ organizationId: "org-of-wallet", isTrialing: false, reservationId: null, ...input.wallet });
     const setting = mock<DeploymentSettingsOutput>({
       dseq: DSEQ,
       organizationId: "org-1",

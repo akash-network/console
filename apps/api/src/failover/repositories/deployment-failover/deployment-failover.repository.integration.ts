@@ -111,6 +111,24 @@ describe(DeploymentFailoverRepository.name, () => {
     expect((await repository.findHistoryOf({ owner, dseq }, 2)).map(({ id }) => id)).toEqual([newest.id, second.id]);
   });
 
+  it("finds the recent moves whose domains still have to be settled", async () => {
+    const { repository, seed, owner } = await setup();
+    const pending = { domain: "example.com", service: "web", toHost: null, state: "pending" } as const;
+    const settled = { ...pending, domain: "done.example.com", state: "manual" } as const;
+    const landed = { status: "moved", finishedAt: subHours(new Date(), 1) } as const;
+    const untouched = await seed(landed);
+    const waiting = await seed({ ...landed, dnsChanges: [settled, pending] });
+    await seed({ ...landed, dnsChanges: [settled] });
+    await seed({ ...landed, dnsChanges: [] });
+    await seed({ ...landed, finishedAt: subHours(new Date(), 25) });
+    await seed({ status: "failed", finishedAt: subHours(new Date(), 1) });
+
+    const found = await repository.findMovedWithPendingDns(subHours(new Date(), 24));
+
+    const idsOfOwner = found.filter(move => move.owner === owner).map(({ id }) => id);
+    expect(idsOfOwner.sort()).toEqual([untouched.id, waiting.id].sort());
+  });
+
   it("says what each move of the placement started from, oldest first", async () => {
     const { repository, seed, owner } = await setup();
     const dseq = createDseq();

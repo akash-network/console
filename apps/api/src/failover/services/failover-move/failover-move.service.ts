@@ -76,7 +76,7 @@ export class FailoverMoveService {
     if (!(await this.#isStillWanted(move))) return await this.#stop(move);
 
     const placement = await this.#readPlacement(move);
-    if (!placement) return await this.#callOff(move, "deployment_closed");
+    if (!placement) return failover.outcome === "no_provider" ? await this.#finishGivenUp(move, "no_provider") : await this.#callOff(move, "deployment_closed");
     if (placement.liveLease) return await this.#advanceLeased(move, placement.liveLease);
     if (new Date() >= addHours(failover.createdAt, GIVE_UP_AFTER_HOURS)) return await this.#giveUp(move, placement);
     if (placement.groupState === "paused") return await this.#reopenPaused(move);
@@ -226,17 +226,24 @@ export class FailoverMoveService {
     return await this.failoverRepository.saveProgress(failover.id, { excludedProviders: [...new Set([...failover.excludedProviders, provider])] });
   }
 
-  /** A deployment with another placement still running stays open, since closing it would stop that one too. */
+  /** The outcome is written before the close, so a retry that finds the deployment closed knows Console did it and still tells the owner. */
   async #giveUp(move: Move, { hasOtherLiveLeases }: Placement): Promise<undefined> {
     const { wallet, failover } = move;
 
-    if (!hasOtherLiveLeases && (await this.deploymentWriterService.close(wallet, failover.dseq, { reason: null }))) {
+    if (hasOtherLiveLeases) return await this.#finishGivenUp(move, "still_running_elsewhere");
+
+    await this.failoverRepository.saveProgress(failover.id, { outcome: "no_provider" });
+    if (await this.deploymentWriterService.close(wallet, failover.dseq, { reason: null })) {
       await this.systemCloseActivityService.record({ wallet, dseq: failover.dseq, reason: "no_lease" });
     }
 
+    return await this.#finishGivenUp(move, "no_provider");
+  }
+
+  async #finishGivenUp(move: Move, notice: "no_provider" | "still_running_elsewhere"): Promise<undefined> {
     await this.txService.transaction(async () => {
       const finished = await this.#finish(move, "failed", "no_provider");
-      if (finished) await this.failoverNotifier.notify(finished, hasOtherLiveLeases ? "still_running_elsewhere" : "no_provider");
+      if (finished) await this.failoverNotifier.notify(finished, notice);
     });
   }
 

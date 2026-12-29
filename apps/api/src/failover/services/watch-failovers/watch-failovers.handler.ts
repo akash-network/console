@@ -1,4 +1,4 @@
-import { addSeconds } from "date-fns";
+import { addSeconds, subHours } from "date-fns";
 import { inject, singleton } from "tsyringe";
 
 import { JOB_NAME, type JobHandler, type JobPermissions, JobQueueService } from "@src/core";
@@ -9,9 +9,11 @@ import { AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/a
 import { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
 import { FailoverWatchlistService, type WatchedLease } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
 import { type OfflineLeases, OfflineProviderLeasesService } from "@src/failover/services/offline-provider-leases/offline-provider-leases.service";
+import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
 import { WATCH_FAILOVERS_KEY, WatchFailovers } from "./watch-failovers.job";
 
 const WATCH_INTERVAL_SECONDS = 60;
+const DNS_UPDATES_RESUMED_FOR_HOURS = 24;
 
 @singleton()
 export class WatchFailoversHandler implements JobHandler<WatchFailovers> {
@@ -53,6 +55,7 @@ export class WatchFailoversHandler implements JobHandler<WatchFailovers> {
     });
 
     await this.#resumeStalledMoves();
+    await this.#resumeStalledDnsUpdates();
 
     const watched = await this.failoverWatchlistService.findLeases();
     await this.#move(
@@ -94,6 +97,24 @@ export class WatchFailoversHandler implements JobHandler<WatchFailovers> {
       if (pendingKeys.has(advanceFailoverKeyFor(failover))) continue;
 
       await this.#attempt(failover, async () => await this.failoverStarterService.enqueueStep(failover));
+    }
+  }
+
+  /** The email about a move is sent once its domains are settled, so a dead DNS job would leave the owner unaware of the move as well. */
+  async #resumeStalledDnsUpdates(): Promise<void> {
+    const moved = await this.failoverRepository.findMovedWithPendingDns(subHours(new Date(), DNS_UPDATES_RESUMED_FOR_HOURS));
+    if (!moved.length) return;
+
+    const pendingKeys = await this.jobQueueService.findPendingSingletonKeys(UpdateFailoverDns[JOB_NAME]);
+
+    for (const failover of moved) {
+      const { id: failoverId, walletId, organizationId, userId, dseq } = failover;
+      const options = updateFailoverDnsOptionsFor(failoverId);
+      if (!userId || pendingKeys.has(options.singletonKey)) continue;
+
+      await this.#attempt(failover, async () => {
+        await this.jobQueueService.enqueue(new UpdateFailoverDns({ failoverId, walletId, organizationId, userId, dseq }), options);
+      });
     }
   }
 

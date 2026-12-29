@@ -477,6 +477,28 @@ describe(FailoverMoveService.name, () => {
       expect(failoverNotifier.notify).not.toHaveBeenCalled();
     });
 
+    it("marks the move as given up before closing the deployment", async () => {
+      const { advance, repository, writer, failover } = setup({ failover: { createdAt: subHours(NOW, 24) } });
+
+      await advance();
+
+      expect(repository.saveProgress).toHaveBeenCalledWith(failover.id, { outcome: "no_provider" });
+      expect(repository.saveProgress.mock.invocationCallOrder[0]).toBeLessThan(writer.close.mock.invocationCallOrder[0]);
+    });
+
+    it("still tells the owner when an earlier run closed the deployment and failed before recording it", async () => {
+      const { advance, repository, writer, failoverNotifier, failover } = setup({
+        failover: { createdAt: subHours(NOW, 24), outcome: "no_provider" },
+        deploymentState: "closed"
+      });
+
+      await advance();
+
+      expect(writer.close).not.toHaveBeenCalled();
+      expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "failed", outcome: "no_provider" });
+      expect(failoverNotifier.notify).toHaveBeenCalledWith(expect.objectContaining({ id: failover.id }), "no_provider");
+    });
+
     it("records nothing when the owner closed the deployment first", async () => {
       const { advance, writer, systemCloseActivityService, repository } = setup({ failover: { createdAt: subHours(NOW, 24) } });
       writer.close.mockResolvedValue(false);

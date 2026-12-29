@@ -8,19 +8,19 @@ export function isHostname(value: string): boolean {
   return HOSTNAME.test(value);
 }
 
-/** The domains a definition tells its services to answer to, without anything that is not a plain hostname. */
+/** The domains a definition tells its services to answer to, without anything that is not a plain hostname; none when it can't be read. */
 export function customDomainsOf(sdl: string): CustomDomain[] {
-  const found = Object.entries(readServices(sdl)).flatMap(([service, { expose }]) =>
-    (expose ?? []).flatMap(({ accept }) => (accept ?? []).map(domain => ({ service, domain: String(domain).trim().toLowerCase() })))
-  );
+  const found = readAcceptedHosts(sdl);
 
   return found.filter(({ domain }, index) => isHostname(domain) && found.findIndex(other => other.domain === domain) === index);
 }
 
-function readServices(sdl: string): SDLInput["services"] {
+function readAcceptedHosts(sdl: string): CustomDomain[] {
   try {
-    return yaml.raw<SDLInput>(sdl).services ?? {};
+    return Object.entries(yaml.raw<SDLInput>(sdl).services ?? {}).flatMap(([service, { expose }]) =>
+      (expose ?? []).flatMap(({ accept }) => (accept ?? []).map(domain => ({ service, domain: String(domain).trim().toLowerCase() })))
+    );
   } catch {
-    return {};
+    return [];
   }
 }

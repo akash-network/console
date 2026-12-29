@@ -272,13 +272,14 @@ describe(FailoverDnsService.name, () => {
       expect(new Set(fromLabels)).toEqual(new Set([middleLabel, OLD_LABEL]));
     });
 
-    it("stops once a later move has landed", async () => {
-      const { advance, repository, cloudflareDnsService } = setup({ later: [{ status: "moved" }] });
+    it("gives up its domains once a later move has landed, which repoints them itself", async () => {
+      const { advance, saved, cloudflareDnsService, failoverNotifier } = setup({ later: [{ status: "moved" }] });
 
       expect(await advance()).toBeUndefined();
 
       expect(cloudflareDnsService.repoint).not.toHaveBeenCalled();
-      expect(repository.saveDnsChanges).not.toHaveBeenCalled();
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
+      expect(saved()).toEqual([{ ...PENDING, state: "manual", reason: "lease_closed" }]);
     });
 
     it("waits while a later move is under way", async () => {

@@ -30,6 +30,15 @@ describe(customDomainsOf.name, () => {
     expect(customDomainsOf(sdl)).toEqual([]);
   });
 
+  it.each([
+    "services: { web: { expose: { accept: [example.com] } } }",
+    "services: { web: { expose: [{ accept: example.com }] } }",
+    "services: { web: { expose: [null] } }",
+    "services: { web: null }"
+  ])("finds none in %j, whose services aren't shaped like a definition's", sdl => {
+    expect(customDomainsOf(sdl)).toEqual([]);
+  });
+
   function sdlOf(acceptByService: Record<string, string[]>) {
     return JSON.stringify({
       services: Object.fromEntries(Object.entries(acceptByService).map(([name, accept]) => [name, { image: "nginx", expose: [{ port: 80, accept }] }]))
