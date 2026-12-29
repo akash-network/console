@@ -7,6 +7,7 @@ import type { UserWalletOutput } from "@src/billing/repositories";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { UserOutput } from "@src/user/repositories";
 import { DeploymentFailoverService } from "./deployment-failover.service";
 
@@ -87,6 +88,21 @@ describe(DeploymentFailoverService.name, () => {
       expect(repository.updateBy).not.toHaveBeenCalled();
     });
 
+    it("answers not found for a deployment another of the organization's wallets owns, such as a reservation's", async () => {
+      const { service, repository } = setup({ isOwnedByAnotherWallet: true });
+
+      await expect(service.get(DSEQ)).rejects.toMatchObject({ status: 404 });
+      await expect(service.update(DSEQ, true)).rejects.toMatchObject({ status: 404 });
+      expect(repository.updateBy).not.toHaveBeenCalled();
+    });
+
+    it("turns failover off without asking the chain", async () => {
+      const { service, deploymentReaderService } = setup({ setting: { failoverEnabled: true } });
+      deploymentReaderService.findListedByOwnerAndDseq.mockRejectedValue(new Error("chain is down"));
+
+      expect(await service.update(DSEQ, false)).toEqual({ isEnabled: false, eligibility: "eligible" });
+    });
+
     it("answers not found when the deployment is gone by the time it is written", async () => {
       const { service, repository, logger } = setup();
       repository.updateBy.mockResolvedValue(undefined);
@@ -96,7 +112,7 @@ describe(DeploymentFailoverService.name, () => {
     });
   });
 
-  function setup(input: { wallet?: WalletOverrides; setting?: Partial<DeploymentSettingsOutput>; isMissing?: boolean } = {}) {
+  function setup(input: { wallet?: WalletOverrides; setting?: Partial<DeploymentSettingsOutput>; isMissing?: boolean; isOwnedByAnotherWallet?: boolean } = {}) {
     const user = mock<UserOutput>({ id: faker.string.uuid() });
     const wallet = createInitializedUserWallet({ isTrialing: false, ...input.wallet });
     const setting = mock<DeploymentSettingsOutput>({
@@ -115,10 +131,16 @@ describe(DeploymentFailoverService.name, () => {
     repository.accessibleBy.mockReturnValue(repository);
     repository.findOneOfWallet.mockResolvedValue(input.isMissing ? undefined : setting);
     repository.updateBy.mockImplementation(async (_query, changes) => ({ ...setting, ...changes }) as never);
+    const deploymentReaderService = mock<DeploymentReaderService>();
+    deploymentReaderService.findListedByOwnerAndDseq.mockImplementation(async (owner, dseq) =>
+      owner === wallet.address && dseq === DSEQ && !input.isOwnedByAnotherWallet
+        ? mock<NonNullable<Awaited<ReturnType<DeploymentReaderService["findListedByOwnerAndDseq"]>>>>()
+        : null
+    );
     const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
     const logger = mock<ReturnType<CreateLogger>>();
-    const service = new DeploymentFailoverService(walletReaderService, repository, authService, () => logger);
+    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, authService, () => logger);
 
-    return { service, repository, logger, setting, wallet, user };
+    return { service, repository, deploymentReaderService, logger, setting, wallet, user };
   }
 });

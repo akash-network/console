@@ -3,10 +3,11 @@ import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
-import type { UserWalletOutput } from "@src/billing/repositories";
+import type { UserWalletOutput, WalletInitialized } from "@src/billing/repositories";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DeploymentSettingRepository, type DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { DeploymentFailoverResponse, FailoverEligibility } from "@src/failover/http-schemas/deployment-failover.schema";
 
 type DeploymentFailover = DeploymentFailoverResponse["data"];
@@ -27,6 +28,7 @@ export class DeploymentFailoverService {
   constructor(
     private readonly walletReaderService: WalletReaderService,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
+    private readonly deploymentReaderService: DeploymentReaderService,
     private readonly authService: AuthService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -36,15 +38,17 @@ export class DeploymentFailoverService {
   async get(dseq: string): Promise<DeploymentFailover> {
     const wallet = await this.walletReaderService.getReadableWalletByUserId(this.authService.currentUser.id);
     const setting = await this.#findSetting(wallet, dseq, "read");
+    await this.#assertOwnedBy(wallet, dseq);
 
     return { isEnabled: setting.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
   }
 
-  /** Turning it off is always allowed, so a deployment that stopped being eligible never stays opted in against its owner's wish. */
+  /** Turning it off is always allowed and never waits on the chain, so no deployment stays opted in against its owner's wish. */
   async update(dseq: string, isEnabled: boolean): Promise<DeploymentFailover> {
     const { id: userId } = this.authService.currentUser;
     const wallet = await this.walletReaderService.getWalletByUserId(userId);
     const setting = await this.#findSetting(wallet, dseq, "update");
+    if (isEnabled) await this.#assertOwnedBy(wallet, dseq);
     const eligibility = failoverEligibilityOf(wallet, setting);
 
     if (isEnabled && eligibility !== "eligible") {
@@ -64,11 +68,16 @@ export class DeploymentFailoverService {
     return { isEnabled: updated.failoverEnabled, eligibility };
   }
 
-  async #findSetting(wallet: UserWalletOutput, dseq: string, action: "read" | "update"): Promise<DeploymentSettingsOutput> {
+  async #findSetting(wallet: WalletInitialized, dseq: string, action: "read" | "update"): Promise<DeploymentSettingsOutput> {
     const setting = await this.deploymentSettingRepository.accessibleBy(this.authService.ability, action).findOneOfWallet(wallet, dseq);
     assert(setting, 404, "Deployment not found");
 
     return setting;
+  }
+
+  /** An organization files its reservations' deployments beside its own, so the chain is asked whether the wallet whose rules are applied owns this one. */
+  async #assertOwnedBy(wallet: WalletInitialized, dseq: string): Promise<void> {
+    assert(await this.deploymentReaderService.findListedByOwnerAndDseq(wallet.address, dseq), 404, "Deployment not found");
   }
 }
 
