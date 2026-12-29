@@ -2,6 +2,7 @@ import assert from "http-assert";
 import { singleton } from "tsyringe";
 
 import type { ConfirmPaymentResponse } from "@src/billing/http-schemas/stripe.schema";
+import { TEAM_TOP_UP_IDEMPOTENCY_KEY_PREFIX, TOP_UP_IDEMPOTENCY_KEY_PREFIX } from "@src/billing/lib/top-up-attempt-key/top-up-attempt-key";
 import { UserWalletRepository } from "@src/billing/repositories";
 import type { PayingPayer } from "@src/billing/services/payer/payer";
 import { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
@@ -11,15 +12,6 @@ import { TrialActivationJobService } from "@src/billing/services/trial-activatio
 import { TrialValidationService } from "@src/billing/services/trial-validation/trial-validation.service";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
 import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
-
-/**
- * Namespace prefix added to a client attempt key so a top-up idempotency key can never collide with
- * another flow's. The full key is `topup_<userId>_<clientAttemptKey>`.
- */
-export const TOP_UP_IDEMPOTENCY_KEY_PREFIX = "topup_";
-
-/** A team organization's top-up gets its own namespace, `org_topup_<organizationId>_<userId>_<clientAttemptKey>`, so no user key changes. */
-export const TEAM_TOP_UP_IDEMPOTENCY_KEY_PREFIX = "org_topup_";
 
 @singleton()
 export class TopUpService {

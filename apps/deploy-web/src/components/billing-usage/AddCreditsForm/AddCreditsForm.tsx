@@ -38,10 +38,14 @@ import { usePaymentPolling } from "@src/context/PaymentPollingProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { use3DSecure } from "@src/hooks/use3DSecure";
+import { useManagedWallet } from "@src/hooks/useManagedWallet";
 import { useUser } from "@src/hooks/useUser";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { usePaymentMethodsQuery, usePaymentMutations, useRecentPaymentRefusalsQuery, useRefreshPaymentMethods, useSetupIntentMutation } from "@src/queries";
 import { handleStripeError } from "@src/utils/stripeErrorHandler";
+import type { UnansweredStage } from "./UnansweredPaymentNotices/UnansweredPaymentNotices";
+import { EarlierPaymentNotice, SlowPaymentNotice } from "./UnansweredPaymentNotices/UnansweredPaymentNotices";
+import { useEarlierPayment } from "./useEarlierPayment/useEarlierPayment";
 import { REFUSALS_PER_PAYMENT_METHOD, usePaymentRefusals } from "./usePaymentRefusals/usePaymentRefusals";
 import { useTopUpAttemptKey } from "./useTopUpAttemptKey/useTopUpAttemptKey";
 import { waitForSettledTransaction } from "./waitForSettledTransaction/waitForSettledTransaction";
@@ -80,6 +84,9 @@ const PAYMENT_FORM_LOAD_STALLED_MS = 30_000;
 /** A card form that fails to load again after a Retry is most likely blocked by the browser, so Retry is no longer offered. */
 const PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED = 2;
 
+/** Every payment that got an answer in production had it within 24 s. */
+const SLOW_PAYMENT_MS = 30_000;
+
 export const DEPENDENCIES = {
   AddCreditsAmountFields,
   AddCreditsNewPaymentMethodFields,
@@ -104,7 +111,9 @@ export const DEPENDENCIES = {
   useWalletBalance,
   use3DSecure,
   useUser,
+  useManagedWallet,
   useTopUpAttemptKey,
+  useEarlierPayment,
   usePaymentRefusals,
   // eslint-disable-next-line akash/dependencies-component-or-hook
   getPaymentMethodDisplay,
@@ -132,6 +141,8 @@ interface PaymentAnalytics {
 type ThreeDSecureResult = "succeeded" | "failed";
 
 type PaymentFailureStage = "payment_method_setup" | "charge_declined" | "charge_error" | "three_d_secure" | "confirmation_timeout" | "trial_activation_timeout";
+
+type UnansweredReason = "slow" | "stopped_waiting" | "left_page";
 
 type PaymentFormLoadFailure = PaymentFormLoadError | "timeout" | "stalled";
 
@@ -180,7 +191,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const { pollForPayment, isPolling, lastOutcome } = d.usePaymentPolling();
   const { stripe, analyticsService, api, queryClient } = d.useServices();
   const { isTrialing, topUpMinAmountUsd } = d.useWallet();
-  const { balance } = d.useWalletBalance();
+  const { balance, refetch: refetchBalance } = d.useWalletBalance();
+  const { refetch: refetchManagedWallet } = d.useManagedWallet();
   const refreshPaymentMethods = d.useRefreshPaymentMethods();
   const { data: paymentMethods, isLoading: isLoadingMethods, isError: isMethodsError } = d.usePaymentMethodsQuery();
   const {
@@ -203,7 +215,12 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const [walletMethod, setWalletMethod] = useState<{ paymentMethodId: string; type: string } | null>(null);
   const [paymentFormLoad, setPaymentFormLoad] = useState<PaymentFormLoad>({ attempt: 0, status: "loading", failedLoads: 0 });
   const [isWalletAvailable, setIsWalletAvailable] = useState(false);
+  const [waitingOn, setWaitingOn] = useState<UnansweredStage | null>(null);
+  const [isWaitingLong, setIsWaitingLong] = useState(false);
   const submittingRef = useRef(false);
+  /** Counts the payments started, so an answer that arrives after the user stopped waiting for it is told apart from the current one. */
+  const paymentRunRef = useRef(0);
+  const submittedPaymentRef = useRef<{ analytics: PaymentAnalytics; at: number } | null>(null);
 
   const paymentMethodRef = useRef<PaymentMethodSourceHandle>(null);
   /** Payment method already confirmed against the current SetupIntent; reused on retry because a SetupIntent can only be confirmed once. */
@@ -236,6 +253,11 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const isPaymentFormBlocked =
     hasPaymentFormFailed && (paymentFormLoad.failure === "script_blocked" || paymentFormLoad.failedLoads >= PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED);
   const isBusy = isProcessing || isWalletOpen;
+  const refreshPaidBalance = useCallback(() => {
+    refetchBalance();
+    void refetchManagedWallet();
+  }, [refetchBalance, refetchManagedWallet]);
+  const earlier = d.useEarlierPayment({ userId: user?.id, stripe, attempt, onPaid: refreshPaidBalance });
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;
   const pendingWalletType = pendingWallet?.type;
@@ -338,6 +360,41 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     return { amount, type, isSavedMethod: true, context };
   };
 
+  const trackPaymentUnanswered = useCallback(
+    (stage: UnansweredStage | "confirmation_unanswered", reason: UnansweredReason) => {
+      const submitted = submittedPaymentRef.current;
+      analyticsService.track("add_credits_payment_unanswered", {
+        category: "billing",
+        ...submitted?.analytics,
+        stage,
+        reason,
+        secondsWaited: submitted && Math.round((performance.now() - submitted.at) / 1000)
+      });
+    },
+    [analyticsService]
+  );
+
+  /** The API charges an attempt at most once however often it is retried, but any other payment is a charge of its own. */
+  const isAnotherPayment = (userId: string, wallet?: WalletPaymentSource) => {
+    const unresolved = attempt.getUnresolved(userId);
+    if (!unresolved) return false;
+    const paymentMethodId = isNewCard ? confirmedNewCardRef.current?.paymentMethodId : selectedMethodId;
+    return !!wallet || unresolved.amount !== amount || unresolved.paymentMethodId !== paymentMethodId;
+  };
+
+  const stopWaiting = () => {
+    if (!waitingOn) return;
+    paymentRunRef.current += 1;
+    submittingRef.current = false;
+    trackPaymentUnanswered(waitingOn, "stopped_waiting");
+    setWaitingOn(null);
+    setCharge(null);
+    setIsWalletOpen(false);
+    setIsProcessing(false);
+    if (waitingOn === "setup_unanswered" && isNewCard) leadWithNewPaymentMethod();
+    earlier.watch();
+  };
+
   const purchase = async (wallet?: WalletPaymentSource) => {
     if (
       !user?.id ||
@@ -351,12 +408,21 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     }
 
     submittingRef.current = true;
+    const paymentRun = ++paymentRunRef.current;
     setError(null);
     setErrorAction(null);
     setIsProcessing(true);
 
+    if (isAnotherPayment(user.id, wallet) && (await earlier.holdsAnotherPayment())) {
+      submittingRef.current = false;
+      setIsProcessing(false);
+      return;
+    }
+    earlier.dismiss();
+
     const analytics: PaymentAnalytics = wallet ? { amount, type: wallet.type, isSavedMethod: false, context } : describeSelectedPayment();
     if (wallet) analyticsService.track("add_credits_payment_method_selected", { category: "billing", type: wallet.type });
+    submittedPaymentRef.current = { analytics, at: performance.now() };
     analyticsService.track("add_credits_payment_submitted", { category: "billing", ...analytics });
 
     let paymentMethodId = selectedMethodId;
@@ -365,9 +431,17 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       if (wallet || isNewCard) {
         let paymentMethod = wallet ? null : confirmedNewCardRef.current;
         if (!paymentMethod) {
+          setWaitingOn("setup_unanswered");
+          earlier.rememberSetup(amount);
           const setupResult: PaymentMethodSetupResult = (await (wallet ?? paymentMethodRef.current)?.addPaymentMethod()) ?? {
             failure: { errorType: "form_not_ready" }
           };
+          if (paymentRun !== paymentRunRef.current) {
+            if ("paymentMethodId" in setupResult) void refreshPaymentMethods();
+            return;
+          }
+          setWaitingOn(null);
+          earlier.forgetSetup();
           if (!wallet) recordNewCardSetup(setupResult);
           if ("failure" in setupResult) {
             trackPaymentFailed(analytics, "payment_method_setup", setupResult.failure);
@@ -387,12 +461,15 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
         }
       }
     } catch {
+      if (paymentRun !== paymentRunRef.current) return;
+      setWaitingOn(null);
+      earlier.forgetSetup();
       trackPaymentFailed(analytics, "payment_method_setup");
       setError("Couldn't prepare your payment. Please check your connection and try again.");
       setIsProcessing(false);
       return;
     } finally {
-      submittingRef.current = false;
+      if (paymentRun === paymentRunRef.current) submittingRef.current = false;
     }
 
     if (!paymentMethodId) {
@@ -413,7 +490,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       analytics
     };
     setCharge(pendingCharge);
-    void performCharge(pendingCharge);
+    void performCharge(pendingCharge, paymentRun);
   };
 
   const submit: FormEventHandler<HTMLFormElement> = async e => {
@@ -499,9 +576,10 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   );
 
   const performCharge = useCallback(
-    async function performCharge(pending: PendingCharge) {
+    async function performCharge(pending: PendingCharge, paymentRun: number) {
       if (!user?.id) return;
 
+      setWaitingOn("charge_unanswered");
       try {
         const chargeResult = await confirmPayment({
           userId: user.id,
@@ -509,6 +587,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           amount: pending.amount,
           idempotencyKey: pending.idempotencyKey
         });
+        if (paymentRun !== paymentRunRef.current) return;
+        setWaitingOn(null);
         setCharge(current => current && { ...current, transactionId: chargeResult.transactionId });
 
         if (chargeResult.requiresAction && chargeResult.clientSecret && chargeResult.paymentIntentId) {
@@ -534,6 +614,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
         trackPaymentFailed(pending.analytics, "charge_declined");
         failRefusedCharge(pending.paymentMethodId, "Payment failed. Please try again.");
       } catch (err) {
+        if (paymentRun !== paymentRunRef.current) return;
+        setWaitingOn(null);
         const details = toPaymentFailureDetails(err);
         if (details.errorCode === PAYMENT_IN_PROGRESS_CODE) {
           pollForPayment();
@@ -541,6 +623,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
         }
 
         attempt.clearIfConcluded(err);
+        if (isAnsweredByTheApi(details)) attempt.markAnswered();
         trackPaymentFailed(pending.analytics, "charge_error", details);
 
         if (details.errorCode === PAYMENT_METHOD_REFUSED_CODE) {
@@ -641,6 +724,34 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       queryClient,
       d
     ]
+  );
+
+  useEffect(
+    function watchAnUnansweredPayment() {
+      if (!waitingOn) return;
+      const slowTimeout = setTimeout(() => {
+        setIsWaitingLong(true);
+        trackPaymentUnanswered(waitingOn, "slow");
+      }, SLOW_PAYMENT_MS);
+      return () => {
+        clearTimeout(slowTimeout);
+        setIsWaitingLong(false);
+      };
+    },
+    [waitingOn, trackPaymentUnanswered]
+  );
+
+  useEffect(
+    function recordAPaymentLeftUnanswered() {
+      if (!isProcessing) return;
+      const recordLeaving = () => {
+        trackPaymentUnanswered(waitingOn ?? "confirmation_unanswered", "left_page");
+        analyticsService.flush();
+      };
+      window.addEventListener("pagehide", recordLeaving);
+      return () => window.removeEventListener("pagehide", recordLeaving);
+    },
+    [isProcessing, waitingOn, trackPaymentUnanswered, analyticsService]
   );
 
   useEffect(
@@ -753,6 +864,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       <d.FirstPurchaseBonusAlert amount={amount} />
 
       <form className="space-y-6" onSubmit={submit}>
+        {earlier.earlierPayment && !isBusy && !pendingWallet && <EarlierPaymentNotice {...earlier.earlierPayment} />}
+
         <fieldset disabled={isBusy} className="space-y-6">
           <d.AddCreditsAmountFields
             value={amountInput}
@@ -922,6 +1035,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             {isPaymentFormLoading || isPaymentFormSlow ? "Loading card form…" : "Purchase Credits"}
           </LoadingButton>
         </fieldset>
+
+        {waitingOn && isWaitingLong && <SlowPaymentNotice stage={waitingOn} onStopWaiting={stopWaiting} />}
       </form>
 
       {threeDSecure.threeDSData?.clientSecret && (
@@ -969,6 +1084,11 @@ function describePause(pausedUntil: number): string {
 function toPaymentFailureDetails(error: unknown): PaymentFailureDetails {
   const { response } = (error ?? {}) as { response?: { status?: number; data?: { code?: string } } };
   return { errorCode: response?.data?.code, httpStatus: response?.status };
+}
+
+/** A server error can come from a gateway that gave up while the API was still charging, so only a refused request counts as answered. */
+function isAnsweredByTheApi({ httpStatus }: PaymentFailureDetails): boolean {
+  return !!httpStatus && httpStatus >= 400 && httpStatus < 500;
 }
 
 /** Maps a Stripe payment-method type (`card`, `us_bank_account`, …) to the coarse label reported to analytics. */

@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { StripeService } from "@akashnetwork/http-sdk";
+
+import type { TopUpAttemptKey } from "../useTopUpAttemptKey/useTopUpAttemptKey";
+import type { EarlierPaymentOutcome } from "./findEarlierPayment";
+import { findEarlierPayment } from "./findEarlierPayment";
+
+const RECHECK_INTERVAL_MS = 3_000;
+
+/** A card payment is decided well within this, so one still undecided is with the bank and must not hold other payments any longer. */
+export const EARLIER_PAYMENT_HOLD_MS = 5 * 60_000;
+
+const UNFINISHED_SETUP_STORAGE_KEY = "add-credits-unfinished-setup";
+
+interface UnfinishedSetup {
+  userId: string;
+  amount: number;
+}
+
+export interface EarlierPayment {
+  amount: number;
+  outcome: EarlierPaymentOutcome | "checking";
+}
+
+interface UseEarlierPaymentInput {
+  userId: string | undefined;
+  stripe: Pick<StripeService, "getCustomerTransactions">;
+  attempt: TopUpAttemptKey;
+  onPaid: () => void;
+}
+
+export interface UseEarlierPayment {
+  earlierPayment: EarlierPayment | null;
+  /** Whether an earlier payment may still charge the user or already did, so that paying another way now could charge them twice. */
+  holdsAnotherPayment(): Promise<boolean>;
+  watch(): void;
+  /** Stops watching and drops what was shown, as the user is paying again. */
+  dismiss(): void;
+  rememberSetup(amount: number): void;
+  forgetSetup(): void;
+}
+
+/** Finds out what became of a payment the user left or stopped waiting for. */
+export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlierPaymentInput): UseEarlierPayment {
+  const [isWatching, setIsWatching] = useState(true);
+  const [earlierPayment, setEarlierPayment] = useState<EarlierPayment | null>(() => findLeftPayment(userId, attempt));
+  const onPaidRef = useRef(onPaid);
+  onPaidRef.current = onPaid;
+
+  const check = useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      const unresolved = userId ? attempt.getUnresolved(userId) : null;
+      if (!unresolved) return null;
+
+      const outcome = await findEarlierPayment(stripe, unresolved);
+      if (!isCurrent()) return null;
+
+      if (outcome === "paid" || outcome === "not_charged") attempt.clear();
+      if (outcome === "paid") onPaidRef.current();
+      setEarlierPayment({ amount: unresolved.amount, outcome });
+      return { outcome, isHeld: outcome === "pending" && Date.now() - unresolved.sentAt < EARLIER_PAYMENT_HOLD_MS };
+    },
+    [userId, stripe, attempt]
+  );
+
+  useEffect(clearUnfinishedSetup, []);
+
+  useEffect(
+    function watchUntilDecided() {
+      if (!isWatching) return;
+      let isCurrent = true;
+      let recheck: ReturnType<typeof setTimeout> | undefined;
+
+      void (async function checkAgainWhilePending() {
+        const checked = await check(() => isCurrent);
+        if (checked?.isHeld) recheck = setTimeout(checkAgainWhilePending, RECHECK_INTERVAL_MS);
+      })();
+
+      return function stopWatching() {
+        isCurrent = false;
+        clearTimeout(recheck);
+      };
+    },
+    [isWatching, check]
+  );
+
+  const holdsAnotherPayment = useCallback(async () => {
+    const checked = await check();
+    if (checked?.isHeld) setIsWatching(true);
+    return !!checked && (checked.isHeld || checked.outcome === "paid");
+  }, [check]);
+
+  const watch = useCallback(() => {
+    setEarlierPayment(findLeftPayment(userId, attempt));
+    clearUnfinishedSetup();
+    setIsWatching(true);
+  }, [userId, attempt]);
+
+  const dismiss = useCallback(() => {
+    setEarlierPayment(null);
+    setIsWatching(false);
+  }, []);
+
+  const rememberSetup = useCallback(
+    (amount: number) => {
+      if (userId) writeUnfinishedSetup({ userId, amount });
+    },
+    [userId]
+  );
+
+  return useMemo(
+    () => ({ earlierPayment, holdsAnotherPayment, watch, dismiss, rememberSetup, forgetSetup: clearUnfinishedSetup }),
+    [earlierPayment, holdsAnotherPayment, watch, dismiss, rememberSetup]
+  );
+}
+
+/** A payment left before its payment method was confirmed never reached the API, so it is known not to have charged. */
+function findLeftPayment(userId: string | undefined, attempt: TopUpAttemptKey): EarlierPayment | null {
+  if (!userId) return null;
+  const unresolved = attempt.getUnresolved(userId);
+  if (unresolved) return { amount: unresolved.amount, outcome: "checking" };
+
+  const setup = readUnfinishedSetup();
+  return setup?.userId === userId ? { amount: setup.amount, outcome: "not_charged" } : null;
+}
+
+/** sessionStorage access throws in some privacy modes; remembering a payment is best-effort and must never break the purchase flow. */
+function safeSessionStorage<T>(operation: () => T): T | undefined {
+  try {
+    return operation();
+  } catch {
+    return undefined;
+  }
+}
+
+function readUnfinishedSetup(): UnfinishedSetup | null {
+  return safeSessionStorage(() => JSON.parse(window.sessionStorage.getItem(UNFINISHED_SETUP_STORAGE_KEY) ?? "null") as UnfinishedSetup | null) ?? null;
+}
+
+function writeUnfinishedSetup(setup: UnfinishedSetup): void {
+  safeSessionStorage(() => window.sessionStorage.setItem(UNFINISHED_SETUP_STORAGE_KEY, JSON.stringify(setup)));
+}
+
+function clearUnfinishedSetup(): void {
+  safeSessionStorage(() => window.sessionStorage.removeItem(UNFINISHED_SETUP_STORAGE_KEY));
+}

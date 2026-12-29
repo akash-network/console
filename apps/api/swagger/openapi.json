@@ -1702,6 +1702,10 @@
                                   "username",
                                   "email"
                                 ]
+                              },
+                              "attemptKey": {
+                                "type": "string",
+                                "nullable": true
                               }
                             },
                             "required": [

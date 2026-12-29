@@ -11602,6 +11602,7 @@ export interface operations {
                   username: string | null;
                   email: string | null;
                 } | null;
+                attemptKey?: string | null;
               }[];
               totalCount: number;
               hasMore: boolean;

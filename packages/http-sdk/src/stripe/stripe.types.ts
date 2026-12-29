@@ -49,6 +49,8 @@ export interface BillingTransaction {
   stripeInvoiceId?: string | null;
   receiptUrl?: string | null;
   description?: string | null;
+  /** The `idempotencyKey` the payment was confirmed with, null for one no client started and absent from an API that predates it. */
+  attemptKey?: string | null;
 }
 
 export interface SetupIntentResponse {

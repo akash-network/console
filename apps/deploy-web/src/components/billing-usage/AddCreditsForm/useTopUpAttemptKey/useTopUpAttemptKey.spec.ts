@@ -201,6 +201,64 @@ describe(useTopUpAttemptKey.name, () => {
     expect(result.current.getWalletAttempt(INPUT)).toBeNull();
   });
 
+  it("has no unresolved attempt before one is sent and after it concludes", () => {
+    const { result } = setup();
+    expect(result.current.getUnresolved("user_1")).toBeNull();
+
+    result.current.resolve(INPUT);
+    result.current.clear();
+
+    expect(result.current.getUnresolved("user_1")).toBeNull();
+  });
+
+  it("names the unresolved attempt after a remount, for its own user only", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const first = setup();
+    const key = first.result.current.resolve(INPUT);
+    first.unmount();
+
+    const { result } = setup();
+
+    expect(result.current.getUnresolved("user_1")).toEqual({ key, amount: 100, paymentMethodId: "pm_1", sentAt: 1_800_000_000_000 });
+    expect(result.current.getUnresolved("user_2")).toBeNull();
+  });
+
+  it("dates the unresolved attempt from its last retry", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const { result } = setup();
+    result.current.resolve(INPUT);
+
+    clock.mockReturnValue(1_800_000_060_000);
+    result.current.resolve(INPUT);
+
+    expect(result.current.getUnresolved("user_1")?.sentAt).toBe(1_800_000_060_000);
+  });
+
+  it("dates an attempt stored before retries were recorded from its creation", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    seedStoredAttempt({ key: "11111111-2222-4333-8444-555555555555", ageMs: 1000 });
+
+    expect(setup().result.current.getUnresolved("user_1")?.sentAt).toBe(1_799_999_999_000);
+  });
+
+  it("keeps an answered attempt replayable while nothing of it is still on its way", () => {
+    const { result } = setup();
+    const key = result.current.resolve(INPUT);
+
+    result.current.markAnswered();
+
+    expect(result.current.getUnresolved("user_1")?.sentAt).toBe(0);
+    expect(result.current.resolve(INPUT)).toBe(key);
+  });
+
+  it("marks nothing as answered without an attempt", () => {
+    const { result } = setup();
+
+    result.current.markAnswered();
+
+    expect(result.current.getUnresolved("user_1")).toBeNull();
+  });
+
   function seedStoredAttempt(input: { key: string; ageMs: number }) {
     window.sessionStorage.setItem(
       STORAGE_KEY,

@@ -5,6 +5,7 @@ import { inject, singleton } from "tsyringe";
 
 import { Transaction } from "@src/billing/http-schemas/stripe.schema";
 import type { BillingOwner } from "@src/billing/lib/billing-owner/billing-owner";
+import { topUpAttemptKeyOf } from "@src/billing/lib/top-up-attempt-key/top-up-attempt-key";
 import { StripeTransactionRepository, type StripeTransactionWithInitiator } from "@src/billing/repositories";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import type { TransactionCsvRow } from "@src/types/transactions";
@@ -69,7 +70,8 @@ export class TransactionReportingService {
       stripeInvoiceId: row.stripeInvoiceId,
       receiptUrl: row.receiptUrl,
       description: row.description,
-      initiatedBy: row.initiatedBy
+      initiatedBy: row.initiatedBy,
+      attemptKey: topUpAttemptKeyOf(row.stripeIdempotencyKey)
     };
   }
 

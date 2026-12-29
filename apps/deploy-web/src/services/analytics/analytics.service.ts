@@ -136,6 +136,7 @@ export type AnalyticsEvent =
   | "add_credits_payment_method_selected"
   | "add_credits_payment_submitted"
   | "add_credits_payment_failed"
+  | "add_credits_payment_unanswered"
   | "add_credits_3ds_required"
   | "add_credits_3ds_completed"
   | "add_credits_purchased"

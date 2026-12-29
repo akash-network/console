@@ -85,8 +85,20 @@ describe(TransactionReportingService.name, () => {
         stripeInvoiceId: null,
         receiptUrl: "https://receipt",
         description: "Wallet top-up",
-        initiatedBy: null
+        initiatedBy: null,
+        attemptKey: null
       });
+    });
+
+    it("names the attempt a client started a top-up with", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      const row = generateDatabaseStripeTransaction({ stripeIdempotencyKey: `topup_${USER_ID}_0d9f2c1e-5a57-4b43-9f7c-1f3f6f0c9a11` });
+      stripeTransactionRepository.findByOwner.mockResolvedValue([withInitiator(row)]);
+      stripeTransactionRepository.countByOwner.mockResolvedValue(1);
+
+      const result = await service.getCustomerTransactions(OWNER);
+
+      expect(result.transactions[0].attemptKey).toBe("0d9f2c1e-5a57-4b43-9f7c-1f3f6f0c9a11");
     });
 
     it("names the member who made each transaction", async () => {

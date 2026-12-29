@@ -169,7 +169,9 @@ export const TransactionSchema = z.object({
       email: z.string().nullable()
     })
     .nullable()
-    .optional()
+    .optional(),
+  /** The `idempotencyKey` the client confirmed this payment with, so it can tell what became of an attempt that never answered. */
+  attemptKey: z.string().nullable().optional()
 });
 
 export const FirstPurchaseBonusResponseSchema = z.object({
