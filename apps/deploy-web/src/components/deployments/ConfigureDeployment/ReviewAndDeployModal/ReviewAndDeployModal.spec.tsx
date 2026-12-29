@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { PlacementType } from "@src/types";
 import { MAX_RUNTIME_LIMIT_HOURS, MAX_RUNTIME_LIMIT_INCREMENT_HOURS } from "@src/utils/runtimeLimitUtils";
+import { UrlService } from "@src/utils/urlUtils";
 import type { DEPENDENCIES } from "./ReviewAndDeployModal";
 import { ReviewAndDeployModal } from "./ReviewAndDeployModal";
 import type { FundingImpact } from "./useFundingImpact";
@@ -276,10 +277,23 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.getByRole("button", { name: /back to marketplace/i })).toBeDisabled();
   });
 
-  it("tells the user a deploy is taking longer than usual and offers a retry and a way back to the bids instead of the pending deploy", () => {
+  it("tells the user a sent deploy goes on without the page and where to follow it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, isLeaseInFlight: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. It keeps going if you leave this page, and you can follow it in Deployments.$/);
+    expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", UrlService.deploymentList());
+  });
+
+  it("asks the user to stay on the page while the steps before the lease still run in it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, isLeaseInFlight: false });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. Keep this page open until it finishes.$/);
+    expect(screen.queryByRole("link", { name: "Deployments" })).not.toBeInTheDocument();
+  });
+
+  it("offers a retry and a way back to the bids instead of the pending deploy once a deploy takes long", () => {
     setup({ isDeploying: true, isDeployTakingLong: true });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Taking longer than usual");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Back to bids" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Deploying…" })).not.toBeInTheDocument();
@@ -514,6 +528,7 @@ describe(ReviewAndDeployModal.name, () => {
     onBackToBids?: () => void;
     isDeploying?: boolean;
     isDeployTakingLong?: boolean;
+    isLeaseInFlight?: boolean;
     runtimeLimitHours?: number;
     storedRuntimeLimitHours?: number;
     isStoredSettingLoading?: boolean;
@@ -603,6 +618,7 @@ describe(ReviewAndDeployModal.name, () => {
         open
         isDeploying={input.isDeploying ?? false}
         isDeployTakingLong={input.isDeployTakingLong ?? false}
+        isLeaseInFlight={input.isLeaseInFlight ?? false}
         dseq="55"
         placements={[mock<PlacementType>({ id: "p1", name: "placement-1", regions: [] })]}
         selections={input.selections ?? { p1: "akash1a/55/1/2" }}

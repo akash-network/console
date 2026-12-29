@@ -173,6 +173,7 @@ export type AnalyticsEvent =
   | "cancel_during_create"
   | "close_deployment_failed"
   | "deploy_failed"
+  | "deploy_slow"
   | "review_deploy_opened"
   | "review_deploy_confirmed"
   | "review_deploy_dismissed"

@@ -516,6 +516,12 @@ describe(ConfigureDeploymentForm.name, () => {
       expect(DeployProgressOverlay).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])("tells the review whether the lease of a deploy taking long was sent (%s)", isLeaseInFlight => {
+      const { ReviewAndDeployModal } = setup({ initialSdl: undefined, phase: "deploying", isDeployTakingLong: true, isLeaseInFlight });
+
+      expect(ReviewAndDeployModal).toHaveBeenLastCalledWith(expect.objectContaining({ isLeaseInFlight }), expect.anything());
+    });
+
     it("sends the deploy again from the form values when the user retries a deploy taking long", async () => {
       const { flow, analyticsService, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
 
@@ -1910,6 +1916,7 @@ describe(ConfigureDeploymentForm.name, () => {
     isDeployedInBackground?: boolean;
     showsDeployProgress?: boolean;
     isDeployTakingLong?: boolean;
+    isLeaseInFlight?: boolean;
     flowError?: FlowError;
     noBidsReceived?: boolean;
     vm?: boolean;
@@ -2003,6 +2010,7 @@ describe(ConfigureDeploymentForm.name, () => {
         isDeployedInBackground: input.isDeployedInBackground ?? false,
         showsDeployProgress: input.showsDeployProgress ?? false,
         isDeployTakingLong: input.isDeployTakingLong ?? false,
+        isLeaseInFlight: input.isLeaseInFlight ?? false,
         noBidsReceived: input.noBidsReceived ?? false,
         pendingClose: input.pendingClose ?? null,
         recommendedBidIds: input.recommendedBidIds ?? [],

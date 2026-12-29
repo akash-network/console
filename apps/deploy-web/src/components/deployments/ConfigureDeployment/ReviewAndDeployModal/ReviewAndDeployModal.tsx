@@ -15,6 +15,7 @@ import {
   Spinner
 } from "@akashnetwork/ui/components";
 import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useSnackbar } from "notistack";
 
 import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
@@ -29,6 +30,7 @@ import type { AppError, PlacementType } from "@src/types";
 import { parseBidId } from "@src/utils/bids/bidId";
 import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
+import { UrlService } from "@src/utils/urlUtils";
 import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { useDeploymentHasGpu } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
 import { formatUsd } from "../depositShortfall/depositShortfall";
@@ -61,6 +63,8 @@ interface Props {
   open: boolean;
   isDeploying: boolean;
   isDeployTakingLong: boolean;
+  /** Until the lease is sent, the steps before it run in this page and stop when it closes. */
+  isLeaseInFlight: boolean;
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
@@ -84,6 +88,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   open,
   isDeploying,
   isDeployTakingLong,
+  isLeaseInFlight,
   dseq,
   placements,
   selections,
@@ -276,7 +281,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
         </DialogV2Body>
 
         {isDeployTakingLong ? (
-          <TakingLongFooter onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
+          <TakingLongFooter isLeaseInFlight={isLeaseInFlight} onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
         ) : (
           <DialogV2Footer>
             <Button variant="ghost" onClick={goBack} disabled={updateSetting.isPending || isDeploying}>
@@ -398,11 +403,21 @@ function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: numbe
   );
 }
 
-function TakingLongFooter({ onRetryDeploy, onBackToBids }: { onRetryDeploy: () => void; onBackToBids: () => void }) {
+function TakingLongFooter({ isLeaseInFlight, onRetryDeploy, onBackToBids }: { isLeaseInFlight: boolean; onRetryDeploy: () => void; onBackToBids: () => void }) {
   return (
     <DialogV2Footer className="sm:justify-between">
       <p role="status" className="self-center text-sm text-muted-foreground">
-        Taking longer than usual
+        {isLeaseInFlight ? (
+          <>
+            Still deploying. It keeps going if you leave this page, and you can follow it in{" "}
+            <Link href={UrlService.deploymentList()} className="underline">
+              Deployments
+            </Link>
+            .
+          </>
+        ) : (
+          "Still deploying. Keep this page open until it finishes."
+        )}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         <Button variant="ghost" onClick={onBackToBids}>

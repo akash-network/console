@@ -584,6 +584,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
               open={isReviewOpen || isHandingOffDeploy}
               isDeploying={isHandingOffDeploy}
               isDeployTakingLong={flow.isDeployTakingLong}
+              isLeaseInFlight={flow.isLeaseInFlight}
               dseq={flow.dseq}
               placements={placements}
               selections={flow.selections}

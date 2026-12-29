@@ -17,7 +17,7 @@ import { BID_POLL_INTERVAL, useListBids } from "@src/queries/useListBids";
 import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 import { settingsIdAtom } from "@src/store/settingsStore";
 import { PROJECT_NOT_FOUND_MESSAGE, PROJECT_REQUIRED_ERROR_CODE } from "@src/types/project";
-import { formatBidId, parseBidId } from "@src/utils/bids/bidId";
+import { type BidId, formatBidId, parseBidId } from "@src/utils/bids/bidId";
 import { ManifestYaml } from "@src/utils/deploymentData/helpers";
 import { readProjectBudgetRefusal } from "@src/utils/projectBudgetRefusal";
 import { importSimpleSdl } from "@src/utils/sdl/sdlImport";
@@ -35,7 +35,7 @@ import { isWalletProvisioning, WALLET_PROVISIONING_ERROR_CODE, walletProvisionin
 import { aggregateDeploymentResources } from "../DeploymentResourceSummary/deploymentResources";
 import type { DepositShortfall } from "../depositShortfall/depositShortfall";
 import { extractDepositShortfall, isBalanceTopUpPending, isTrialUnavailable } from "../depositShortfall/depositShortfall";
-import { canLeaseElsewhere, deployErrorKindOf } from "./deployErrorKind";
+import { canLeaseElsewhere, deployErrorKindOf, isLeaseOutcomeUnknown } from "./deployErrorKind";
 import type { BidStrategy, DeploymentIntent } from "./deploymentIntent";
 
 export type DeploymentFlowPhase = "configuring" | "creating" | "quoting" | "deploying" | "error";
@@ -87,7 +87,7 @@ export interface DeploymentFlowState {
   pendingClose: PendingClose | null;
   /** True once the api has accepted the create and finishes it in the background, so leaving the page no longer loses the deployment. */
   isCreatingInBackground: boolean;
-  /** True from sending the lease request until it answers; the api finishes a lease it has been sent even once the page is gone. */
+  /** True from sending the lease request until its outcome is known; the api finishes a lease it has been sent even once the page is gone. */
   isLeaseInFlight: boolean;
   /** The one-click deploy the api took on to create, match and lease by itself, which this page holds no dseq of and so can never close. */
   autoLeasedDseq: string | null;
@@ -180,6 +180,9 @@ const MAX_DISCARDED_CREATE_WAIT_MS = 60 * 60 * 1000;
 /** Retry is offered once this passes, so it must stay well above the 5 s or more the api needs to create a lease during the request. */
 const SLOW_DEPLOY_TIMEOUT_MS = 30 * 1000;
 
+/** Bids expire 5 min 20 s after the deployment is created, and no lease can land on an expired bid. */
+const MAX_UNANSWERED_LEASE_WAIT_MS = 6 * 60 * 1000;
+
 /** How long a first bid may take before the user is told none came yet; the deployment stays open, since a late bid can still land. */
 export const NO_BIDS_TIMEOUT_MS = 60 * 1000;
 
@@ -196,6 +199,8 @@ const MISSING_SDL_MESSAGE = "This page lost the deployment's configuration, so t
 
 /** Surfaced when deploy is reached with nothing selected — the manual CTA is disabled for that, an autopilot is not. */
 const NO_SELECTION_MESSAGE = "No provider is selected for this deployment.";
+
+const LEASE_NEVER_CREATED_MESSAGE = "No lease was created, so nothing is running. Choose a provider again.";
 
 /** Surfaced when the create-deployment retry budget is exhausted while the trial wallet is still provisioning server-side. */
 const WALLET_PROVISIONING_TIMEOUT_MESSAGE =
@@ -310,6 +315,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   /** A close the api took on in the background, followed through the activity feed until it settles; `token` is the close that started it. */
   const [backgroundClose, setBackgroundClose] = useState<{ dseq: string; token: number; activityId: string } | null>(null);
   const { data: activities } = dependencies.useLatestActivitiesQuery({ enabled: backgroundClose !== null });
+  const activitiesRef = useRef(activities);
+  activitiesRef.current = activities;
 
   /** A create the api took on in the background, followed by its activity's id until it settles; `attempt` is the request that sent it. */
   const [backgroundCreate, setBackgroundCreate] = useState<BackgroundCreate | null>(() => resumedCreateOf(intent.dseq, pendingCreate));
@@ -356,6 +363,11 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
 
   /** A Retry can go out while the deploy it replaces is still running, so only the newest attempt may settle the flow. */
   const deployAttemptRef = useRef(0);
+  useEffect(function dropTheDeployAttemptOnUnmount() {
+    return function dropDeployAttempt() {
+      deployAttemptRef.current += 1;
+    };
+  }, []);
 
   /** The dseq of the close in flight. Read synchronously so a create can never overlap one and open a second deployment. */
   const closingDseqRef = useRef<string | null>(null);
@@ -396,8 +408,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       if (!watchedDeploy || watchedDeploy.hasTimedOut || phase !== "deploying" || deploySucceeded) return;
       const timer = setTimeout(function timeOutWithoutALease() {
         if (discardedRef.current) return;
-        const { event, properties } = deployFailedEventOf("lease_timeout", watchedDeploy.attempt);
-        analyticsService.track(event, properties);
+        analyticsService.track("deploy_slow", { category: "deployments", ...watchedDeploy.attempt, waitedSeconds: SLOW_DEPLOY_TIMEOUT_MS / 1000 });
         setWatchedDeploy({ ...watchedDeploy, hasTimedOut: true });
       }, SLOW_DEPLOY_TIMEOUT_MS);
       return function stopTimingTheDeploy() {
@@ -493,6 +504,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
 
   /** Everything tied to the deployment that just went away. The caller decides where the flow lands afterwards. */
   const clearDeploymentState = useCallback(function clearDeploymentState() {
+    deployAttemptRef.current += 1;
+    setIsLeaseInFlight(false);
+    setIsAwaitingLeaseHandoff(false);
     setDseq(null);
     setSelections({});
     setManifest(null);
@@ -1107,6 +1121,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
        * left as the only source. A lease the api took on in the background is not marked, as the activity host tells how it ends.
        */
       function sendManifestAndLease() {
+        if (isReplaced()) return;
         const lease = keepsStoredReference ? { leases } : { manifest: activeManifest, leases };
         forgetEarlierOutcomes("lease_create", activeDseq);
         setIsAwaitingLeaseHandoff(true);
@@ -1126,7 +1141,12 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
               markOutcomeHandled("lease_create", activeDseq, "succeeded");
               completeDeploy(result.data.deployment.id.owner);
             },
-            onError: function markAndFailDeploy(cause: unknown) {
+            onError: function followOrFailDeploy(cause: unknown) {
+              if (!isReplaced() && !attempt.isAutoDeploy && isLeaseOutcomeUnknown(cause)) {
+                setIsAwaitingLeaseHandoff(false);
+                void followUnansweredLease(cause);
+                return;
+              }
               setIsLeaseInFlight(false);
               if (isReplaced()) return;
               setIsAwaitingLeaseHandoff(false);
@@ -1137,11 +1157,55 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         );
       }
 
+      function readActiveDeployment() {
+        return getDeployment.mutateAsync({ dseq: activeDseq }).then(
+          ({ data }) => data,
+          () => undefined
+        );
+      }
+
+      function failedLeaseActivityIds() {
+        return (activitiesRef.current ?? [])
+          .filter(({ type, status, meta }) => type === "lease_create" && status === "failed" && meta.dseq === activeDseq)
+          .map(({ id }) => id);
+      }
+
+      /** The activity host already tells why a lease failed in the feed, so only a lease that never got there is explained here. */
+      async function followUnansweredLease(cause: unknown) {
+        const giveUpAt = Date.now() + MAX_UNANSWERED_LEASE_WAIT_MS;
+        const earlierFailureIds = failedLeaseActivityIds();
+
+        while (!isReplaced()) {
+          const deployment = await readActiveDeployment();
+          if (isReplaced()) return;
+
+          if (deployment && leases.every(lease => isLeasedIn(deployment.leases, lease))) {
+            setIsLeaseInFlight(false);
+            markOutcomeHandled("lease_create", activeDseq, "succeeded");
+            completeDeploy(deployment.deployment.id.owner);
+            return;
+          }
+
+          const hasFailedInFeed = failedLeaseActivityIds().some(id => !earlierFailureIds.includes(id));
+          if (deployment && (hasFailedInFeed || Date.now() >= giveUpAt)) {
+            setIsLeaseInFlight(false);
+            trackDeployFailed("lease_create", cause);
+            if (!hasFailedInFeed) setDeployError({ message: LEASE_NEVER_CREATED_MESSAGE });
+            setPhase("quoting");
+            return;
+          }
+
+          await wait(PENDING_ACTIVITY_POLL_MS);
+        }
+      }
+
       function updateWholeSdlAndLease() {
+        if (isReplaced()) return;
         updateDeployment.mutate({ dseq: activeDseq, data: { sdl } }, { onSuccess: sendManifestAndLease, onError: cause => failDeploy("update", cause) });
       }
 
       function submitPatch(services: ServicesPatch | undefined, sealedSecrets: string, canResealOnce: boolean) {
+        if (isReplaced()) return;
         forgetEarlierOutcomes("deployment_update", activeDseq);
         patchDeployment.mutate(
           { dseq: activeDseq, data: { ...(services === undefined ? {} : { services }), sealedSecrets } },
@@ -1274,6 +1338,10 @@ function isOneClickDeploy(intent: DeploymentIntent, bidStrategy: BidStrategy): b
   return intent.sdlStrategy === "default" && bidStrategy === "auto";
 }
 
+function isLeasedIn(held: { id: BidId; state: string }[], { provider, gseq, oseq }: BidId): boolean {
+  return held.some(({ id, state }) => state !== "closed" && id.provider === provider && id.gseq === gseq && id.oseq === oseq);
+}
+
 function shownOutcomeOf(error: unknown): "succeeded" | "failed" {
   return error ? "failed" : "succeeded";
 }
@@ -1401,8 +1469,7 @@ type DeployFailureStage =
   | "patch"
   | "update"
   | "lease_create"
-  | "background_lease"
-  | "lease_timeout";
+  | "background_lease";
 
 type ProviderSelection = "recommended" | "user" | "mixed";
 
