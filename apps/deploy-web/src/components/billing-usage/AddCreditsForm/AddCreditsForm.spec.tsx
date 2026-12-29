@@ -1972,6 +1972,24 @@ describe(AddCreditsForm.name, () => {
       expect(mutate).toHaveBeenCalledOnce();
     });
 
+    it("doesn't hold the refused security code against another saved card", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(SECURITY_CODE_REFUSAL),
+        handleStripeError,
+        paymentMethods: [
+          paymentMethod({ id: "pm_refused", isDefault: true }),
+          paymentMethod({ id: "pm_other", card: { brand: "mastercard", last4: "5555", exp_month: 12, exp_year: 2030, funding: "credit" } })
+        ]
+      });
+      await submitWithAmount("100");
+
+      fireEvent.click(screen.getByRole("button", { name: /5555/ }));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enter the card again" })).not.toBeInTheDocument();
+    });
+
     it("still names the security code when a second refusal moves the payer to a new payment method", async () => {
       setup({
         status: "idle",

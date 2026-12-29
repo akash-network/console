@@ -676,11 +676,16 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       }
       setSelectedMethodId(methodId);
       const method = methodId === NEW_CARD ? undefined : paymentMethods?.find(candidate => candidate.id === methodId);
+      if (method && isSecurityCodeRefused) {
+        setError(null);
+        setErrorAction(null);
+        setIsSecurityCodeRefused(false);
+      }
       if (method) {
         analyticsService.track("add_credits_payment_method_selected", { category: "billing", type: toPaymentMethodType(method.type) });
       }
     },
-    [resetSetupIntent, paymentMethods, analyticsService]
+    [resetSetupIntent, paymentMethods, isSecurityCodeRefused, analyticsService]
   );
 
   const trackAmountSelected = useCallback(
