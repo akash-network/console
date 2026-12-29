@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { useTopUpAttemptKey } from "../useTopUpAttemptKey/useTopUpAttemptKey";
+import { RECORDING_GRACE_MS } from "./findEarlierPayment";
 import { EARLIER_PAYMENT_HOLD_MS, useEarlierPayment } from "./useEarlierPayment";
 
 import { act, renderHook } from "@testing-library/react";
@@ -51,6 +52,30 @@ describe(useEarlierPayment.name, () => {
 
     expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "unfinished" });
     expect(result.current.attempt.getUnresolved("user_1")).not.toBeNull();
+    expect(await act(() => result.current.earlier.holdsAnotherPayment())).toBe(false);
+  });
+
+  it("tells the user a left payment was refunded and forgets it", async () => {
+    const { result } = await setup({ statuses: ["refunded"] });
+
+    expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "refunded" });
+    expect(result.current.attempt.getUnresolved("user_1")).toBeNull();
+  });
+
+  it("keeps a payment that is not recorded, so a retry can't charge twice and a late charge is still found", async () => {
+    const { result, getCustomerTransactions, answerWith } = await setup({ statuses: [], sentMsAgo: RECORDING_GRACE_MS });
+    expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "not_recorded" });
+    expect(result.current.attempt.getUnresolved("user_1")).not.toBeNull();
+
+    getCustomerTransactions.mockResolvedValue(answerWith("succeeded"));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+    expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "paid" });
+  });
+
+  it("lets the user pay another way when the left payment is not recorded", async () => {
+    const { result } = await setup({ statuses: [], sentMsAgo: RECORDING_GRACE_MS });
+
     expect(await act(() => result.current.earlier.holdsAnotherPayment())).toBe(false);
   });
 
@@ -216,7 +241,9 @@ describe(useEarlierPayment.name, () => {
       totalCount: 1,
       hasMore: false
     });
-    const getCustomerTransactions = vi.fn(async () => answerWith(statuses[Math.min(reads++, statuses.length - 1)]));
+    const getCustomerTransactions = vi.fn(async () =>
+      statuses.length ? answerWith(statuses[Math.min(reads++, statuses.length - 1)]) : { transactions: [], totalCount: 0, hasMore: false }
+    );
     const stripe = mock<StripeService>({ getCustomerTransactions });
     const onPaid = vi.fn();
     const renders: ReturnType<typeof useEarlierPayment>["earlierPayment"][] = [];

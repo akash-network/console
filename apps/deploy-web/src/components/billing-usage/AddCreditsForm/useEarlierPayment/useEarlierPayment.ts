@@ -12,6 +12,11 @@ const SLOW_RECHECK_INTERVAL_MS = 30_000;
 /** A card payment is decided well within this, so one still undecided is with the bank and must not hold other payments any longer. */
 export const EARLIER_PAYMENT_HOLD_MS = 5 * 60_000;
 
+/** Only these prove the attempt can't charge any more, so only these may forget the key that keeps a retry from charging twice. */
+const SETTLED_OUTCOMES = new Set<EarlierPaymentOutcome>(["paid", "refunded", "not_charged"]);
+
+const UNDECIDED_OUTCOMES = new Set<EarlierPaymentOutcome>(["pending", "not_recorded"]);
+
 const UNFINISHED_SETUP_STORAGE_KEY = "add-credits-unfinished-setup";
 
 interface UnfinishedSetup {
@@ -46,7 +51,7 @@ export interface UseEarlierPayment {
 export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlierPaymentInput): UseEarlierPayment {
   const [isWatching, setIsWatching] = useState(true);
   const [earlierPayment, setEarlierPayment] = useState<EarlierPayment | null>(() => findLeftPayment(userId, attempt));
-  const settledRef = useRef<{ key: string; outcome: "paid" | "not_charged" } | null>(null);
+  const settledRef = useRef<{ key: string; outcome: EarlierPaymentOutcome } | null>(null);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
 
@@ -60,7 +65,7 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
 
       const settledOutcome = settledRef.current?.key === unresolved.key ? settledRef.current.outcome : undefined;
       const outcome = found === "paid" ? found : settledOutcome ?? found;
-      if ((outcome === "paid" || outcome === "not_charged") && outcome !== settledOutcome) {
+      if (SETTLED_OUTCOMES.has(outcome) && outcome !== settledOutcome) {
         settledRef.current = { key: unresolved.key, outcome };
         attempt.clear();
         if (outcome === "paid") onPaidRef.current();
@@ -81,7 +86,8 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
 
       void (async function checkAgainWhilePending() {
         const checked = await check(() => isCurrent);
-        if (checked?.outcome === "pending") recheck = setTimeout(checkAgainWhilePending, checked.isHeld ? RECHECK_INTERVAL_MS : SLOW_RECHECK_INTERVAL_MS);
+        if (checked && UNDECIDED_OUTCOMES.has(checked.outcome))
+          recheck = setTimeout(checkAgainWhilePending, checked.isHeld ? RECHECK_INTERVAL_MS : SLOW_RECHECK_INTERVAL_MS);
       })();
 
       return function stopWatching() {

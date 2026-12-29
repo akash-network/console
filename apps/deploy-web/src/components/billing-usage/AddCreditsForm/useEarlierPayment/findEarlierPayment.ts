@@ -5,15 +5,19 @@ const READ_TIMEOUT_MS = 5_000;
 
 const TRANSACTIONS_LIMIT = 100;
 
-/** The API records a payment within seconds of receiving it, so one still missing by then never reached it. */
+/** The API records a payment within seconds of receiving it, but a slow request can still arrive later. */
 export const RECORDING_GRACE_MS = 60_000;
 
-const PAID_STATUSES = new Set(["succeeded", "refunded"]);
-
-const NOT_CHARGED_STATUSES = new Set(["failed", "canceled"]);
+const OUTCOME_BY_STATUS: Record<string, EarlierPaymentOutcome | undefined> = {
+  succeeded: "paid",
+  refunded: "refunded",
+  failed: "not_charged",
+  canceled: "not_charged",
+  requires_action: "unfinished"
+};
 
 /** `unfinished` waits for the bank's authentication and resumes when paid again; `unknown` is an API that does not say which attempt a transaction came from. */
-export type EarlierPaymentOutcome = "paid" | "not_charged" | "unfinished" | "pending" | "unknown";
+export type EarlierPaymentOutcome = "paid" | "refunded" | "not_charged" | "not_recorded" | "unfinished" | "pending" | "unknown";
 
 export async function findEarlierPayment(
   stripe: Pick<StripeService, "getCustomerTransactions">,
@@ -26,13 +30,12 @@ export async function findEarlierPayment(
   const transaction = transactions.find(({ attemptKey }) => attemptKey === attempt.key);
   if (transaction) return outcomeOf(transaction);
   if (transactions.some(({ attemptKey }) => attemptKey === undefined)) return "unknown";
-  return readStartedAt - attempt.sentAt < RECORDING_GRACE_MS ? "pending" : "not_charged";
+  if (attempt.sentAt === 0) return "not_charged";
+  return readStartedAt - attempt.sentAt < RECORDING_GRACE_MS ? "pending" : "not_recorded";
 }
 
 function outcomeOf({ status }: BillingTransaction): EarlierPaymentOutcome {
-  if (PAID_STATUSES.has(status)) return "paid";
-  if (status === "requires_action") return "unfinished";
-  return NOT_CHARGED_STATUSES.has(status) ? "not_charged" : "pending";
+  return OUTCOME_BY_STATUS[status] ?? "pending";
 }
 
 async function readTransactions(stripe: Pick<StripeService, "getCustomerTransactions">): Promise<BillingTransaction[] | undefined> {
