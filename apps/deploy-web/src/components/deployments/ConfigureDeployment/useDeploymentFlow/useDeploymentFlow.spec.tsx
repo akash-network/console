@@ -3203,14 +3203,18 @@ describe(useDeploymentFlow.name, () => {
       it.each([
         { case: "was cut off, which can hide that the api left it undecided", unanswered: CUT_OFF },
         { case: "left its transaction undecided", unanswered: UNDECIDED }
-      ])("needs the page to send the manifest after a request that $case", async ({ unanswered }) => {
+      ])("needs the page until the manifest is known to be sent after a request that $case", async ({ unanswered }) => {
         vi.useFakeTimers();
         try {
-          const { result, chain } = await renderCutOffDeploy({ unanswered });
+          const { result, lease, chain } = await renderCutOffDeploy({ unanswered });
           expect(result.current.isManifestOwedByPage).toBe(true);
 
           chain.leases = [leaseOf({})];
           await act(async () => vi.advanceTimersByTimeAsync(5_000));
+          expect(lease.calls).toHaveLength(2);
+          expect(result.current.isManifestOwedByPage).toBe(true);
+
+          act(() => lease.calls[1].options.onSuccess?.(deployedResult("akash1owner")));
           expect(result.current.isManifestOwedByPage).toBe(false);
         } finally {
           vi.useRealTimers();
@@ -3300,6 +3304,7 @@ describe(useDeploymentFlow.name, () => {
 
           expect(lease.calls).toHaveLength(2);
           expect(result.current.phase).toBe("quoting");
+          expect(result.current.isManifestOwedByPage).toBe(false);
           expect(failuresReportedBy(analyticsService)).toHaveLength(1);
         } finally {
           vi.useRealTimers();

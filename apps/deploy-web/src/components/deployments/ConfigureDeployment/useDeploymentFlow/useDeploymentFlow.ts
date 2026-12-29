@@ -89,7 +89,7 @@ export interface DeploymentFlowState {
   isCreatingInBackground: boolean;
   /** True from sending the lease request until its outcome is known; the api finishes a lease it has been sent even once the page is gone. */
   isLeaseInFlight: boolean;
-  /** True while a lease request ended without an answer, since the api may have given up before the manifest and only this page would then send it. */
+  /** True from a lease request that ended without an answer until its manifest is known to be sent, since the api may have given up and left it to this page. */
   isManifestOwedByPage: boolean;
   /** The one-click deploy the api took on to create, match and lease by itself, which this page holds no dseq of and so can never close. */
   autoLeasedDseq: string | null;
@@ -1142,7 +1142,6 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       function submitLease({ followsUnanswered }: { followsUnanswered: boolean }) {
         if (isReplaced()) return;
         const earlierActivityIds = leaseActivities().map(({ id }) => id);
-        setIsManifestOwedByPage(false);
         const lease = keepsStoredReference ? { leases } : { manifest: activeManifest, leases };
         forgetEarlierOutcomes("lease_create", activeDseq);
         setIsAwaitingLeaseHandoff(true);
@@ -1153,6 +1152,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
             onSuccess: function completeOrFollowDeploy(result) {
               setIsLeaseInFlight(false);
               if (isReplaced()) return;
+              setIsManifestOwedByPage(false);
               setIsAwaitingLeaseHandoff(false);
               const activityId = acceptedActivityIdOf(result.data);
               if (activityId) {
@@ -1171,6 +1171,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
               }
               setIsLeaseInFlight(false);
               if (isReplaced()) return;
+              setIsManifestOwedByPage(false);
               setIsAwaitingLeaseHandoff(false);
               markOutcomeHandled("lease_create", activeDseq, "failed");
               failDeploy("lease_create", cause);
