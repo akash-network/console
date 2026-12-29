@@ -305,6 +305,18 @@ describe(OnboardingPickerPage.name, () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { account: "a trial with credit", input: { isTrialing: true }, isCoveredByTrial: true },
+    { account: "a trial still being activated", input: { isTrialing: false, isActivating: true }, isCoveredByTrial: true },
+    { account: "a trial out of credit", input: { isTrialing: true, isOutOfCredit: true }, isCoveredByTrial: false },
+    { account: "a refused trial", input: { isTrialing: false, isTrialUnavailable: true }, isCoveredByTrial: false },
+    { account: "an account that pays", input: { isTrialing: false }, isCoveredByTrial: false }
+  ])("tells the picker whether the trial covers a deployment for $account", ({ input, isCoveredByTrial }) => {
+    const { IntentFirstPicker } = setup(input);
+
+    expect(pickerProps(IntentFirstPicker).isCoveredByTrial).toBe(isCoveredByTrial);
+  });
+
   function pickerProps(IntentFirstPicker: ReturnType<typeof vi.fn>) {
     return IntentFirstPicker.mock.calls.at(-1)![0] as IntentFirstPickerProps;
   }
