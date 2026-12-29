@@ -5,12 +5,26 @@ import { UserWallets } from "@src/billing/model-schemas/user-wallet/user-wallet.
 import { Organizations } from "@src/organization/model-schemas/organization/organization.schema";
 import { Users } from "@src/user/model-schemas/user/user.schema";
 
-/** `lease_lost` moves a deployment its provider dropped, `provider_offline` one whose provider stopped answering, `requested` one its owner asked to move. */
-export type FailoverReason = "lease_lost" | "provider_offline" | "requested";
+/** `lease_lost` moves a deployment its provider dropped, `provider_offline` one whose provider stopped answering, `requested` one its owner let go of the data left on such a provider. */
+export const FAILOVER_REASONS = ["lease_lost", "provider_offline", "requested"] as const;
 
-export type FailoverStatus = "moving" | "moved" | "cancelled" | "failed";
+export type FailoverReason = (typeof FAILOVER_REASONS)[number];
 
-export type FailoverOutcome = "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves" | "stores_data";
+export const FAILOVER_STATUSES = ["moving", "moved", "cancelled", "failed"] as const;
+
+export type FailoverStatus = (typeof FAILOVER_STATUSES)[number];
+
+export const FAILOVER_OUTCOMES = [
+  "provider_back",
+  "leased_elsewhere",
+  "turned_off",
+  "deployment_closed",
+  "no_provider",
+  "too_many_moves",
+  "stores_data"
+] as const;
+
+export type FailoverOutcome = (typeof FAILOVER_OUTCOMES)[number];
 
 /** `host_unknown`: the app never came up under a host Console recognizes; every other reason is why the record was left as it was. */
 export type DnsChangeReason = "host_unknown" | "turned_off" | "not_connected" | "domain_not_connected" | "no_record" | "points_elsewhere" | "cloudflare_failed";

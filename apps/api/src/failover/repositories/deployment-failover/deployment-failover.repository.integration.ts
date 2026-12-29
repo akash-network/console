@@ -100,6 +100,17 @@ describe(DeploymentFailoverRepository.name, () => {
     ]);
   });
 
+  it("lists the newest moves of all the deployment's placements up to the limit", async () => {
+    const { repository, seed, owner } = await setup();
+    const dseq = createDseq();
+    await seed({ dseq, createdAt: subHours(new Date(), 3), status: "moved" });
+    const second = await seed({ dseq, createdAt: subHours(new Date(), 2), gseq: 2 });
+    const newest = await seed({ dseq, createdAt: subHours(new Date(), 1) });
+    await seed({ dseq, owner: createAkashAddress() });
+
+    expect((await repository.findHistoryOf({ owner, dseq }, 2)).map(({ id }) => id)).toEqual([newest.id, second.id]);
+  });
+
   it("counts only the deployment's own moves that landed since the given time", async () => {
     const { repository, seed, owner } = await setup();
     const dseq = createDseq();

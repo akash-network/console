@@ -126,6 +126,15 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
       .orderBy(owner, dseq, gseq, desc(createdAt));
   }
 
+  async findHistoryOf({ owner, dseq }: DeploymentKey, limit: number): Promise<DeploymentFailoverOutput[]> {
+    return await this.cursor
+      .select()
+      .from(this.table)
+      .where(this.whereAccessibleBy(and(eq(this.table.owner, owner), eq(this.table.dseq, dseq))))
+      .orderBy(desc(this.table.createdAt))
+      .limit(limit);
+  }
+
   async countMovedSince({ owner, dseq }: DeploymentKey, since: Date): Promise<number> {
     const [row] = await this.cursor
       .select({ count: count() })

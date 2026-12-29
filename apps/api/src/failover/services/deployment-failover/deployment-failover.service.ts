@@ -1,3 +1,4 @@
+import type { RpcLease } from "@akashnetwork/http-sdk";
 import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
@@ -12,6 +13,8 @@ import { DeploymentReaderService } from "@src/deployment/services/deployment-rea
 import type { DeploymentFailoverResponse, FailoverEligibility } from "@src/failover/http-schemas/deployment-failover.schema";
 
 type DeploymentFailover = DeploymentFailoverResponse["data"];
+
+export type OwnedDeployment = { wallet: WalletInitialized; setting: DeploymentSettingsOutput; leases: RpcLease["lease"][] };
 
 export const FAILOVER_UNAVAILABLE_ERROR_CODE = "failover_unavailable";
 
@@ -38,9 +41,7 @@ export class DeploymentFailoverService {
   }
 
   async get(dseq: string): Promise<DeploymentFailover> {
-    const wallet = await this.walletReaderService.getReadableWalletByUserId(this.authService.currentUser.id);
-    const setting = await this.#findSetting(wallet, dseq, "read");
-    await this.#assertOwnedBy(wallet, dseq);
+    const { wallet, setting } = await this.findOwned(dseq, "read");
 
     return { isEnabled: setting.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
   }
@@ -50,14 +51,9 @@ export class DeploymentFailoverService {
     const { id: userId } = this.authService.currentUser;
     const wallet = await this.walletReaderService.getWalletByUserId(userId);
     const setting = await this.#findSetting(wallet, dseq, "update");
-    if (isEnabled) await this.#assertOwnedBy(wallet, dseq);
-    const eligibility = failoverEligibilityOf(wallet, setting);
-
-    if (isEnabled && eligibility !== "eligible") {
-      throw createError(eligibility === "trial" ? 402 : 409, INELIGIBLE_MESSAGES[eligibility], {
-        errorCode: FAILOVER_UNAVAILABLE_ERROR_CODE,
-        data: { eligibility }
-      });
+    if (isEnabled) {
+      await this.#findOnChain(wallet, dseq);
+      assertEligible(wallet, setting);
     }
 
     const updated = await this.deploymentSettingRepository
@@ -67,7 +63,16 @@ export class DeploymentFailoverService {
 
     this.#logger.info({ event: "DEPLOYMENT_FAILOVER_CHANGED", dseq, userId, organizationId: setting.organizationId, isEnabled });
 
-    return { isEnabled: updated.failoverEnabled, eligibility };
+    return { isEnabled: updated.failoverEnabled, eligibility: failoverEligibilityOf(wallet, setting) };
+  }
+
+  async findOwned(dseq: string, action: "read" | "update"): Promise<OwnedDeployment> {
+    const { id: userId } = this.authService.currentUser;
+    const wallet =
+      action === "read" ? await this.walletReaderService.getReadableWalletByUserId(userId) : await this.walletReaderService.getWalletByUserId(userId);
+    const setting = await this.#findSetting(wallet, dseq, action);
+
+    return { wallet, setting, leases: await this.#findOnChain(wallet, dseq) };
   }
 
   /** Members may have filed one deployment in several projects, so a caller limited to some projects needs to reach every one of its rows. */
@@ -79,9 +84,22 @@ export class DeploymentFailoverService {
   }
 
   /** An organization files its reservations' deployments beside its own, so the chain is asked whether the wallet whose rules are applied owns this one. */
-  async #assertOwnedBy(wallet: WalletInitialized, dseq: string): Promise<void> {
-    assert(await this.deploymentReaderService.findListedByOwnerAndDseq(wallet.address, dseq), 404, "Deployment not found");
+  async #findOnChain(wallet: WalletInitialized, dseq: string): Promise<RpcLease["lease"][]> {
+    const found = await this.deploymentReaderService.findListedByOwnerAndDseq(wallet.address, dseq);
+    assert(found, 404, "Deployment not found");
+
+    return found.leases;
   }
+}
+
+export function assertEligible(wallet: UserWalletOutput, setting: DeploymentSettingsOutput): void {
+  const eligibility = failoverEligibilityOf(wallet, setting);
+  if (eligibility === "eligible") return;
+
+  throw createError(eligibility === "trial" ? 402 : 409, INELIGIBLE_MESSAGES[eligibility], {
+    errorCode: FAILOVER_UNAVAILABLE_ERROR_CODE,
+    data: { eligibility }
+  });
 }
 
 export function failoverEligibilityOf(

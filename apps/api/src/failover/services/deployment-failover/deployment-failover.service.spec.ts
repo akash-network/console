@@ -12,6 +12,7 @@ import type { DeploymentReaderService } from "@src/deployment/services/deploymen
 import type { UserOutput } from "@src/user/repositories";
 import { DeploymentFailoverService } from "./deployment-failover.service";
 
+import { createLeaseApiResponse } from "@test/seeders/lease-api-response.seeder";
 import { createInitializedUserWallet } from "@test/seeders/user-wallet.seeder";
 
 type WalletOverrides = Pick<Partial<UserWalletOutput>, "isTrialing" | "reservationId">;
@@ -127,6 +128,17 @@ describe(DeploymentFailoverService.name, () => {
     });
   });
 
+  describe("findOwned", () => {
+    it.each(["read", "update"] as const)("finds the deployment with its leases through what the caller may %s", async action => {
+      const { service, repository, walletReaderService, wallet, setting, leases } = setup();
+
+      expect(await service.findOwned(DSEQ, action)).toEqual({ wallet, setting, leases });
+      expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), action);
+      expect(walletReaderService.getReadableWalletByUserId).toHaveBeenCalledTimes(action === "read" ? 1 : 0);
+      expect(walletReaderService.getWalletByUserId).toHaveBeenCalledTimes(action === "update" ? 1 : 0);
+    });
+  });
+
   function setup(
     input: {
       wallet?: WalletOverrides;
@@ -154,10 +166,11 @@ describe(DeploymentFailoverService.name, () => {
     repository.accessibleBy.mockReturnValue(repository);
     repository.findOneOfWallet.mockResolvedValue(input.isMissing ? undefined : setting);
     repository.updateBy.mockImplementation(async (_query, changes) => ({ ...setting, ...changes }) as never);
+    const leases = [createLeaseApiResponse({ owner: wallet.address, dseq: DSEQ }).lease];
     const deploymentReaderService = mock<DeploymentReaderService>();
     deploymentReaderService.findListedByOwnerAndDseq.mockImplementation(async (owner, dseq) =>
       owner === wallet.address && dseq === DSEQ && !input.isOwnedByAnotherWallet
-        ? mock<NonNullable<Awaited<ReturnType<DeploymentReaderService["findListedByOwnerAndDseq"]>>>>()
+        ? mock<NonNullable<Awaited<ReturnType<DeploymentReaderService["findListedByOwnerAndDseq"]>>>>({ leases })
         : null
     );
     const signerService = mock<ManagedSignerService>();
@@ -166,6 +179,6 @@ describe(DeploymentFailoverService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, signerService, authService, () => logger);
 
-    return { service, repository, deploymentReaderService, signerService, logger, setting, wallet, user };
+    return { service, repository, walletReaderService, deploymentReaderService, signerService, logger, setting, leases, wallet, user };
   }
 });

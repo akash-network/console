@@ -186,8 +186,17 @@ describe(FailoverMoveService.name, () => {
       expect(repository.saveProgress.mock.invocationCallOrder[0]).toBeLessThan(signerService.executeDecodedTxByUserWallet.mock.invocationCallOrder[0]);
     });
 
-    it("closes the lease of a provider that answers when the owner asked for the move", async () => {
-      const { advance, signerService } = setup({ hasOldLease: true, isAnswering: true, failover: { reason: "requested" } });
+    it("keeps the data of a deployment whose provider came back after its owner let go of it", async () => {
+      const { advance, repository, signerService, failover } = setup({ hasOldLease: true, isAnswering: true, failover: { reason: "requested" } });
+
+      expect(await advance()).toBeUndefined();
+
+      expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
+      expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "cancelled", outcome: "provider_back" });
+    });
+
+    it("closes the lease its owner let go of while the provider still doesn't answer", async () => {
+      const { advance, signerService } = setup({ hasOldLease: true, failover: { reason: "requested" } });
 
       expect(await advance()).toBe(BID_COLLECTION_SECONDS);
 

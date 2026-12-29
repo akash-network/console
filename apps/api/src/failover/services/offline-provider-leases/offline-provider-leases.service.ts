@@ -74,16 +74,22 @@ export class OfflineProviderLeasesService {
       if (!setting?.sdl) return undefined;
       if (hasCustomerStorage(setting.sdl)) return "storingData";
 
-      const manifest = await this.sdlService.generateManifest(setting.sdl);
-      const groupSpec = manifest.ok ? manifest.value.groupSpecs[gseq - 1] : undefined;
-      if (!groupSpec) return undefined;
-
-      const hosts = await this.bidScreeningHttpService.findScreenedProviders(groupSpec);
-      return hosts.some(host => host !== provider) ? "movable" : undefined;
+      return (await this.hasOtherHost(setting.sdl, { gseq, provider })) ? "movable" : undefined;
     } catch (error) {
       this.#logger.error({ event: "FAILOVER_OFFLINE_CHECK_FAILED", owner, dseq, provider, error });
       return undefined;
     }
+  }
+
+  /** Whether any provider but the current one could run this placement right now. */
+  async hasOtherHost(sdl: string, { gseq, provider }: { gseq: number; provider: string }): Promise<boolean> {
+    const manifest = await this.sdlService.generateManifest(sdl);
+    const groupSpec = manifest.ok ? manifest.value.groupSpecs[gseq - 1] : undefined;
+    if (!groupSpec) return false;
+
+    const hosts = await this.bidScreeningHttpService.findScreenedProviders(groupSpec);
+
+    return hosts.some(host => host !== provider);
   }
 }
 

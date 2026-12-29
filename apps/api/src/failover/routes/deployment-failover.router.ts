@@ -6,8 +6,10 @@ import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/ope
 import { SECURITY_BEARER_OR_API_KEY } from "@src/core/services/openapi-docs/openapi-security";
 import { DeploymentFailoverController } from "@src/failover/controllers/deployment-failover/deployment-failover.controller";
 import {
+  DeploymentFailoverMovesResponseSchema,
   DeploymentFailoverParamsSchema,
   DeploymentFailoverResponseSchema,
+  MoveDeploymentWithoutDataRequestSchema,
   UpdateDeploymentFailoverRequestSchema
 } from "@src/failover/http-schemas/deployment-failover.schema";
 
@@ -61,4 +63,50 @@ const updateDeploymentFailoverRoute = createRoute({
 
 deploymentFailoverRouter.openapi(updateDeploymentFailoverRoute, async function routeUpdateDeploymentFailover(c) {
   return c.json(await container.resolve(DeploymentFailoverController).update(c.req.valid("param").dseq, c.req.valid("json").data), 200);
+});
+
+const listDeploymentFailoverMovesRoute = createRoute({
+  method: "get",
+  operationId: "listDeploymentFailoverMoves",
+  path: "/v1/deployments/{dseq}/failover/moves",
+  summary: "List a deployment's moves between providers",
+  tags: TAGS,
+  security: SECURITY_BEARER_OR_API_KEY,
+  featureFlag: FeatureFlags.DEPLOYMENT_FAILOVER,
+  request: { params: DeploymentFailoverParamsSchema },
+  responses: {
+    200: { description: "The deployment's moves", content: { "application/json": { schema: DeploymentFailoverMovesResponseSchema } } },
+    401: { description: "Unauthorized" },
+    404: { description: "Deployment not found" }
+  }
+});
+
+deploymentFailoverRouter.openapi(listDeploymentFailoverMovesRoute, async function routeListDeploymentFailoverMoves(c) {
+  return c.json(await container.resolve(DeploymentFailoverController).listMoves(c.req.valid("param").dseq), 200);
+});
+
+const createDeploymentFailoverMoveRoute = createRoute({
+  method: "post",
+  operationId: "createDeploymentFailoverMove",
+  path: "/v1/deployments/{dseq}/failover/moves",
+  summary: "Move a deployment off its offline provider without its data",
+  description: "For a deployment left on an offline provider because it stores data there. What it stored is left behind for good.",
+  tags: TAGS,
+  security: SECURITY_BEARER_OR_API_KEY,
+  featureFlag: FeatureFlags.DEPLOYMENT_FAILOVER,
+  request: {
+    params: DeploymentFailoverParamsSchema,
+    body: { required: true, content: { "application/json": { schema: MoveDeploymentWithoutDataRequestSchema } } }
+  },
+  responses: {
+    202: { description: "The move has started", content: { "application/json": { schema: DeploymentFailoverMovesResponseSchema } } },
+    401: { description: "Unauthorized" },
+    402: { description: "The account is still on its trial" },
+    404: { description: "Deployment not found" },
+    409: { description: "The deployment isn't held back by its data, or no other provider could run it" }
+  }
+});
+
+deploymentFailoverRouter.openapi(createDeploymentFailoverMoveRoute, async function routeCreateDeploymentFailoverMove(c) {
+  return c.json(await container.resolve(DeploymentFailoverController).moveWithoutData(c.req.valid("param").dseq), 202);
 });

@@ -75,6 +75,8 @@ const UNRELEASED_DEPLOYMENT_FAILOVER_ROUTES = [
   "DELETE /v1/cloudflare-connection",
   "GET /v1/cloudflare-connection",
   "GET /v1/deployments/{dseq}/failover",
+  "GET /v1/deployments/{dseq}/failover/moves",
+  "POST /v1/deployments/{dseq}/failover/moves",
   "PUT /v1/cloudflare-connection",
   "PUT /v1/deployments/{dseq}/failover"
 ];

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { FAILOVER_OUTCOMES, FAILOVER_REASONS, FAILOVER_STATUSES } from "@src/failover/model-schemas";
 import { DseqSchema } from "@src/utils/schema";
 
 export const FAILOVER_ELIGIBILITIES = ["eligible", "trial", "reservation", "closed", "no_definition"] as const;
@@ -18,6 +19,42 @@ export const UpdateDeploymentFailoverRequestSchema = z.object({
   })
 });
 
+const DomainAfterMoveSchema = z.object({
+  domain: z.string(),
+  toHost: z.string().nullable().openapi({ description: "The deployment's new host, once known" }),
+  state: z.enum(["pending", "updated", "manual"]).openapi({
+    description: "`updated` was pointed at the new host by Console, `manual` is left to its owner, and `pending` waits for the app to run"
+  })
+});
+
+const FailoverMoveSchema = z.object({
+  id: z.string(),
+  gseq: z.number(),
+  reason: z.enum(FAILOVER_REASONS),
+  status: z.enum(FAILOVER_STATUSES),
+  outcome: z.enum(FAILOVER_OUTCOMES).nullable().openapi({ description: "Why the move was called off or failed" }),
+  fromProvider: z.string(),
+  toProvider: z.string().nullable(),
+  startedAt: z.string().datetime(),
+  finishedAt: z.string().datetime().nullable(),
+  domains: z.array(DomainAfterMoveSchema)
+});
+
+export const MoveDeploymentWithoutDataRequestSchema = z.object({
+  data: z.object({
+    acceptsDataLoss: z.literal(true).openapi({ description: "Confirms that what the app stored on its current provider is left behind for good" })
+  })
+});
+
+export const DeploymentFailoverMovesResponseSchema = z.object({
+  data: z.object({
+    canMoveWithoutData: z.boolean().openapi({
+      description: "Whether the deployment stays on an offline provider only because its data is stored there, so its owner may move it without the data"
+    }),
+    moves: z.array(FailoverMoveSchema).openapi({ description: "The latest moves, newest first" })
+  })
+});
+
 export const DeploymentFailoverResponseSchema = z.object({
   data: z.object({
     isEnabled: z.boolean(),
@@ -30,3 +67,4 @@ export const DeploymentFailoverResponseSchema = z.object({
 
 export type UpdateDeploymentFailoverRequest = z.infer<typeof UpdateDeploymentFailoverRequestSchema>;
 export type DeploymentFailoverResponse = z.infer<typeof DeploymentFailoverResponseSchema>;
+export type DeploymentFailoverMovesResponse = z.infer<typeof DeploymentFailoverMovesResponseSchema>;

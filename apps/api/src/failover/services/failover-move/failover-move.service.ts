@@ -118,10 +118,7 @@ export class FailoverMoveService {
     }
 
     if (!isLeaseWith(lease, failover.fromProvider, failover.fromOseq)) return await this.#callOff(move, "leased_elsewhere");
-    if (failover.reason === "lease_lost") return await this.#callOff(move, "provider_back");
-    if (failover.reason === "provider_offline" && (await this.providerPicker.isAnswering(failover.fromProvider))) {
-      return await this.#callOff(move, "provider_back");
-    }
+    if (failover.reason === "lease_lost" || (await this.providerPicker.isAnswering(failover.fromProvider))) return await this.#callOff(move, "provider_back");
 
     return await this.#leaveLease(move, lease);
   }

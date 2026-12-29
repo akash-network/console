@@ -64,6 +64,12 @@ describe(FailoverStarterService.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
+  it("starts a move its owner asked for however many the day has seen", async () => {
+    const { service, subject, lease, failover } = setup({ movesToday: 3 });
+
+    expect(await service.start(subject, lease, "requested")).toBe(failover);
+  });
+
   it.each(["too_many_moves", "stores_data"] as const)(
     "tells the owner about a move that wasn't started because of %s, together with its record",
     async outcome => {

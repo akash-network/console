@@ -33,7 +33,7 @@ export class FailoverStarterService {
 
   /** The move and its first step are written together, so neither exists without the other. */
   async start(subject: FailoverSubject, lease: LostLease, reason: FailoverReason): Promise<DeploymentFailoverOutput | undefined> {
-    if (await this.#hasMovedTooOften(lease)) return await this.recordUnmoved(subject, lease, reason, "too_many_moves");
+    if (reason !== "requested" && (await this.#hasMovedTooOften(lease))) return await this.recordUnmoved(subject, lease, reason, "too_many_moves");
 
     return await this.txService.transaction(async () => {
       const failover = await this.failoverRepository.start(newFailoverOf(subject, lease, reason));
