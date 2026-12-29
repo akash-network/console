@@ -1254,6 +1254,13 @@
       "when": 1798558266355,
       "tag": "0178_deployment_failover_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1798559791619,
+      "tag": "0179_cloudflare_connections",
+      "breakpoints": true
     }
   ]
 }

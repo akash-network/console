@@ -26,6 +26,7 @@ export default defineConfig({
     "template-marketplace",
     "dashboard",
     "git-deployment",
+    "cloudflare",
     "year-recap"
   ].map(schema => `./src/${schema}/model-schemas`),
   out: "./drizzle",

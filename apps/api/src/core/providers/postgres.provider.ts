@@ -10,6 +10,7 @@ import * as activitySchemas from "@src/activity/model-schemas";
 import * as affiliateSchemas from "@src/affiliate/model-schemas";
 import * as authSchemas from "@src/auth/model-schemas";
 import * as billingSchemas from "@src/billing/model-schemas";
+import * as cloudflareSchemas from "@src/cloudflare/model-schemas";
 import { DisposableRegistry } from "@src/core/lib/disposable-registry/disposable-registry";
 import type { AppInitializer } from "@src/core/providers/app-initializer";
 import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializer";
@@ -84,6 +85,7 @@ const schema = {
   ...templateMarketplaceSchemas,
   ...dashboardSchemas,
   ...gitDeploymentSchemas,
+  ...cloudflareSchemas,
   ...yearRecapSchemas
 };
 const getDrizzleOptions = (config: Pick<CoreConfig, "SQL_LOG_FORMAT">) => ({

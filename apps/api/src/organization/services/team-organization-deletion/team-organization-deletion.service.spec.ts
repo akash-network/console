@@ -8,6 +8,7 @@ import type { PaymentMethodRepository, UserWalletOutput, UserWalletRepository, W
 import type { DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
 import { AutoReloadShutoffService } from "@src/billing/services/auto-reload-shutoff/auto-reload-shutoff.service";
 import type { WalletReloadJobService } from "@src/billing/services/wallet-reload-job/wallet-reload-job.service";
+import type { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
@@ -50,7 +51,8 @@ describe(TeamOrganizationDeletionService.name, () => {
       apiKeyRepository,
       paymentMethodRepository,
       walletSettingRepository,
-      templateRemovalRepository
+      templateRemovalRepository,
+      cloudflareConnectionRepository
     } = setup();
 
     await service.delete(team.id, { acknowledgedForfeitUsd: 0 });
@@ -60,6 +62,8 @@ describe(TeamOrganizationDeletionService.name, () => {
     const [, { deletedAt }] = organizationRepository.updateById.mock.calls[0] as [string, { deletedAt: Date }];
     expect(invitationRepository.updateBy).toHaveBeenCalledWith({ organizationId: team.id, status: "pending" }, { status: "revoked", revokedAt: deletedAt });
     expect(apiKeyRepository.deleteBy).toHaveBeenCalledWith({ organizationId: team.id });
+    expect(cloudflareConnectionRepository.deleteBy).toHaveBeenCalledWith({ organizationId: team.id });
+    expect(cloudflareConnectionRepository.unscoped).toHaveBeenCalledWith("organization-deletion");
     expect(templateRemovalRepository.removeAllOfOrganization).toHaveBeenCalledWith(team.id, "owner");
     expect(paymentMethodRepository.deleteBy).toHaveBeenCalledWith({ organizationId: team.id });
     expect(walletSettingRepository.updateBy).toHaveBeenCalledWith({ walletId: wallet.id }, { autoReloadEnabled: false });
@@ -73,6 +77,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       "destroyDataKeys",
       "revokeInvitations",
       "deleteApiKeys",
+      "deleteCloudflareConnection",
       "removeTemplates",
       "deletePaymentMethods",
       "turnOffAutoReload",
@@ -419,6 +424,9 @@ describe(TeamOrganizationDeletionService.name, () => {
     const appRepository = mock<AppRepository>();
     appRepository.unscoped.mockReturnValue(appRepository);
     appRepository.countIn.mockResolvedValue(input.gitDeploymentCount ?? 0);
+    const cloudflareConnectionRepository = mock<CloudflareConnectionRepository>();
+    cloudflareConnectionRepository.unscoped.mockReturnValue(cloudflareConnectionRepository);
+    cloudflareConnectionRepository.deleteBy.mockImplementation(track("deleteCloudflareConnection"));
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -438,6 +446,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       jobQueueService,
       txService,
       appRepository,
+      cloudflareConnectionRepository,
       createLogger
     );
 
@@ -461,6 +470,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       jobQueueService,
       txService,
       appRepository,
+      cloudflareConnectionRepository,
       logger
     };
   }
