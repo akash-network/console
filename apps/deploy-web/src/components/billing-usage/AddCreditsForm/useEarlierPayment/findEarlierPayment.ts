@@ -10,26 +10,28 @@ export const RECORDING_GRACE_MS = 60_000;
 
 const PAID_STATUSES = new Set(["succeeded", "refunded"]);
 
-const NOT_CHARGED_STATUSES = new Set(["failed", "canceled", "requires_action"]);
+const NOT_CHARGED_STATUSES = new Set(["failed", "canceled"]);
 
-/** `unknown` is an API that does not say which attempt a transaction came from. */
-export type EarlierPaymentOutcome = "paid" | "not_charged" | "pending" | "unknown";
+/** `unfinished` waits for the bank's authentication and resumes when paid again; `unknown` is an API that does not say which attempt a transaction came from. */
+export type EarlierPaymentOutcome = "paid" | "not_charged" | "unfinished" | "pending" | "unknown";
 
 export async function findEarlierPayment(
   stripe: Pick<StripeService, "getCustomerTransactions">,
   attempt: { key: string; sentAt: number }
 ): Promise<EarlierPaymentOutcome> {
+  const readStartedAt = Date.now();
   const transactions = await readTransactions(stripe);
   if (!transactions) return "pending";
 
   const transaction = transactions.find(({ attemptKey }) => attemptKey === attempt.key);
   if (transaction) return outcomeOf(transaction);
   if (transactions.some(({ attemptKey }) => attemptKey === undefined)) return "unknown";
-  return Date.now() - attempt.sentAt < RECORDING_GRACE_MS ? "pending" : "not_charged";
+  return readStartedAt - attempt.sentAt < RECORDING_GRACE_MS ? "pending" : "not_charged";
 }
 
 function outcomeOf({ status }: BillingTransaction): EarlierPaymentOutcome {
   if (PAID_STATUSES.has(status)) return "paid";
+  if (status === "requires_action") return "unfinished";
   return NOT_CHARGED_STATUSES.has(status) ? "not_charged" : "pending";
 }
 

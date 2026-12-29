@@ -251,6 +251,42 @@ describe(useTopUpAttemptKey.name, () => {
     expect(result.current.resolve(INPUT)).toBe(key);
   });
 
+  it("still counts the first delivery as on its way when only its retry was answered", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const { result } = setup();
+    result.current.resolve(INPUT);
+    clock.mockReturnValue(1_800_000_060_000);
+    result.current.resolve(INPUT);
+
+    result.current.markAnswered();
+    expect(result.current.getUnresolved("user_1")?.sentAt).toBe(1_800_000_000_000);
+
+    result.current.resolve(INPUT);
+    result.current.markAnswered();
+    expect(result.current.getUnresolved("user_1")?.sentAt).toBe(1_800_000_000_000);
+  });
+
+  it("keeps an attempt from a payment for another organization", () => {
+    const first = setup({ organizationId: "org_1" });
+    const key = first.result.current.resolve(INPUT);
+    first.unmount();
+
+    const other = setup({ organizationId: "org_2" });
+    expect(other.result.current.getUnresolved("user_1")).toBeNull();
+    other.unmount();
+
+    const { result } = setup({ organizationId: "org_1" });
+    expect(result.current.getUnresolved("user_1")?.key).toBe(key);
+    expect(result.current.resolve(INPUT)).toBe(key);
+  });
+
+  it("replays an attempt stored before organizations were recorded", () => {
+    const key = "11111111-2222-4333-8444-555555555555";
+    seedStoredAttempt({ key, ageMs: 1000 });
+
+    expect(setup({ organizationId: "org_1" }).result.current.resolve(INPUT)).toBe(key);
+  });
+
   it("marks nothing as answered without an attempt", () => {
     const { result } = setup();
 
@@ -266,7 +302,7 @@ describe(useTopUpAttemptKey.name, () => {
     );
   }
 
-  function setup() {
-    return renderHook(() => useTopUpAttemptKey());
+  function setup(input: { organizationId?: string } = {}) {
+    return renderHook(() => useTopUpAttemptKey(input));
   }
 });

@@ -3152,6 +3152,27 @@ describe(AddCreditsForm.name, () => {
       expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment went through.");
     });
 
+    it("says nothing about a payment left in another organization", async () => {
+      const { unmount, input } = await submitUnansweredCharge({ organizationId: "org_1" });
+      unmount();
+
+      setup({ ...input, organizationId: "org_2" });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("still holds back another payment when a retry is refused while the first try may still charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+      confirmPayment.mockRejectedValueOnce({ response: { status: 429 } });
+      await submitWithAmount("100");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+    });
+
     it("lets the user pay another way at once when the API refused the request", async () => {
       const confirmPayment = vi
         .fn()
@@ -3402,6 +3423,7 @@ describe(AddCreditsForm.name, () => {
 
   type SetupInput = {
     status: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["status"];
+    organizationId?: string;
     clientSecret?: string;
     mutate?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["mutate"];
     reset?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["reset"];
@@ -3539,6 +3561,8 @@ describe(AddCreditsForm.name, () => {
           useWalletBalance,
           use3DSecure,
           useManagedWallet: () => mock<ReturnType<typeof DEPENDENCIES.useManagedWallet>>({ refetch: vi.fn() }),
+          useActiveOrganization: () =>
+            mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: { id: input.organizationId ?? "org_1" } }),
           useTopUpAttemptKey,
           useEarlierPayment,
           usePaymentRefusals,

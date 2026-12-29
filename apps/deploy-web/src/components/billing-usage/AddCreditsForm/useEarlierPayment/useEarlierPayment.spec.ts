@@ -7,6 +7,8 @@ import { EARLIER_PAYMENT_HOLD_MS, useEarlierPayment } from "./useEarlierPayment"
 
 import { act, renderHook } from "@testing-library/react";
 
+type Transactions = Awaited<ReturnType<StripeService["getCustomerTransactions"]>>;
+
 const ATTEMPT = { userId: "user_1", amount: 20, paymentMethodId: "pm_1" };
 
 describe(useEarlierPayment.name, () => {
@@ -42,6 +44,14 @@ describe(useEarlierPayment.name, () => {
     expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "not_charged" });
     expect(result.current.attempt.getUnresolved("user_1")).toBeNull();
     expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  it("keeps a payment that waits for the bank's authentication, so paying again resumes it", async () => {
+    const { result } = await setup({ statuses: ["requires_action"] });
+
+    expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "unfinished" });
+    expect(result.current.attempt.getUnresolved("user_1")).not.toBeNull();
+    expect(await act(() => result.current.earlier.holdsAnotherPayment())).toBe(false);
   });
 
   it("checks a pending payment again until it is decided", async () => {
@@ -93,12 +103,40 @@ describe(useEarlierPayment.name, () => {
     });
 
     it("lets a payment the bank keeps pending hold others back only for a while", async () => {
-      const { result, getCustomerTransactions } = await setup({ statuses: ["created"], sentMsAgo: EARLIER_PAYMENT_HOLD_MS });
+      const { result } = await setup({ statuses: ["created"], sentMsAgo: EARLIER_PAYMENT_HOLD_MS });
 
       expect(await act(() => result.current.earlier.holdsAnotherPayment())).toBe(false);
       expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "pending" });
+    });
+
+    it("keeps checking a payment that no longer holds others back, less often", async () => {
+      const { result, getCustomerTransactions, onPaid } = await setup({ statuses: ["created", "succeeded"], sentMsAgo: EARLIER_PAYMENT_HOLD_MS });
+
+      await act(() => vi.advanceTimersByTimeAsync(29_999));
+      expect(getCustomerTransactions).toHaveBeenCalledOnce();
+
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "paid" });
+      expect(onPaid).toHaveBeenCalledOnce();
+    });
+
+    it("holds the new payment back when an older read still says pending after the earlier one was seen to go through", async () => {
+      const { result, getCustomerTransactions, answerWith, onPaid } = await setup({ statuses: ["created"], sentMsAgo: EARLIER_PAYMENT_HOLD_MS });
+      const watcherRead = Promise.withResolvers<Transactions>();
+      const paymentRead = Promise.withResolvers<Transactions>();
+      getCustomerTransactions.mockReturnValueOnce(watcherRead.promise).mockReturnValueOnce(paymentRead.promise);
       await act(() => vi.advanceTimersByTimeAsync(30_000));
-      expect(getCustomerTransactions).toHaveBeenCalledTimes(2);
+      let isHeld: Promise<boolean> | undefined;
+      act(() => {
+        isHeld = result.current.earlier.holdsAnotherPayment();
+      });
+
+      await act(async () => watcherRead.resolve(answerWith("succeeded")));
+      await act(async () => paymentRead.resolve(answerWith("created")));
+
+      expect(await isHeld).toBe(true);
+      expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "paid" });
+      expect(onPaid).toHaveBeenCalledOnce();
     });
 
     it("keeps checking the payment that held the new one back", async () => {
@@ -168,26 +206,28 @@ describe(useEarlierPayment.name, () => {
 
   async function setup(input: { statuses?: string[]; attempt?: null; sentMsAgo?: number; userId?: string }) {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
-    const key = input.attempt === null ? undefined : renderHook(() => useTopUpAttemptKey()).result.current.resolve(ATTEMPT);
+    const key = input.attempt === null ? undefined : renderHook(() => useTopUpAttemptKey({})).result.current.resolve(ATTEMPT);
     vi.setSystemTime(Date.now() + (input.sentMsAgo ?? 0));
 
     const statuses = input.statuses ?? [];
     let reads = 0;
-    const getCustomerTransactions = vi.fn(async () => {
-      const status = statuses[Math.min(reads++, statuses.length - 1)];
-      return { transactions: [{ attemptKey: key, status } as BillingTransaction], totalCount: 1, hasMore: false };
+    const answerWith = (status: string): Transactions => ({
+      transactions: [{ attemptKey: key, status } as BillingTransaction],
+      totalCount: 1,
+      hasMore: false
     });
+    const getCustomerTransactions = vi.fn(async () => answerWith(statuses[Math.min(reads++, statuses.length - 1)]));
     const stripe = mock<StripeService>({ getCustomerTransactions });
     const onPaid = vi.fn();
     const renders: ReturnType<typeof useEarlierPayment>["earlierPayment"][] = [];
     const view = renderHook(() => {
-      const attempt = useTopUpAttemptKey();
+      const attempt = useTopUpAttemptKey({});
       const earlier = useEarlierPayment({ userId: input.userId ?? "user_1", stripe, attempt, onPaid });
       renders.push(earlier.earlierPayment);
       return { attempt, earlier };
     });
     await act(() => vi.advanceTimersByTimeAsync(0));
 
-    return { ...view, firstRender: renders[0], getCustomerTransactions, onPaid };
+    return { ...view, firstRender: renders[0], getCustomerTransactions, answerWith, onPaid };
   }
 });

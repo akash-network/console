@@ -34,6 +34,7 @@ import {
 import { FirstPurchaseBonusAlert } from "@src/components/billing-usage/FirstPurchaseBonusAlert/FirstPurchaseBonusAlert";
 import { getPaymentMethodDisplay } from "@src/components/shared/PaymentMethodCard/PaymentMethodCard";
 import { ThreeDSecurePopup } from "@src/components/shared/PaymentMethodForm/ThreeDSecurePopup";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { usePaymentPolling } from "@src/context/PaymentPollingProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
@@ -112,6 +113,7 @@ export const DEPENDENCIES = {
   use3DSecure,
   useUser,
   useManagedWallet,
+  useActiveOrganization,
   useTopUpAttemptKey,
   useEarlierPayment,
   usePaymentRefusals,
@@ -198,7 +200,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const {
     confirmPayment: { mutateAsync: confirmPayment }
   } = d.usePaymentMutations();
-  const attempt = d.useTopUpAttemptKey();
+  const { activeOrganization } = d.useActiveOrganization();
+  const attempt = d.useTopUpAttemptKey({ organizationId: activeOrganization?.id });
   const { data: recentRefusals, isLoading: isLoadingRecentRefusals } = d.useRecentPaymentRefusalsQuery();
   const refusals = d.usePaymentRefusals(user?.id, recentRefusals);
 

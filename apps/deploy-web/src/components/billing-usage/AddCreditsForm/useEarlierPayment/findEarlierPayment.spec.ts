@@ -14,7 +14,7 @@ describe(findEarlierPayment.name, () => {
     ["refunded", "paid"],
     ["failed", "not_charged"],
     ["canceled", "not_charged"],
-    ["requires_action", "not_charged"],
+    ["requires_action", "unfinished"],
     ["created", "pending"],
     ["pending", "pending"]
   ])("reads a %s transaction as %s", async (status, outcome) => {
@@ -46,6 +46,18 @@ describe(findEarlierPayment.name, () => {
     const { find } = setup({ transactions: [{ attemptKey: "another", status: "succeeded" }], sentMsAgo: RECORDING_GRACE_MS });
 
     expect(await find()).toBe("not_charged");
+  });
+
+  it("doesn't take a payment as never charged from a read that began within the grace period", async () => {
+    const { find } = setup({
+      getCustomerTransactions: vi.fn(async () => {
+        vi.setSystemTime(Date.now() + 2_000);
+        return { transactions: [], totalCount: 0, hasMore: false };
+      }),
+      sentMsAgo: RECORDING_GRACE_MS - 1_000
+    });
+
+    expect(await find()).toBe("pending");
   });
 
   it("can't tell while the API leaves the attempt out of its transactions", async () => {

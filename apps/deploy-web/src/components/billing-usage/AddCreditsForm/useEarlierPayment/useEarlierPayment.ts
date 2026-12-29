@@ -7,6 +7,8 @@ import { findEarlierPayment } from "./findEarlierPayment";
 
 const RECHECK_INTERVAL_MS = 3_000;
 
+const SLOW_RECHECK_INTERVAL_MS = 30_000;
+
 /** A card payment is decided well within this, so one still undecided is with the bank and must not hold other payments any longer. */
 export const EARLIER_PAYMENT_HOLD_MS = 5 * 60_000;
 
@@ -44,6 +46,7 @@ export interface UseEarlierPayment {
 export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlierPaymentInput): UseEarlierPayment {
   const [isWatching, setIsWatching] = useState(true);
   const [earlierPayment, setEarlierPayment] = useState<EarlierPayment | null>(() => findLeftPayment(userId, attempt));
+  const settledRef = useRef<{ key: string; outcome: "paid" | "not_charged" } | null>(null);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
 
@@ -52,11 +55,16 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
       const unresolved = userId ? attempt.getUnresolved(userId) : null;
       if (!unresolved) return null;
 
-      const outcome = await findEarlierPayment(stripe, unresolved);
+      const found = await findEarlierPayment(stripe, unresolved);
       if (!isCurrent()) return null;
 
-      if (outcome === "paid" || outcome === "not_charged") attempt.clear();
-      if (outcome === "paid") onPaidRef.current();
+      const settledOutcome = settledRef.current?.key === unresolved.key ? settledRef.current.outcome : undefined;
+      const outcome = found === "paid" ? found : settledOutcome ?? found;
+      if ((outcome === "paid" || outcome === "not_charged") && outcome !== settledOutcome) {
+        settledRef.current = { key: unresolved.key, outcome };
+        attempt.clear();
+        if (outcome === "paid") onPaidRef.current();
+      }
       setEarlierPayment({ amount: unresolved.amount, outcome });
       return { outcome, isHeld: outcome === "pending" && Date.now() - unresolved.sentAt < EARLIER_PAYMENT_HOLD_MS };
     },
@@ -73,7 +81,7 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
 
       void (async function checkAgainWhilePending() {
         const checked = await check(() => isCurrent);
-        if (checked?.isHeld) recheck = setTimeout(checkAgainWhilePending, RECHECK_INTERVAL_MS);
+        if (checked?.outcome === "pending") recheck = setTimeout(checkAgainWhilePending, checked.isHeld ? RECHECK_INTERVAL_MS : SLOW_RECHECK_INTERVAL_MS);
       })();
 
       return function stopWatching() {

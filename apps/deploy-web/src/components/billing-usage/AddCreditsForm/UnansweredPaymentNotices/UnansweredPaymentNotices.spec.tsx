@@ -27,6 +27,7 @@ describe(EarlierPaymentNotice.name, () => {
     ["checking", "Checking whether your last $20 payment went through…"],
     ["paid", "Your last $20 payment went through. You don't need to pay again."],
     ["not_charged", "Your last $20 payment wasn't completed. You weren't charged."],
+    ["unfinished", "Your last $20 payment wasn't completed. You weren't charged."],
     ["unknown", "We couldn't tell whether your last $20 payment went through. Check your balance before you pay again."],
     [
       "pending",

@@ -33,7 +33,7 @@ function describeEarlierPayment(amount: number, outcome: EarlierPayment["outcome
   const payment = `Your last $${amount} payment`;
   if (outcome === "checking") return `Checking whether your last $${amount} payment went through…`;
   if (outcome === "paid") return `${payment} went through. You don't need to pay again.`;
-  if (outcome === "not_charged") return `${payment} wasn't completed. You weren't charged.`;
+  if (outcome === "not_charged" || outcome === "unfinished") return `${payment} wasn't completed. You weren't charged.`;
   if (outcome === "unknown") return `We couldn't tell whether your last $${amount} payment went through. Check your balance before you pay again.`;
   return `${payment} is still being checked. Wait for the result before you pay another way. Retrying it with the same payment method won't charge you twice.`;
 }

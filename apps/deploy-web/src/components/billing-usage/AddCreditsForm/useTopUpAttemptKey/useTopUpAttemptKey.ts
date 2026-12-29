@@ -5,9 +5,13 @@ interface StoredAttempt {
   amountCents: number;
   paymentMethodId: string;
   userId: string;
+  /** The organization that pays; missing on an attempt sent while it was not known. */
+  organizationId?: string;
   createdAt: number;
-  /** When the attempt was last sent, or 0 once the API has answered it, so nothing is still on its way. */
+  /** When the attempt was last sent without an answer, or 0 once nothing of it is still on its way. */
   sentAt?: number;
+  /** What `sentAt` was before the last retry, since an answer to that retry says nothing about an earlier delivery. */
+  sentAtBeforeRetry?: number;
   walletType?: string;
 }
 
@@ -38,7 +42,7 @@ export interface TopUpAttemptKey {
   getWalletAttempt(input: { userId: string; amount: number }): { paymentMethodId: string; type: string } | null;
   /** The attempt whose outcome is still unknown, whatever its amount or payment method. */
   getUnresolved(userId: string): UnresolvedAttempt | null;
-  /** Records that the API answered the attempt, so a payment it has no record of was never charged. */
+  /** Records that the API answered the last delivery of the attempt, so only an earlier one can still be on its way. */
   markAnswered(): void;
 }
 
@@ -54,7 +58,7 @@ const ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  * concludes (polling confirmed settlement, a definitive 402 decline, or a 409 key mismatch) or its
  * params change, so a retried slow charge replays the original attempt instead of charging again.
  */
-export function useTopUpAttemptKey(): TopUpAttemptKey {
+export function useTopUpAttemptKey({ organizationId }: { organizationId?: string }): TopUpAttemptKey {
   const attemptRef = useRef<StoredAttempt | null>(null);
 
   const remember = useCallback((next: StoredAttempt) => {
@@ -62,27 +66,33 @@ export function useTopUpAttemptKey(): TopUpAttemptKey {
     writeStoredAttempt(next);
   }, []);
 
-  const findAttempt = useCallback((input: AttemptParams) => {
-    const current = attemptRef.current;
-    return current && isCurrentAttempt(current, input) ? current : readStoredAttempt(input);
-  }, []);
+  const findAttempt = useCallback(
+    (input: Omit<AttemptParams, "organizationId">) => {
+      const current = attemptRef.current;
+      const params = { ...input, organizationId };
+      return current && isCurrentAttempt(current, params) ? current : readStoredAttempt(params);
+    },
+    [organizationId]
+  );
 
   const resolve = useCallback(
     ({ userId, amount, paymentMethodId, walletType }: ResolveAttemptInput): string => {
       const amountCents = toCents(amount);
       const now = Date.now();
-      const next = findAttempt({ userId, amountCents, paymentMethodId }) ?? {
+      const earlier = findAttempt({ userId, amountCents, paymentMethodId });
+      const next = earlier ?? {
         key: crypto.randomUUID(),
         amountCents,
         paymentMethodId,
         userId,
+        organizationId,
         walletType,
         createdAt: now
       };
-      remember({ ...next, sentAt: now });
+      remember({ ...next, sentAt: now, sentAtBeforeRetry: earlier ? earlier.sentAt ?? earlier.createdAt : 0 });
       return next.key;
     },
-    [findAttempt, remember]
+    [findAttempt, remember, organizationId]
   );
 
   const getWalletAttempt = useCallback(
@@ -104,7 +114,7 @@ export function useTopUpAttemptKey(): TopUpAttemptKey {
   );
 
   const markAnswered = useCallback(() => {
-    if (attemptRef.current) remember({ ...attemptRef.current, sentAt: 0 });
+    if (attemptRef.current) remember({ ...attemptRef.current, sentAt: attemptRef.current.sentAtBeforeRetry ?? 0, sentAtBeforeRetry: 0 });
   }, [remember]);
 
   const clear = useCallback(() => {
@@ -129,13 +139,16 @@ export function useTopUpAttemptKey(): TopUpAttemptKey {
 
 interface AttemptParams {
   userId: string;
+  organizationId?: string;
   amountCents?: number;
   paymentMethodId?: string;
 }
 
-function isCurrentAttempt(attempt: StoredAttempt, { userId, amountCents, paymentMethodId }: AttemptParams): boolean {
+function isCurrentAttempt(attempt: StoredAttempt, { userId, organizationId, amountCents, paymentMethodId }: AttemptParams): boolean {
+  const isPaidByAnother = !!attempt.organizationId && !!organizationId && attempt.organizationId !== organizationId;
   return (
     attempt.userId === userId &&
+    !isPaidByAnother &&
     (amountCents === undefined || attempt.amountCents === amountCents) &&
     (paymentMethodId === undefined || attempt.paymentMethodId === paymentMethodId) &&
     Date.now() - attempt.createdAt < ATTEMPT_MAX_AGE_MS
