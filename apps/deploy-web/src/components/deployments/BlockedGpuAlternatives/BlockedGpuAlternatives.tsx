@@ -70,7 +70,7 @@ export function BlockedGpuAlternatives({
   const smallerModel = coversOpeningDeposit && !isEveryGpuLocked ? models[0] : undefined;
 
   function trackAlternativeClick(option: AlternativeOption) {
-    analyticsService.track("trial_gpu_alternative_click", { category: "onboarding", option, placement, templateId });
+    analyticsService.track("trial_gpu_alternative_click", { category: "onboarding", option, placement, templateId, ...(isUnhostable && { isUnhostable }) });
   }
 
   function openAkashMl() {

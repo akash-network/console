@@ -94,12 +94,12 @@ export function AddCreditsSheet({
         completedRef.current = false;
         purchaseDismissedRef.current = false;
         setPurchase(null);
-        analyticsService.track("add_credits_opened", { category: "billing", context });
+        analyticsService.track("add_credits_opened", { category: "billing", context, ...(isUnhostable && { isUnhostable }) });
       }
       if (!open) setIsProcessing(false);
       wasOpenRef.current = open;
     },
-    [open, context, analyticsService]
+    [open, context, isUnhostable, analyticsService]
   );
 
   const requestOpenChange = (next: boolean) => {

@@ -203,16 +203,21 @@ describe(BlockedGpuAlternatives.name, () => {
         category: "onboarding",
         option: "request_hardware",
         placement: "configure",
-        templateId: COMFYUI_TEMPLATE_ID
+        templateId: COMFYUI_TEMPLATE_ID,
+        isUnhostable: true
       });
     });
 
     it.each([true, false])("still lets the user add credits, and has the sheet say so, with every gpu locked: %s", isEveryGpuLocked => {
-      const { openAddCredits } = setup({ models: [], isEveryGpuLocked, isUnhostable: true });
+      const { analyticsService, openAddCredits } = setup({ models: [], isEveryGpuLocked, isUnhostable: true });
 
       fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
 
       expect(openAddCredits).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isUnhostable: true }));
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "trial_gpu_alternative_click",
+        expect.objectContaining({ option: "add_credits", isUnhostable: true })
+      );
     });
   });
 

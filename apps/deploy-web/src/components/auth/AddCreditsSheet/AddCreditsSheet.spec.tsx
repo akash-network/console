@@ -245,6 +245,12 @@ describe(AddCreditsSheet.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("add_credits_opened", { category: "billing", context: "skip-trial" });
   });
 
+  it("tracks whether the sheet opened for a configuration no provider can host", () => {
+    const { analyticsService } = setup({ open: true, context: "trial_gpu_locked", isUnhostable: true });
+
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_opened", { category: "billing", context: "trial_gpu_locked", isUnhostable: true });
+  });
+
   it("leaves tracking the purchase to the purchase form when the tabs report completion", () => {
     const { analyticsService, dependencies } = setup({ open: true });
     const tabsProps = dependencies.AddCreditsTabs.mock.calls.at(-1)![0] as Parameters<typeof DEPENDENCIES.AddCreditsTabs>[0];
