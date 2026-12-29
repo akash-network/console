@@ -107,6 +107,34 @@ describe(AddCreditsForm.name, () => {
     expect(screen.getByTestId("first-purchase-bonus-alert")).toHaveTextContent("0");
   });
 
+  it("says choosing an amount is the next step until one is chosen", () => {
+    setup({ status: "idle", paymentMethods: [paymentMethod()] });
+
+    expect(screen.getByRole("button", { name: "Choose an amount to continue" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("custom-amount"), { target: { value: "20" } });
+
+    expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+  });
+
+  it("leaves an amount under the minimum to its own error", () => {
+    setup({ status: "idle", paymentMethods: [paymentMethod()] });
+
+    fireEvent.change(screen.getByLabelText("custom-amount"), { target: { value: "5" } });
+
+    expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Minimum amount is $20");
+  });
+
+  it.each([
+    { case: "states the smallest top-up itself", isSmallestTopUpStated: undefined, statements: 1 },
+    { case: "does not repeat a smallest top-up stated above it", isSmallestTopUpStated: true, statements: 0 }
+  ])("$case", ({ isSmallestTopUpStated, statements }) => {
+    setup({ status: "idle", isSmallestTopUpStated });
+
+    expect(screen.queryAllByText("The smallest top-up is $20")).toHaveLength(statements);
+  });
+
   it("pre-selects the default saved payment method", () => {
     setup({
       status: "idle",
@@ -424,7 +452,7 @@ describe(AddCreditsForm.name, () => {
   it("disables the submit button until an amount is chosen", () => {
     setup({ status: "success", clientSecret: "seti_secret" });
 
-    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Choose an amount to continue" })).toBeDisabled();
   });
 
   it("on submit: adds the payment method, charges via confirmPayment, and starts polling without calling onDone yet", async () => {
@@ -731,7 +759,7 @@ describe(AddCreditsForm.name, () => {
     });
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
+      fireEvent.submit(screen.getByRole("button", { name: "Choose an amount to continue" }).closest("form")!);
     });
 
     await waitFor(() => expect(addPaymentMethod).not.toHaveBeenCalled());
@@ -775,7 +803,7 @@ describe(AddCreditsForm.name, () => {
 
     fireEvent.change(screen.getByLabelText(/custom-amount/i), { target: { value: "30" } });
 
-    expect(screen.getByText(/minimum 50/)).toBeInTheDocument();
+    expect(screen.getByText("The smallest top-up is $50")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Minimum amount is $50");
     expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
 
@@ -3187,6 +3215,7 @@ describe(AddCreditsForm.name, () => {
     onProcessingChange?: (isProcessing: boolean) => void;
     context?: string;
     deploymentDailyCostUsd?: number;
+    isSmallestTopUpStated?: boolean;
     isTrialing?: boolean;
     isPolling?: boolean;
     lastOutcome?: ReturnType<typeof DEPENDENCIES.usePaymentPolling>["lastOutcome"];
@@ -3282,6 +3311,7 @@ describe(AddCreditsForm.name, () => {
         onProcessingChange={input.onProcessingChange}
         context={input.context}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}
+        isSmallestTopUpStated={input.isSmallestTopUpStated}
         dependencies={{
           AddCreditsAmountFields,
           AddCreditsNewPaymentMethodFields: makePaymentMethodFieldsMock().Mock,

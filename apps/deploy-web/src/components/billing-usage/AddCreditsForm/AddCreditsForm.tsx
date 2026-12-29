@@ -119,6 +119,7 @@ interface AddCreditsFormProps {
   onProcessingChange?: (isProcessing: boolean) => void;
   context?: string;
   deploymentDailyCostUsd?: number;
+  isSmallestTopUpStated?: boolean;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -174,7 +175,14 @@ interface PendingCharge {
  * saved payment method instead of re-confirming a consumed intent. Each charge
  * carries a replay-safe idempotency key managed by useTopUpAttemptKey.
  */
-export function AddCreditsForm({ onDone, onProcessingChange, context, deploymentDailyCostUsd, dependencies: d = DEPENDENCIES }: AddCreditsFormProps) {
+export function AddCreditsForm({
+  onDone,
+  onProcessingChange,
+  context,
+  deploymentDailyCostUsd,
+  isSmallestTopUpStated,
+  dependencies: d = DEPENDENCIES
+}: AddCreditsFormProps) {
   const { data: setupIntent, mutate: createSetupIntent, status: setupIntentStatus, reset: resetSetupIntent } = d.useSetupIntentMutation();
   const { user } = d.useUser();
   const { pollForPayment, isPolling, lastOutcome } = d.usePaymentPolling();
@@ -236,6 +244,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const isPaymentFormBlocked =
     hasPaymentFormFailed && (paymentFormLoad.failure === "script_blocked" || paymentFormLoad.failedLoads >= PAYMENT_FORM_LOAD_FAILURES_BEFORE_BLOCKED);
   const isBusy = isProcessing || isWalletOpen;
+  const canPayOnceAmountIsChosen =
+    !isBusy && !isPaused && !isLoadingMethods && (isNewCard ? paymentFormLoad.status === "ready" : selectedMethodId !== undefined);
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;
   const pendingWalletType = pendingWallet?.type;
@@ -758,6 +768,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             value={amountInput}
             onChange={setAmountInput}
             minAmount={topUpMinAmountUsd}
+            isSmallestTopUpStated={isSmallestTopUpStated}
             error={amountError}
             onAmountCommit={trackAmountSelected}
             deploymentDailyCostUsd={deploymentDailyCostUsd}
@@ -906,20 +917,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             </Alert>
           )}
 
-          <LoadingButton
-            type="submit"
-            className="w-full"
-            loading={isProcessing}
-            disabled={
-              isBusy ||
-              isPaused ||
-              amount < topUpMinAmountUsd ||
-              isLoadingMethods ||
-              (!isNewCard && selectedMethodId === undefined) ||
-              (isNewCard && paymentFormLoad.status !== "ready")
-            }
-          >
-            {isPaymentFormLoading || isPaymentFormSlow ? "Loading card form…" : "Purchase Credits"}
+          <LoadingButton type="submit" className="w-full" loading={isProcessing} disabled={!canPayOnceAmountIsChosen || amount < topUpMinAmountUsd}>
+            {isPaymentFormPending ? "Loading card form…" : canPayOnceAmountIsChosen && amount <= 0 ? "Choose an amount to continue" : "Purchase Credits"}
           </LoadingButton>
         </fieldset>
       </form>
