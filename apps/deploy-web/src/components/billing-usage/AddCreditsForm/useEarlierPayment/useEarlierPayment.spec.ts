@@ -31,6 +31,17 @@ describe(useEarlierPayment.name, () => {
     expect(firstRender).toEqual({ amount: 20, outcome: "checking" });
   });
 
+  it("neither shows nor checks a left payment until it is known who pays", async () => {
+    const { result, getCustomerTransactions, learnPayer, onPaid } = await setup({ statuses: ["succeeded"], isPayerKnown: false });
+    expect(result.current.earlier.earlierPayment).toBeNull();
+    expect(getCustomerTransactions).not.toHaveBeenCalled();
+
+    await learnPayer();
+
+    expect(result.current.earlier.earlierPayment).toEqual({ amount: 20, outcome: "paid" });
+    expect(onPaid).toHaveBeenCalledOnce();
+  });
+
   it("tells the user a left payment went through, once, and forgets it", async () => {
     const { result, onPaid } = await setup({ statuses: ["succeeded"] });
 
@@ -189,6 +200,27 @@ describe(useEarlierPayment.name, () => {
       expect(third.result.current.earlier.earlierPayment).toBeNull();
     });
 
+    it("still tells the user when it takes a moment to know who pays", async () => {
+      const first = await setup({ attempt: null });
+      act(() => first.result.current.earlier.rememberSetup(50));
+      first.unmount();
+
+      const { result, learnPayer } = await setup({ attempt: null, isPayerKnown: false });
+      await learnPayer();
+
+      expect(result.current.earlier.earlierPayment).toEqual({ amount: 50, outcome: "not_charged" });
+    });
+
+    it("says nothing about a payment started before it was known who pays", async () => {
+      const { result, learnPayer } = await setup({ attempt: null, isPayerKnown: false });
+      act(() => result.current.earlier.dismiss());
+      act(() => result.current.earlier.rememberSetup(50));
+
+      await learnPayer();
+
+      expect(result.current.earlier.earlierPayment).toBeNull();
+    });
+
     it("tells the user who stopped waiting that they weren't charged", async () => {
       const { result } = await setup({ attempt: null });
       act(() => result.current.earlier.rememberSetup(50));
@@ -229,7 +261,7 @@ describe(useEarlierPayment.name, () => {
     vi.restoreAllMocks();
   });
 
-  async function setup(input: { statuses?: string[]; attempt?: null; sentMsAgo?: number; userId?: string }) {
+  async function setup(input: { statuses?: string[]; attempt?: null; sentMsAgo?: number; userId?: string; isPayerKnown?: boolean }) {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     const key = input.attempt === null ? undefined : renderHook(() => useTopUpAttemptKey({})).result.current.resolve(ATTEMPT);
     vi.setSystemTime(Date.now() + (input.sentMsAgo ?? 0));
@@ -247,14 +279,21 @@ describe(useEarlierPayment.name, () => {
     const stripe = mock<StripeService>({ getCustomerTransactions });
     const onPaid = vi.fn();
     const renders: ReturnType<typeof useEarlierPayment>["earlierPayment"][] = [];
-    const view = renderHook(() => {
-      const attempt = useTopUpAttemptKey({});
-      const earlier = useEarlierPayment({ userId: input.userId ?? "user_1", stripe, attempt, onPaid });
-      renders.push(earlier.earlierPayment);
-      return { attempt, earlier };
-    });
+    const view = renderHook(
+      ({ isPayerKnown }) => {
+        const attempt = useTopUpAttemptKey({});
+        const earlier = useEarlierPayment({ userId: input.userId ?? "user_1", isPayerKnown, stripe, attempt, onPaid });
+        renders.push(earlier.earlierPayment);
+        return { attempt, earlier };
+      },
+      { initialProps: { isPayerKnown: input.isPayerKnown ?? true } }
+    );
     await act(() => vi.advanceTimersByTimeAsync(0));
+    const learnPayer = async () => {
+      view.rerender({ isPayerKnown: true });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    };
 
-    return { ...view, firstRender: renders[0], getCustomerTransactions, answerWith, onPaid };
+    return { ...view, learnPayer, firstRender: renders[0], getCustomerTransactions, answerWith, onPaid };
   }
 });

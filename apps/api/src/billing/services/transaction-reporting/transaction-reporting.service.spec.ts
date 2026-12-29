@@ -86,7 +86,8 @@ describe(TransactionReportingService.name, () => {
         receiptUrl: "https://receipt",
         description: "Wallet top-up",
         initiatedBy: null,
-        attemptKey: null
+        attemptKey: null,
+        mayStillCharge: false
       });
     });
 
@@ -99,6 +100,20 @@ describe(TransactionReportingService.name, () => {
       const result = await service.getCustomerTransactions(OWNER);
 
       expect(result.transactions[0].attemptKey).toBe("0d9f2c1e-5a57-4b43-9f7c-1f3f6f0c9a11");
+    });
+
+    it.each([
+      { status: "failed" as const, stripePaymentIntentId: null, mayStillCharge: true },
+      { status: "failed" as const, stripePaymentIntentId: "pi_1", mayStillCharge: false },
+      { status: "canceled" as const, stripePaymentIntentId: null, mayStillCharge: false }
+    ])("says a $status payment with intent $stripePaymentIntentId may still charge: $mayStillCharge", async ({ mayStillCharge, ...row }) => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findByOwner.mockResolvedValue([withInitiator(generateDatabaseStripeTransaction(row))]);
+      stripeTransactionRepository.countByOwner.mockResolvedValue(1);
+
+      const result = await service.getCustomerTransactions(OWNER);
+
+      expect(result.transactions[0].mayStillCharge).toBe(mayStillCharge);
     });
 
     it("names the member who made each transaction", async () => {

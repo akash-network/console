@@ -29,11 +29,11 @@ describe(EarlierPaymentNotice.name, () => {
     ["not_charged", "Your last $20 payment wasn't completed. You weren't charged."],
     ["unfinished", "Your last $20 payment wasn't completed. You weren't charged."],
     ["refunded", "Your last $20 payment went through and was refunded."],
-    ["not_recorded", "We have no record of your last $20 payment. If you try it again with the same payment method, you won't be charged twice."],
+    ["not_recorded", "We have no record of your last $20 payment. If you try the same amount and payment method again, you won't be charged twice."],
     ["unknown", "We couldn't tell whether your last $20 payment went through. Check your balance before you pay again."],
     [
       "pending",
-      "Your last $20 payment is still being checked. Wait for the result before you pay another way. Retrying it with the same payment method won't charge you twice."
+      "Your last $20 payment is still being checked. Wait for the result before you pay another way. Retrying the same amount and payment method won't charge you twice."
     ]
   ])("describes a %s payment", (outcome, message) => {
     render(<EarlierPaymentNotice amount={20} outcome={outcome} />);

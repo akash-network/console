@@ -11603,6 +11603,7 @@ export interface operations {
                   email: string | null;
                 } | null;
                 attemptKey?: string | null;
+                mayStillCharge?: boolean;
               }[];
               totalCount: number;
               hasMore: boolean;

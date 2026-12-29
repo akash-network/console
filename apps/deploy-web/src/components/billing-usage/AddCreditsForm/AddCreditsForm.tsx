@@ -200,7 +200,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
   const {
     confirmPayment: { mutateAsync: confirmPayment }
   } = d.usePaymentMutations();
-  const { activeOrganization } = d.useActiveOrganization();
+  const { activeOrganization, isLoading: isLoadingOrganization, isError: isOrganizationUnavailable } = d.useActiveOrganization();
   const attempt = d.useTopUpAttemptKey({ organizationId: activeOrganization?.id });
   const { data: recentRefusals, isLoading: isLoadingRecentRefusals } = d.useRecentPaymentRefusalsQuery();
   const refusals = d.usePaymentRefusals(user?.id, recentRefusals);
@@ -260,7 +260,15 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     refetchBalance();
     void refetchManagedWallet();
   }, [refetchBalance, refetchManagedWallet]);
-  const earlier = d.useEarlierPayment({ userId: user?.id, stripe, attempt, onPaid: refreshPaidBalance });
+  const earlier = d.useEarlierPayment({
+    userId: user?.id,
+    isPayerKnown: !isLoadingOrganization && !isOrganizationUnavailable,
+    stripe,
+    attempt,
+    onPaid: refreshPaidBalance
+  });
+  const isEarlierPaymentUncheckable = isOrganizationUnavailable && !!user?.id && !!attempt.getUnresolved(user.id);
+  const isAwaitingPayer = isLoadingOrganization || isEarlierPaymentUncheckable;
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;
   const pendingWalletType = pendingWallet?.type;
@@ -404,6 +412,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       amount < topUpMinAmountUsd ||
       isProcessing ||
       isPaused ||
+      isAwaitingPayer ||
       submittingRef.current ||
       (wallet && attempt.getWalletAttempt({ userId: user.id, amount }))
     ) {
@@ -625,8 +634,8 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
           return;
         }
 
-        attempt.clearIfConcluded(err);
-        if (isAnsweredByTheApi(details)) attempt.markAnswered();
+        attempt.clearIfConcluded(pending.idempotencyKey, err);
+        if (isAnsweredByTheApi(details)) attempt.markAnswered(pending.idempotencyKey);
         trackPaymentFailed(pending.analytics, "charge_error", details);
 
         if (details.errorCode === PAYMENT_METHOD_REFUSED_CODE) {
@@ -694,7 +703,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       }
 
       confirmedNewCardRef.current = null;
-      attempt.clear();
+      attempt.clear(charge.idempotencyKey);
       refusals.clear();
       refreshRecentRefusals();
       setCharge(null);
@@ -867,7 +876,15 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       <d.FirstPurchaseBonusAlert amount={amount} />
 
       <form className="space-y-6" onSubmit={submit}>
-        {earlier.earlierPayment && !isBusy && !pendingWallet && <EarlierPaymentNotice {...earlier.earlierPayment} />}
+        {earlier.earlierPayment && !isBusy && !pendingWallet && !isEarlierPaymentUncheckable && <EarlierPaymentNotice {...earlier.earlierPayment} />}
+
+        {isEarlierPaymentUncheckable && !isBusy && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              We couldn&apos;t load your organization, so we can&apos;t check your last payment. Reload the page before you pay again.
+            </AlertDescription>
+          </Alert>
+        )}
 
         <fieldset disabled={isBusy} className="space-y-6">
           <d.AddCreditsAmountFields
@@ -881,7 +898,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
 
           <d.AddCreditsWalletButton
             amount={amount}
-            disabled={isBusy || isPaused || amount < topUpMinAmountUsd || isLoadingMethods || !!pendingWallet}
+            disabled={isBusy || isPaused || isAwaitingPayer || amount < topUpMinAmountUsd || isLoadingMethods || !!pendingWallet}
             onSubmit={purchase}
             onOpenChange={setIsWalletOpen}
             onAvailabilityChange={setIsWalletAvailable}
@@ -1029,6 +1046,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             disabled={
               isBusy ||
               isPaused ||
+              isAwaitingPayer ||
               amount < topUpMinAmountUsd ||
               isLoadingMethods ||
               (!isNewCard && selectedMethodId === undefined) ||

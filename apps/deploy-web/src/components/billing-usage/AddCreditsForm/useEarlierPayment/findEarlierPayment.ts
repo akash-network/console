@@ -28,6 +28,7 @@ export async function findEarlierPayment(
   if (!transactions) return "pending";
 
   const transaction = transactions.find(({ attemptKey }) => attemptKey === attempt.key);
+  if (transaction?.mayStillCharge && attempt.sentAt !== 0) return "pending";
   if (transaction) return outcomeOf(transaction);
   if (transactions.some(({ attemptKey }) => attemptKey === undefined)) return "unknown";
   if (attempt.sentAt === 0) return "not_charged";

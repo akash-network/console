@@ -38,7 +38,7 @@ function describeEarlierPayment(amount: number, outcome: EarlierPayment["outcome
   if (outcome === "not_charged" || outcome === "unfinished") return `${payment} wasn't completed. You weren't charged.`;
   if (outcome === "refunded") return `${payment} went through and was refunded.`;
   if (outcome === "not_recorded")
-    return `We have no record of your last $${amount} payment. If you try it again with the same payment method, you won't be charged twice.`;
+    return `We have no record of your last $${amount} payment. If you try the same amount and payment method again, you won't be charged twice.`;
   if (outcome === "unknown") return `We couldn't tell whether your last $${amount} payment went through. Check your balance before you pay again.`;
-  return `${payment} is still being checked. Wait for the result before you pay another way. Retrying it with the same payment method won't charge you twice.`;
+  return `${payment} is still being checked. Wait for the result before you pay another way. Retrying the same amount and payment method won't charge you twice.`;
 }

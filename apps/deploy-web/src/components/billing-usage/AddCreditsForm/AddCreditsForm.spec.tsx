@@ -3249,6 +3249,53 @@ describe(AddCreditsForm.name, () => {
       expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
     });
 
+    it("takes no payment until the organization that pays has loaded", async () => {
+      const AddCreditsWalletButton = vi.fn(() => null);
+      const input: SetupInput = { status: "idle", paymentMethods: [SAVED_CARD], dependencies: { AddCreditsWalletButton } };
+      const { rerender } = setup({ ...input, organizationQuery: "loading" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(AddCreditsWalletButton).toHaveBeenLastCalledWith(expect.objectContaining({ disabled: true }), expect.anything());
+
+      rerender(input);
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(AddCreditsWalletButton).toHaveBeenLastCalledWith(expect.objectContaining({ disabled: false }), expect.anything());
+    });
+
+    it("doesn't pay again while the organization that pays can't be loaded", async () => {
+      const { unmount, input } = await submitUnansweredCharge({});
+      unmount();
+
+      setup({ ...input, organizationQuery: "failed" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(
+        screen.getByText("We couldn't load your organization, so we can't check your last payment. Reload the page before you pay again.")
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("takes a first payment even when the organization can't be loaded", async () => {
+      setup({ status: "idle", paymentMethods: [SAVED_CARD], organizationQuery: "failed" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(screen.queryByText(/We couldn't load your organization/)).not.toBeInTheDocument();
+    });
+
+    it("holds back another payment while a failed one may still charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("failed", { mayStillCharge: true });
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment is still being checked.");
+    });
+
     it("still holds back another payment when a retry is refused while the first try may still charge", async () => {
       const { confirmPayment, reportStatus } = await stopWaitingForCharge();
       reportStatus("created");
@@ -3349,8 +3396,8 @@ describe(AddCreditsForm.name, () => {
       const input: SetupInput = { status: "idle", confirmPayment, getCustomerTransactions, paymentMethods: [SAVED_CARD], ...overrides };
       const { unmount } = setup(input);
       await submitWithAmount("100");
-      const reportStatus = (status: string) => {
-        transactions = [transaction({ status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })];
+      const reportStatus = (status: string, overrides?: Partial<BillingTransaction>) => {
+        transactions = [transaction({ ...overrides, status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })];
       };
       return { confirmPayment, reportStatus, answerCharge: chargeAnswer.resolve, refuseCharge: chargeAnswer.reject, unmount, input };
     }
@@ -3516,6 +3563,7 @@ describe(AddCreditsForm.name, () => {
   type SetupInput = {
     status: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["status"];
     organizationId?: string;
+    organizationQuery?: "loading" | "failed";
     clientSecret?: string;
     mutate?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["mutate"];
     reset?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["reset"];
@@ -3654,7 +3702,11 @@ describe(AddCreditsForm.name, () => {
           use3DSecure,
           useManagedWallet: () => mock<ReturnType<typeof DEPENDENCIES.useManagedWallet>>({ refetch: vi.fn() }),
           useActiveOrganization: () =>
-            mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: { id: input.organizationId ?? "org_1" } }),
+            mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+              activeOrganization: input.organizationQuery ? undefined : { id: input.organizationId ?? "org_1" },
+              isLoading: input.organizationQuery === "loading",
+              isError: input.organizationQuery === "failed"
+            }),
           useTopUpAttemptKey,
           useEarlierPayment,
           usePaymentRefusals,

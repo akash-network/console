@@ -51,6 +51,8 @@ export interface BillingTransaction {
   description?: string | null;
   /** The `idempotencyKey` the payment was confirmed with, null for one no client started and absent from an API that predates it. */
   attemptKey?: string | null;
+  /** Whether a failed payment got no answer from Stripe, which may still charge it. */
+  mayStillCharge?: boolean;
 }
 
 export interface SetupIntentResponse {

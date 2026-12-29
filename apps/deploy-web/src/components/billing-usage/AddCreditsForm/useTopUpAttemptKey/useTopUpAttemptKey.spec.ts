@@ -56,7 +56,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
 
     const first = result.current.resolve(INPUT);
-    result.current.clear();
+    result.current.clear(first);
 
     expect(result.current.resolve(INPUT)).not.toBe(first);
   });
@@ -65,7 +65,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
 
     const first = result.current.resolve(INPUT);
-    result.current.clearIfConcluded({ response: { status: 402, data: { code: "card_declined" } } });
+    result.current.clearIfConcluded(first, { response: { status: 402, data: { code: "card_declined" } } });
 
     expect(result.current.resolve(INPUT)).not.toBe(first);
   });
@@ -74,7 +74,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
 
     const first = result.current.resolve(INPUT);
-    result.current.clearIfConcluded({ response: { status: 409, data: { code: "idempotency_key_mismatch" } } });
+    result.current.clearIfConcluded(first, { response: { status: 409, data: { code: "idempotency_key_mismatch" } } });
 
     expect(result.current.resolve(INPUT)).not.toBe(first);
   });
@@ -83,7 +83,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
 
     const first = result.current.resolve(INPUT);
-    result.current.clearIfConcluded({ response: { status: 409, data: { code: "conflict" } } });
+    result.current.clearIfConcluded(first, { response: { status: 409, data: { code: "conflict" } } });
 
     expect(result.current.resolve(INPUT)).toBe(first);
   });
@@ -92,8 +92,8 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
 
     const first = result.current.resolve(INPUT);
-    result.current.clearIfConcluded({ response: { status: 500 } });
-    result.current.clearIfConcluded(new Error("network down"));
+    result.current.clearIfConcluded(first, { response: { status: 500 } });
+    result.current.clearIfConcluded(first, new Error("network down"));
 
     expect(result.current.resolve(INPUT)).toBe(first);
   });
@@ -158,11 +158,11 @@ describe(useTopUpAttemptKey.name, () => {
 
   it("releases a pending wallet only once its attempt concludes", () => {
     const { result } = setup();
-    result.current.resolve({ ...INPUT, walletType: "google_pay" });
-    result.current.clearIfConcluded(new Error("network"));
+    const first = result.current.resolve({ ...INPUT, walletType: "google_pay" });
+    result.current.clearIfConcluded(first, new Error("network"));
     expect(result.current.getWalletAttempt(INPUT)).toEqual({ paymentMethodId: "pm_1", type: "google_pay" });
 
-    result.current.clearIfConcluded({ response: { status: 402 } });
+    result.current.clearIfConcluded(first, { response: { status: 402 } });
 
     expect(result.current.getWalletAttempt(INPUT)).toBeNull();
   });
@@ -205,8 +205,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
     expect(result.current.getUnresolved("user_1")).toBeNull();
 
-    result.current.resolve(INPUT);
-    result.current.clear();
+    result.current.clear(result.current.resolve(INPUT));
 
     expect(result.current.getUnresolved("user_1")).toBeNull();
   });
@@ -245,7 +244,7 @@ describe(useTopUpAttemptKey.name, () => {
     const { result } = setup();
     const key = result.current.resolve(INPUT);
 
-    result.current.markAnswered();
+    result.current.markAnswered(key);
 
     expect(result.current.getUnresolved("user_1")?.sentAt).toBe(0);
     expect(result.current.resolve(INPUT)).toBe(key);
@@ -254,15 +253,15 @@ describe(useTopUpAttemptKey.name, () => {
   it("still counts the first delivery as on its way when only its retry was answered", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const { result } = setup();
-    result.current.resolve(INPUT);
+    const key = result.current.resolve(INPUT);
     clock.mockReturnValue(1_800_000_060_000);
     result.current.resolve(INPUT);
 
-    result.current.markAnswered();
+    result.current.markAnswered(key);
     expect(result.current.getUnresolved("user_1")?.sentAt).toBe(1_800_000_000_000);
 
     result.current.resolve(INPUT);
-    result.current.markAnswered();
+    result.current.markAnswered(key);
     expect(result.current.getUnresolved("user_1")?.sentAt).toBe(1_800_000_000_000);
   });
 
@@ -273,6 +272,7 @@ describe(useTopUpAttemptKey.name, () => {
 
     const other = setup({ organizationId: "org_2" });
     expect(other.result.current.getUnresolved("user_1")).toBeNull();
+    expect(other.result.current.resolve(INPUT)).not.toBe(key);
     other.unmount();
 
     const { result } = setup({ organizationId: "org_1" });
@@ -290,9 +290,67 @@ describe(useTopUpAttemptKey.name, () => {
   it("marks nothing as answered without an attempt", () => {
     const { result } = setup();
 
-    result.current.markAnswered();
+    result.current.markAnswered("unknown");
 
     expect(result.current.getUnresolved("user_1")).toBeNull();
+  });
+
+  it.each([
+    { payment: "a different amount", change: { amount: 200 } },
+    { payment: "a different payment method", change: { paymentMethodId: "pm_2" } }
+  ])("still replays an attempt after a later payment for $payment", ({ change }) => {
+    const first = setup();
+    const key = first.result.current.resolve(INPUT);
+    const laterKey = first.result.current.resolve({ ...INPUT, ...change });
+    first.unmount();
+
+    const { result } = setup();
+
+    expect(result.current.resolve(INPUT)).toBe(key);
+    expect(result.current.resolve({ ...INPUT, ...change })).toBe(laterKey);
+  });
+
+  it("reports an attempt again once the later payment has concluded", () => {
+    const { result } = setup();
+    const key = result.current.resolve(INPUT);
+    const laterKey = result.current.resolve({ ...INPUT, amount: 200 });
+
+    result.current.clear(laterKey);
+
+    expect(result.current.getUnresolved("user_1")?.key).toBe(key);
+  });
+
+  it("reports the attempt that was sent last", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const { result } = setup();
+    result.current.resolve(INPUT);
+    clock.mockReturnValue(1_800_000_060_000);
+    const laterKey = result.current.resolve({ ...INPUT, amount: 200 });
+
+    expect(result.current.getUnresolved("user_1")?.key).toBe(laterKey);
+  });
+
+  it("reports an attempt that may still be on its way ahead of a later one that was answered", () => {
+    const { result } = setup();
+    const key = result.current.resolve(INPUT);
+
+    result.current.markAnswered(result.current.resolve({ ...INPUT, amount: 200 }));
+
+    expect(result.current.getUnresolved("user_1")?.key).toBe(key);
+  });
+
+  it("finds a pending wallet behind a later card payment of the same amount", () => {
+    const { result } = setup();
+    result.current.resolve({ ...INPUT, walletType: "apple_pay" });
+    result.current.resolve({ ...INPUT, paymentMethodId: "pm_2" });
+
+    expect(result.current.getWalletAttempt(INPUT)).toEqual({ paymentMethodId: "pm_1", type: "apple_pay" });
+  });
+
+  it("starts afresh from a stored value it can't read", () => {
+    window.sessionStorage.setItem(STORAGE_KEY, "{");
+
+    expect(setup().result.current.getUnresolved("user_1")).toBeNull();
   });
 
   function seedStoredAttempt(input: { key: string; ageMs: number }) {

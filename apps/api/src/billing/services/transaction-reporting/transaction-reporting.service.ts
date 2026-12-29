@@ -56,6 +56,8 @@ export class TransactionReportingService {
   }
 
   private toTransactionDto(row: StripeTransactionWithInitiator): Transaction {
+    const attemptKey = topUpAttemptKeyOf(row.stripeIdempotencyKey);
+
     return {
       id: row.id,
       type: row.type,
@@ -71,7 +73,8 @@ export class TransactionReportingService {
       receiptUrl: row.receiptUrl,
       description: row.description,
       initiatedBy: row.initiatedBy,
-      attemptKey: topUpAttemptKeyOf(row.stripeIdempotencyKey)
+      attemptKey,
+      mayStillCharge: row.status === "failed" && !row.stripePaymentIntentId
     };
   }
 

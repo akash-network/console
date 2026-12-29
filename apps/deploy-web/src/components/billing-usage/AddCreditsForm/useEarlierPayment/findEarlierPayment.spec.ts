@@ -28,6 +28,18 @@ describe(findEarlierPayment.name, () => {
     expect(await find()).toBe(outcome);
   });
 
+  it("keeps waiting for a failed payment that Stripe never gave an answer for", async () => {
+    const { find } = setup({ transactions: [{ attemptKey: "attempt", status: "failed", mayStillCharge: true }] });
+
+    expect(await find()).toBe("pending");
+  });
+
+  it("takes a failed payment the API answered with a refusal as never charged", async () => {
+    const { find } = setup({ transactions: [{ attemptKey: "attempt", status: "failed", mayStillCharge: true }], isAnswered: true });
+
+    expect(await find()).toBe("not_charged");
+  });
+
   it("asks for as many transactions as the API returns at once", async () => {
     const { find, getCustomerTransactions } = setup({ transactions: [] });
 

@@ -31,6 +31,8 @@ export interface EarlierPayment {
 
 interface UseEarlierPaymentInput {
   userId: string | undefined;
+  /** Until it is known which organization pays, an attempt can't be told apart from another organization's. */
+  isPayerKnown: boolean;
   stripe: Pick<StripeService, "getCustomerTransactions">;
   attempt: TopUpAttemptKey;
   onPaid: () => void;
@@ -48,9 +50,10 @@ export interface UseEarlierPayment {
 }
 
 /** Finds out what became of a payment the user left or stopped waiting for. */
-export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlierPaymentInput): UseEarlierPayment {
+export function useEarlierPayment({ userId, isPayerKnown, stripe, attempt, onPaid }: UseEarlierPaymentInput): UseEarlierPayment {
   const [isWatching, setIsWatching] = useState(true);
-  const [earlierPayment, setEarlierPayment] = useState<EarlierPayment | null>(() => findLeftPayment(userId, attempt));
+  const [earlierPayment, setEarlierPayment] = useState<EarlierPayment | null>(() => (isPayerKnown ? findLeftPayment(userId, attempt) : null));
+  const hasLookedForLeftPaymentRef = useRef(false);
   const settledRef = useRef<{ key: string; outcome: EarlierPaymentOutcome } | null>(null);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
@@ -67,7 +70,7 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
       const outcome = found === "paid" ? found : settledOutcome ?? found;
       if (SETTLED_OUTCOMES.has(outcome) && outcome !== settledOutcome) {
         settledRef.current = { key: unresolved.key, outcome };
-        attempt.clear();
+        attempt.clear(unresolved.key);
         if (outcome === "paid") onPaidRef.current();
       }
       setEarlierPayment({ amount: unresolved.amount, outcome });
@@ -76,11 +79,19 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
     [userId, stripe, attempt]
   );
 
-  useEffect(clearUnfinishedSetup, []);
+  useEffect(
+    function showLeftPaymentOncePayerIsKnown() {
+      if (!isPayerKnown || hasLookedForLeftPaymentRef.current) return;
+      hasLookedForLeftPaymentRef.current = true;
+      setEarlierPayment(findLeftPayment(userId, attempt));
+      clearUnfinishedSetup();
+    },
+    [isPayerKnown, userId, attempt]
+  );
 
   useEffect(
     function watchUntilDecided() {
-      if (!isWatching) return;
+      if (!isWatching || !isPayerKnown) return;
       let isCurrent = true;
       let recheck: ReturnType<typeof setTimeout> | undefined;
 
@@ -95,7 +106,7 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
         clearTimeout(recheck);
       };
     },
-    [isWatching, check]
+    [isWatching, isPayerKnown, check]
   );
 
   const holdsAnotherPayment = useCallback(async () => {
@@ -111,6 +122,7 @@ export function useEarlierPayment({ userId, stripe, attempt, onPaid }: UseEarlie
   }, [userId, attempt]);
 
   const dismiss = useCallback(() => {
+    hasLookedForLeftPaymentRef.current = true;
     setEarlierPayment(null);
     setIsWatching(false);
   }, []);
