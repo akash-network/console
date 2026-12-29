@@ -4,6 +4,7 @@ import { inject, singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput, WalletInitialized } from "@src/billing/repositories";
+import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DeploymentSettingRepository, type DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
@@ -29,6 +30,7 @@ export class DeploymentFailoverService {
     private readonly walletReaderService: WalletReaderService,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
     private readonly deploymentReaderService: DeploymentReaderService,
+    private readonly signerService: ManagedSignerService,
     private readonly authService: AuthService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -68,9 +70,10 @@ export class DeploymentFailoverService {
     return { isEnabled: updated.failoverEnabled, eligibility };
   }
 
+  /** Members may have filed one deployment in several projects, so a caller limited to some projects needs to reach every one of its rows. */
   async #findSetting(wallet: WalletInitialized, dseq: string, action: "read" | "update"): Promise<DeploymentSettingsOutput> {
     const setting = await this.deploymentSettingRepository.accessibleBy(this.authService.ability, action).findOneOfWallet(wallet, dseq);
-    assert(setting, 404, "Deployment not found");
+    assert(setting && (await this.signerService.isDeploymentInProjectScope(wallet, dseq, action)), 404, "Deployment not found");
 
     return setting;
   }
