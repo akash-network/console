@@ -101,19 +101,22 @@ export class ValidatorVotingRecordService {
     };
   }
 
-  /** Reads the type's id first, since the planner cannot tell how rare a joined type is and scans every message for it. */
+  /** Looks up the type's id and each message's time on their own, since the planner cannot tell how rare the type is and reads every message or block for a join. */
   #createdValidators() {
     const createValidatorTypeId = this.#db.select({ id: MessageTypes.id }).from(MessageTypes).where(eq(MessageTypes.type, CREATE_VALIDATOR));
+    const succeededAt = this.#db
+      .select({ datetime: Blocks.datetime })
+      .from(Transactions)
+      .innerJoin(Blocks, eq(Blocks.height, Transactions.height))
+      .where(and(eq(Transactions.height, Messages.height), eq(Transactions.index, Messages.txIndex), eq(Transactions.code, 0)));
 
     return this.#db.$with("created_validators").as(
       this.#db
         .select({
           operatorAddress: sql<string>`${Messages.body}->>'validatorAddress'`.as("created_operator_address"),
-          time: sql<Date | null>`min(${Blocks.datetime})`.mapWith(Blocks.datetime).as("created_time")
+          time: sql<Date | null>`min((${succeededAt}))`.mapWith(Blocks.datetime).as("created_time")
         })
         .from(Messages)
-        .innerJoin(Transactions, and(eq(Transactions.height, Messages.height), eq(Transactions.index, Messages.txIndex), eq(Transactions.code, 0)))
-        .innerJoin(Blocks, eq(Blocks.height, Messages.height))
         .where(eq(Messages.typeId, sql`(${createValidatorTypeId})`))
         .groupBy(sql`${Messages.body}->>'validatorAddress'`)
     );
