@@ -26,8 +26,16 @@ export const FAILOVER_OUTCOMES = [
 
 export type FailoverOutcome = (typeof FAILOVER_OUTCOMES)[number];
 
-/** `host_unknown`: the app never came up under a host Console recognizes; every other reason is why the record was left as it was. */
-export type DnsChangeReason = "host_unknown" | "turned_off" | "not_connected" | "domain_not_connected" | "no_record" | "points_elsewhere" | "cloudflare_failed";
+/** `host_unknown`: the app never came up under a host Console recognizes; `lease_closed`: the new provider lost the app again before its host was used; every other reason is why the record was left as it was. */
+export type DnsChangeReason =
+  | "host_unknown"
+  | "lease_closed"
+  | "turned_off"
+  | "not_connected"
+  | "domain_not_connected"
+  | "no_record"
+  | "points_elsewhere"
+  | "cloudflare_failed";
 
 /** One of the deployment's own domains after a move; `manual` leaves pointing it at `toHost` to its owner. */
 export type DnsChange = { domain: string; service: string; toHost: string | null; state: "pending" | "updated" | "manual"; reason?: DnsChangeReason };

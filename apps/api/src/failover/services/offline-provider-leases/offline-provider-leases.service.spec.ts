@@ -8,8 +8,8 @@ import type { DeploymentSettingRepository } from "@src/deployment/repositories/d
 import type { BidScreeningHttpService } from "@src/deployment/services/bid-screening-http/bid-screening-http.service";
 import type { ProviderOutagesHttpService } from "@src/deployment/services/provider-outages-http/provider-outages-http.service";
 import type { SdlService } from "@src/deployment/services/sdl/sdl.service";
-import type { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import type { WatchedLease } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
+import type { ProviderService } from "@src/provider/services/provider/provider.service";
 import { OfflineProviderLeasesService } from "./offline-provider-leases.service";
 
 const NOW = new Date("2027-01-15T12:00:00Z");
@@ -53,11 +53,11 @@ describe(OfflineProviderLeasesService.name, () => {
   });
 
   it("keeps the lease when the provider answers right now, asking it once for all its leases", async () => {
-    const { find, picker, bidScreeningHttpService } = setup({ outages: { dark: 60 }, answering: ["dark"] });
+    const { find, providerService, bidScreeningHttpService } = setup({ outages: { dark: 60 }, answering: ["dark"] });
 
     expect(await find([leaseOn("dark"), leaseOn("dark", { gseq: 2 })])).toEqual([]);
 
-    expect(picker.isAnswering).toHaveBeenCalledTimes(1);
+    expect(providerService.isUnreachable).toHaveBeenCalledTimes(1);
     expect(bidScreeningHttpService.findScreenedProviders).not.toHaveBeenCalled();
   });
 
@@ -88,16 +88,26 @@ describe(OfflineProviderLeasesService.name, () => {
     expect(await find([leaseOn("dark", { gseq: 3 })])).toEqual([]);
   });
 
+  it("still pauses for providers that went offline together less than six hours ago", async () => {
+    const { find } = setup({ outages: { dark: 60, a: 354, b: 355, c: 356, d: 357, e: 358, f: 359 } });
+
+    expect(await find([leaseOn("dark")])).toEqual([]);
+  });
+
   it("pauses while six providers went offline within ten minutes", async () => {
-    const { find, picker, logger } = setup({ outages: { dark: 60, a: 61, b: 63, c: 65, d: 67, e: 70 } });
+    const { find, providerService, logger } = setup({ outages: { dark: 60, a: 61, b: 63, c: 65, d: 67, e: 70 } });
 
     expect(await find([leaseOn("dark")])).toEqual([]);
 
-    expect(picker.isAnswering).not.toHaveBeenCalled();
+    expect(providerService.isUnreachable).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith({ event: "FAILOVER_PAUSED_BY_MASS_OUTAGE", offlineProviderCount: 6 });
   });
 
   it.each<{ state: string; outages: Record<string, number> }>([
+    {
+      state: "providers that went offline together six hours ago never came back",
+      outages: { dark: 60, a: 360, b: 360, c: 361, d: 361, e: 362, f: 362 }
+    },
     { state: "five providers went offline together", outages: { dark: 60, a: 61, b: 62, c: 63, d: 64 } },
     { state: "six providers went offline over more than ten minutes", outages: { dark: 60, a: 61, b: 63, c: 65, d: 67, e: 71 } }
   ])("carries on when $state", async ({ outages }) => {
@@ -131,8 +141,8 @@ describe(OfflineProviderLeasesService.name, () => {
         startedAt: subMinutes(NOW, minutes).toISOString()
       }))
     );
-    const picker = mock<FailoverProviderPickerService>();
-    picker.isAnswering.mockImplementation(async provider => !!input.answering?.includes(provider));
+    const providerService = mock<ProviderService>();
+    providerService.isUnreachable.mockImplementation(async provider => !input.answering?.includes(provider));
     const settingRepository = mock<DeploymentSettingRepository>();
     settingRepository.findOneOfWallet.mockResolvedValue(
       mock<NonNullable<Awaited<ReturnType<DeploymentSettingRepository["findOneOfWallet"]>>>>({ sdl: input.sdl === undefined ? STATELESS_SDL : input.sdl })
@@ -148,7 +158,7 @@ describe(OfflineProviderLeasesService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const service = new OfflineProviderLeasesService(
       outagesService,
-      picker,
+      providerService,
       settingRepository,
       sdlService,
       bidScreeningHttpService,
@@ -159,7 +169,7 @@ describe(OfflineProviderLeasesService.name, () => {
       service,
       find: async (watched: WatchedLease[]) => (await service.find(watched)).movable.map(({ lease }) => lease.provider),
       outagesService,
-      picker,
+      providerService,
       settingRepository,
       sdlService,
       bidScreeningHttpService,

@@ -18,6 +18,8 @@ import { FailoverDnsService } from "@src/failover/services/failover-dns/failover
 import { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
 import { UpdateFailoverDnsHandler } from "@src/failover/services/update-failover-dns/update-failover-dns.handler";
 import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
+import { NotificationService } from "@src/notifications/services/notification/notification.service";
+import { NotificationHandler, NotificationJob } from "@src/notifications/services/notification-handler/notification.handler";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { AdvanceFailoverHandler } from "./advance-failover.handler";
 import { AdvanceFailover, advanceFailoverKeyFor } from "./advance-failover.job";
@@ -32,7 +34,11 @@ import { expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/j
 
 const HELLO_WORLD_SDL = fs.readFileSync(path.resolve(__dirname, "../../../../test/mocks/hello-world-sdl.yml"), "utf8");
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceFailoverHandler), container.resolve(UpdateFailoverDnsHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(AdvanceFailoverHandler),
+  container.resolve(UpdateFailoverDnsHandler),
+  container.resolve(NotificationHandler)
+]);
 
 describe(AdvanceFailoverHandler.name, () => {
   afterEach(() => {
@@ -66,13 +72,14 @@ describe(AdvanceFailoverHandler.name, () => {
     expect(next.retry_limit).toBe(5);
   });
 
-  it("signs nothing for a deployment whose failover was turned off in the meantime", async () => {
-    const { run, readFailover, signedMessages, singletonKey } = await setup({ group: "paused", failoverEnabled: false });
+  it("signs nothing for a deployment whose failover was turned off in the meantime, and tells its owner it has no provider", async () => {
+    const { run, readFailover, readNotices, signedMessages, singletonKey } = await setup({ group: "paused", failoverEnabled: false });
 
     await run();
 
     expect(await readFailover()).toMatchObject({ status: "cancelled", outcome: "turned_off" });
     expect(signedMessages).toEqual([]);
+    expect(await readNotices()).toEqual(["stopped"]);
     expect(await findJobRows(AdvanceFailover[JOB_NAME], { singletonKey, state: "created" })).toEqual([]);
   });
 
@@ -124,6 +131,7 @@ describe(AdvanceFailoverHandler.name, () => {
     vi.spyOn(providerService, "toProviderAuth").mockResolvedValue({ type: "jwt", token: "jwt-token" });
     const sendManifest = vi.spyOn(providerService, "sendManifest").mockResolvedValue(true);
     vi.spyOn(container.resolve(FailoverDnsService), "advance").mockResolvedValue(undefined);
+    vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     const singletonKey = advanceFailoverKeyFor({ owner, dseq, gseq: 1 });
 
     return {
@@ -136,6 +144,12 @@ describe(AdvanceFailoverHandler.name, () => {
         await container.resolve(FailoverStarterService).enqueueStep(failover);
         await startWorkers();
         await expectJobCompleted(AdvanceFailover[JOB_NAME], { singletonKey, state: "completed" });
+      },
+      readNotices: async () => {
+        const jobs = await findJobRows<{ vars: { notice: string } }>(NotificationJob[JOB_NAME], {
+          singletonKey: `notification.deploymentFailover.${failover.id}.${userId}`
+        });
+        return jobs.map(({ data }) => data.vars.notice);
       },
       readFailover: async () => {
         const table = resolveTable("DeploymentFailovers");

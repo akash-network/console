@@ -4,7 +4,7 @@ import type { DnsChange, FailoverReason } from "@src/failover/model-schemas";
 import type { UserOutput } from "@src/user/repositories";
 import type { CreateNotificationInput } from "../notification/notification.service";
 
-export type DeploymentFailoverNotice = "moved" | "no_provider" | "still_running_elsewhere" | "too_many_moves" | "stores_data";
+export type DeploymentFailoverNotice = "moved" | "no_provider" | "still_running_elsewhere" | "too_many_moves" | "stores_data" | "stopped";
 
 type DeploymentFailoverVars = {
   failoverId: string;
@@ -65,6 +65,14 @@ function contentOf({ notice, deploymentName, reason, dnsChanges }: DeploymentFai
         description:
           `${name} needs a new provider because ${cause}, but it already moved three times in the last 24 hours. ` +
           "Something in the app may be making providers drop it. Check its logs, then deploy it again.",
+        action: "Open the deployment"
+      };
+    case "stopped":
+      return {
+        summary: "We stopped moving your Akash deployment",
+        description:
+          `${name} has no provider because ${cause}, and failover was turned off before we found it another one. ` +
+          "It isn't running. Deploy it again if you still need it.",
         action: "Open the deployment"
       };
     case "stores_data":

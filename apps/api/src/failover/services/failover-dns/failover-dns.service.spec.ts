@@ -1,3 +1,4 @@
+import type { DeploymentInfo } from "@akashnetwork/http-sdk";
 import { subMinutes } from "date-fns";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -7,6 +8,9 @@ import type { TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
+import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deployment-reader/fallback-deployment-reader.service";
+import type { SdlService } from "@src/deployment/services/sdl/sdl.service";
 import { ingressLabelOf } from "@src/failover/lib/ingress-label/ingress-label";
 import type { DnsChange } from "@src/failover/model-schemas";
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
@@ -15,6 +19,7 @@ import type { ProviderService } from "@src/provider/services/provider/provider.s
 import { FailoverDnsService } from "./failover-dns.service";
 
 import { createDeploymentFailover } from "@test/seeders/deployment-failover.seeder";
+import { createLeaseApiResponse, type LeaseInput } from "@test/seeders/lease-api-response.seeder";
 import { createLeaseStatus } from "@test/seeders/lease-status.seeder";
 
 const NOW = new Date("2027-01-15T12:00:00Z");
@@ -23,6 +28,8 @@ const NEW_LABEL = ingressLabelOf({ ...PLACEMENT, oseq: 2, provider: "akash1new" 
 const OLD_LABEL = ingressLabelOf({ ...PLACEMENT, oseq: 1, provider: "akash1old" }, "web");
 const NEW_HOST = `${NEW_LABEL}.ingress.new.net`;
 const PENDING: DnsChange = { domain: "app.example.com", service: "web", toHost: null, state: "pending" };
+
+type LeaseOnChain = Pick<LeaseInput, "gseq" | "oseq" | "provider" | "state">;
 
 describe(FailoverDnsService.name, () => {
   afterEach(() => {
@@ -142,13 +149,96 @@ describe(FailoverDnsService.name, () => {
     expect(saved()).toEqual([settled, { ...PENDING, toHost: NEW_HOST, state: "updated" }]);
   });
 
-  it("leaves out domains of services that run on another placement", async () => {
-    const { advance, saved, cloudflareDnsService } = setup({ sdl: sdlWith({ web: "app.example.com", api: "api.example.com" }) });
+  it("leaves out domains of services that run on another placement, whatever the provider lists", async () => {
+    const { advance, saved, cloudflareDnsService } = setup({
+      sdl: sdlWith({ web: "app.example.com", api: "api.example.com" }),
+      movedServices: ["web"],
+      services: { web: { available: 1, uris: [NEW_HOST] }, api: { available: 1, uris: [NEW_HOST] } }
+    });
 
     expect(await advance()).toBeUndefined();
 
     expect(cloudflareDnsService.repoint).toHaveBeenCalledTimes(1);
     expect(saved()).toEqual([expect.objectContaining({ domain: "app.example.com" })]);
+  });
+
+  it.each<{ listed: string; services: Record<string, { available: number; uris: string[] }>; settled: string[] }>([
+    { listed: "only another service", services: { web: { available: 1, uris: [NEW_HOST] } }, settled: ["app.example.com"] },
+    { listed: "no service", services: {}, settled: [] }
+  ])("keeps waiting for a service the provider hasn't started yet while it lists $listed", async ({ services, settled }) => {
+    const { advance, saved, failoverNotifier } = setup({
+      sdl: sdlWith({ web: "app.example.com", api: "api.example.com" }),
+      movedServices: ["web", "api"],
+      services
+    });
+
+    expect(await advance()).toBe(30);
+
+    expect(saved().map(({ domain }) => domain)).toEqual(["app.example.com", "api.example.com"]);
+    expect(saved().flatMap(({ domain, state }) => (state === "updated" ? [domain] : []))).toEqual(settled);
+    expect(failoverNotifier.notify).not.toHaveBeenCalled();
+  });
+
+  it("looks after every domain when the definition no longer says which placement runs what", async () => {
+    const { advance, saved } = setup({ isSdlInvalid: true });
+
+    await advance();
+
+    expect(saved()).toEqual([expect.objectContaining({ domain: "app.example.com", state: "updated" })]);
+  });
+
+  describe("when the new lease is looked up on the chain", () => {
+    it.each<{ because: string; lease: LeaseOnChain | null }>([
+      { because: "the new provider closed it", lease: { state: "closed" } },
+      { because: "the deployment is gone", lease: null },
+      { because: "only a newer lease with that provider is live", lease: { oseq: 3 } },
+      { because: "another provider holds it", lease: { provider: "akash1other" } },
+      { because: "it belongs to another placement", lease: { gseq: 2 } }
+    ])("never touches DNS nor says the app moved because $because", async ({ lease }) => {
+      const { advance, saved, providerService, cloudflareDnsService, failoverNotifier } = setup({ lease });
+
+      expect(await advance()).toBeUndefined();
+
+      expect(providerService.getLeaseStatus).not.toHaveBeenCalled();
+      expect(cloudflareDnsService.repoint).not.toHaveBeenCalled();
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
+      expect(saved()).toEqual([{ ...PENDING, state: "manual", reason: "lease_closed" }]);
+    });
+
+    it("still counts a lease its provider is reclaiming", async () => {
+      const { advance, cloudflareDnsService } = setup({ lease: { state: "reclaiming" } });
+
+      await advance();
+
+      expect(cloudflareDnsService.repoint).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps what was already settled when the lease closes later", async () => {
+      const settled: DnsChange = { domain: "done.example.com", service: "web", toHost: NEW_HOST, state: "updated" };
+      const { advance, saved } = setup({ lease: { state: "closed" }, failover: { dnsChanges: [settled, PENDING] } });
+
+      await advance();
+
+      expect(saved()).toEqual([settled, { ...PENDING, state: "manual", reason: "lease_closed" }]);
+    });
+
+    it.each([{ failure: "fails" as const }, { failure: "falls back to the database" as const }])("waits while the chain read $failure", async ({ failure }) => {
+      const { advance, repository, cloudflareDnsService } = setup({ chainFailure: failure });
+
+      expect(await advance()).toBe(30);
+
+      expect(cloudflareDnsService.repoint).not.toHaveBeenCalled();
+      expect(repository.saveDnsChanges).not.toHaveBeenCalled();
+    });
+
+    it("leaves the domain to its owner when the chain can't be read for an hour", async () => {
+      const { advance, saved, providerService } = setup({ chainFailure: "fails", failover: { finishedAt: subMinutes(NOW, 60) } });
+
+      expect(await advance()).toBeUndefined();
+
+      expect(providerService.getLeaseStatus).not.toHaveBeenCalled();
+      expect(saved()).toEqual([{ ...PENDING, state: "manual", reason: "host_unknown" }]);
+    });
   });
 
   it.each([
@@ -241,6 +331,10 @@ describe(FailoverDnsService.name, () => {
       result?: RepointResult;
       isCloudflareDown?: boolean;
       isFlagOn?: boolean;
+      movedServices?: string[];
+      isSdlInvalid?: boolean;
+      lease?: LeaseOnChain | null;
+      chainFailure?: "fails" | "falls back to the database";
     } = {}
   ) {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
@@ -265,6 +359,25 @@ describe(FailoverDnsService.name, () => {
     const settingRepository = mock<DeploymentSettingRepository>();
     const sdl = input.sdl === undefined ? sdlWith({ web: "app.example.com" }) : input.sdl;
     settingRepository.findOneOfWallet.mockResolvedValue(mock<NonNullable<Awaited<ReturnType<DeploymentSettingRepository["findOneOfWallet"]>>>>({ sdl }));
+    const reader = mock<DeploymentReaderService>();
+    const { toOseq, toProvider } = failover;
+    const leases =
+      input.lease === null
+        ? []
+        : [createLeaseApiResponse({ ...PLACEMENT, oseq: toOseq ?? undefined, provider: toProvider ?? undefined, state: "active", ...input.lease }).lease];
+    if (input.chainFailure === "fails") reader.findListedByOwnerAndDseq.mockRejectedValue(new Error("down"));
+    else
+      reader.findListedByOwnerAndDseq.mockResolvedValue({
+        deployment: mock<DeploymentInfo>({ deployment: { hash: input.chainFailure ? UNKNOWN_DB_PLACEHOLDER : "aGFzaA==" } }),
+        leases
+      });
+    const sdlService = mock<SdlService>();
+    const services = (input.movedServices ?? ["web"]).map(name => ({ name }));
+    sdlService.generateManifest.mockResolvedValue(
+      (input.isSdlInvalid ? { ok: false, value: [] } : { ok: true, value: { groups: [{ services }], groupSpecs: [] } }) as Awaited<
+        ReturnType<SdlService["generateManifest"]>
+      >
+    );
     const providerService = mock<ProviderService>();
     providerService.toProviderAuth.mockResolvedValue({ type: "jwt", token: "jwt" });
     if ("services" in input && !input.services) providerService.getLeaseStatus.mockRejectedValue(new Error("unreachable"));
@@ -281,6 +394,8 @@ describe(FailoverDnsService.name, () => {
     const service = new FailoverDnsService(
       repository,
       settingRepository,
+      reader,
+      sdlService,
       providerService,
       cloudflareDnsService,
       featureFlagsService,

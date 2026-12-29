@@ -1,14 +1,17 @@
 import "@src/app/providers/jobs.provider";
 
+import type { DeploymentInfo } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import nock from "nock";
 import { container } from "tsyringe";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-connection/cloudflare-connection.service";
 import { JOB_NAME } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { ingressLabelOf } from "@src/failover/lib/ingress-label/ingress-label";
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
@@ -23,6 +26,7 @@ import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { seedDeploymentFailover } from "@test/seeders/db/deployment-failover.seeder";
 import { createDseq, seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
+import { createLeaseApiResponse } from "@test/seeders/lease-api-response.seeder";
 import { createLeaseStatus } from "@test/seeders/lease-status.seeder";
 import { expectJobCompleted, findJobRows, runAsUser, useJobWorkers } from "@test/services/job-queue-harness";
 
@@ -81,7 +85,17 @@ describe(UpdateFailoverDnsHandler.name, () => {
     expect(new Date(next.start_after).getTime()).toBeGreaterThan(Date.now() + 10_000);
   });
 
-  async function setup(input: { available?: number } = {}) {
+  it("gives up the domain without touching Cloudflare once the new provider has lost the lease", async () => {
+    const { run, readDnsChanges, interceptRecord, oldHost } = await setup({ leaseState: "closed" });
+    const update = interceptRecord(oldHost);
+
+    await run();
+
+    expect(update.isDone()).toBe(false);
+    expect(await readDnsChanges()).toEqual([{ domain: DOMAIN, service: "web", toHost: null, state: "manual", reason: "lease_closed" }]);
+  });
+
+  async function setup(input: { available?: number; leaseState?: string } = {}) {
     const { enqueue, startWorkers } = await jobWorkers();
     const { wallet, user, address: owner } = await seedUserWithWallet({ user: { email: faker.internet.email() } });
     const organizationId = wallet.organizationId!;
@@ -121,6 +135,10 @@ describe(UpdateFailoverDnsHandler.name, () => {
     const status = createLeaseStatus("web");
     Object.assign(status.services.web, { available: input.available ?? 1, uris: [DOMAIN, newHost] });
     vi.spyOn(providerService, "getLeaseStatus").mockResolvedValue(status);
+    vi.spyOn(container.resolve(DeploymentReaderService), "findListedByOwnerAndDseq").mockResolvedValue({
+      deployment: mock<DeploymentInfo>({ deployment: { hash: "aGFzaA==" } }),
+      leases: [createLeaseApiResponse({ owner, dseq, gseq: 1, oseq: 2, provider: toProvider, state: input.leaseState ?? "active" }).lease]
+    });
     const createNotification = vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     const options = updateFailoverDnsOptionsFor(failover.id);
 

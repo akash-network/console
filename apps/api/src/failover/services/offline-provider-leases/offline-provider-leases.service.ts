@@ -8,14 +8,16 @@ import { BidScreeningHttpService } from "@src/deployment/services/bid-screening-
 import { type ProviderOutage, ProviderOutagesHttpService } from "@src/deployment/services/provider-outages-http/provider-outages-http.service";
 import { SdlService } from "@src/deployment/services/sdl/sdl.service";
 import { hasCustomerStorage } from "@src/failover/lib/customer-storage/customer-storage";
-import { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import type { WatchedLease } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
+import { ProviderService } from "@src/provider/services/provider/provider.service";
 
 /** `storingData`: apps whose data would be left behind, which only their owner may decide to move. */
 export type OfflineLeases = { movable: WatchedLease[]; storingData: WatchedLease[] };
 
 const OFFLINE_FOR_HOURS = 1;
 const MASS_OUTAGE_MINUTES = 10;
+/** Without it, providers that once died together and never came back would pause failover for good. */
+const MASS_OUTAGE_PAUSES_FOR_HOURS = 6;
 /** More providers than this going offline together points at our own monitoring or network rather than at them. */
 const MAX_JOINT_OUTAGES = 5;
 
@@ -26,7 +28,7 @@ export class OfflineProviderLeasesService {
 
   constructor(
     private readonly providerOutagesHttpService: ProviderOutagesHttpService,
-    private readonly providerPicker: FailoverProviderPickerService,
+    private readonly providerService: ProviderService,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
     private readonly sdlService: SdlService,
     private readonly bidScreeningHttpService: BidScreeningHttpService,
@@ -54,7 +56,7 @@ export class OfflineProviderLeasesService {
     );
 
     for (const [provider, leases] of Object.entries(affected)) {
-      if (await this.providerPicker.isAnswering(provider)) continue;
+      if (!(await this.providerService.isUnreachable(provider))) continue;
 
       for (const lease of leases) {
         const group = await this.#groupOf(lease);
@@ -95,7 +97,8 @@ export class OfflineProviderLeasesService {
 
 /** Measured from each outage's start, because any stretch holding too many starts with one of them. */
 function isMassOutage(outages: ProviderOutage[]): boolean {
-  const starts = outages.map(({ startedAt }) => new Date(startedAt));
+  const recentSince = subHours(new Date(), MASS_OUTAGE_PAUSES_FOR_HOURS);
+  const starts = outages.map(({ startedAt }) => new Date(startedAt)).filter(start => start > recentSince);
 
   return starts.some(start => starts.filter(other => other <= start && other >= subMinutes(start, MASS_OUTAGE_MINUTES)).length > MAX_JOINT_OUTAGES);
 }

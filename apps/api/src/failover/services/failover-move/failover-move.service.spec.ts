@@ -19,6 +19,7 @@ import type { SystemCloseActivityService } from "@src/deployment/services/system
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import type { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import type { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
+import type { ProviderService } from "@src/provider/services/provider/provider.service";
 import { BID_COLLECTION_SECONDS, FailoverMoveService } from "./failover-move.service";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
@@ -66,6 +67,45 @@ describe(FailoverMoveService.name, () => {
       expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "cancelled", outcome: "turned_off" });
       expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
       expect(leaseService.createQueuedLeases).not.toHaveBeenCalled();
+    });
+
+    it("tells the owner when the move already left the deployment without a provider, together with the outcome", async () => {
+      const { advance, failoverNotifier, failover, wasInTransaction } = setup({ isFlagOn: false });
+
+      await advance();
+
+      expect(failoverNotifier.notify).toHaveBeenCalledWith(expect.objectContaining({ id: failover.id, outcome: "turned_off" }), "stopped");
+      expect(wasInTransaction).toEqual({ finish: true, notify: true });
+    });
+
+    it("tells no one when another run stopped the move first", async () => {
+      const { advance, repository, failoverNotifier } = setup({ isFlagOn: false });
+      repository.finish.mockResolvedValue(undefined);
+
+      await advance();
+
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { because: "its provider still holds the lease", hasOldLease: true },
+      { because: "the deployment is closed", deploymentState: "closed" }
+    ])("tells no one when $because", async ({ because: _because, ...input }) => {
+      const { advance, repository, failoverNotifier, failover } = setup({ isFlagOn: false, ...input });
+
+      expect(await advance()).toBeUndefined();
+
+      expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "cancelled", outcome: "turned_off" });
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
+    });
+
+    it("tells no one about an account locked for abuse, without asking the chain", async () => {
+      const { advance, reader, failoverNotifier } = setup({ wallet: { abuseLockedAt: NOW } });
+
+      await advance();
+
+      expect(reader.findListedByOwnerAndDseq).not.toHaveBeenCalled();
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
     });
 
     it("asks for the flag of the member the deployment is filed under", async () => {
@@ -158,7 +198,7 @@ describe(FailoverMoveService.name, () => {
     });
 
     it("leaves the lease alone once an offline provider answers again", async () => {
-      const { advance, repository, signerService, picker, failover } = setup({
+      const { advance, repository, signerService, providerService, failover } = setup({
         hasOldLease: true,
         isAnswering: true,
         failover: { reason: "provider_offline" }
@@ -166,7 +206,7 @@ describe(FailoverMoveService.name, () => {
 
       expect(await advance()).toBeUndefined();
 
-      expect(picker.isAnswering).toHaveBeenCalledWith(failover.fromProvider);
+      expect(providerService.isUnreachable).toHaveBeenCalledWith(failover.fromProvider);
       expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "cancelled", outcome: "provider_back" });
       expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
     });
@@ -219,6 +259,20 @@ describe(FailoverMoveService.name, () => {
         toPrice: null,
         chosenAt: null
       });
+    });
+
+    it("rules out a chosen provider that closed its lease, so it can't win the next bids as well", async () => {
+      const { advance, repository, signerService, failover } = setup({
+        group: "paused",
+        failover: { ...chosen({ secondsAgo: 5 * 60 }), excludedProviders: ["akash1earlier"] },
+        leases: [{ provider: "akash1chosen", oseq: 2, state: "closed" }]
+      });
+
+      expect(await advance()).toBe(BID_COLLECTION_SECONDS);
+
+      expect(repository.saveProgress).toHaveBeenNthCalledWith(1, failover.id, { excludedProviders: ["akash1earlier", "akash1chosen"] });
+      expect(repository.saveProgress.mock.invocationCallOrder[0]).toBeLessThan(signerService.executeDecodedTxByUserWallet.mock.invocationCallOrder[0]);
+      expect(signerService.executeDecodedTxByUserWallet).toHaveBeenCalledWith(expect.anything(), [START_GROUP], expect.anything());
     });
 
     it("counts the wait for bids from now when the placement was already open", async () => {
@@ -362,7 +416,7 @@ describe(FailoverMoveService.name, () => {
   describe("when the chosen provider holds the lease", () => {
     it("sends the app again until the provider takes it", async () => {
       const { advance, leaseService, repository, failover } = setup({
-        failover: chosen({ secondsAgo: 9 * 60 }),
+        failover: chosen({ secondsAgo: 3 * 60 + 59 }),
         leases: [{ provider: "akash1chosen", oseq: 2 }]
       });
 
@@ -373,7 +427,7 @@ describe(FailoverMoveService.name, () => {
     });
 
     it.each([
-      { because: "it has not taken the app for ten minutes", failover: chosen({ secondsAgo: 10 * 60 }) },
+      { because: "it has not taken the app for four minutes", failover: chosen({ secondsAgo: 4 * 60 }) },
       { because: "it was ruled out", failover: { ...chosen({ secondsAgo: 1 }), excludedProviders: ["akash1chosen"] } },
       { because: "nothing says when it was chosen", failover: { ...chosen({ secondsAgo: 1 }), chosenAt: null } }
     ])("gives its lease up because $because", async ({ failover }) => {
@@ -522,7 +576,8 @@ describe(FailoverMoveService.name, () => {
     writer.close.mockResolvedValue(true);
     const leaseService = mock<LeaseService>();
     const picker = mock<FailoverProviderPickerService>();
-    picker.isAnswering.mockResolvedValue(input.isAnswering ?? false);
+    const providerService = mock<ProviderService>();
+    providerService.isUnreachable.mockResolvedValue(!input.isAnswering);
     picker.pick.mockResolvedValue(input.hasBid ? bid : undefined);
     const signerService = mock<ManagedSignerService>();
     const rpcMessageService = mock<RpcMessageService>();
@@ -565,6 +620,7 @@ describe(FailoverMoveService.name, () => {
       writer,
       leaseService,
       picker,
+      providerService,
       signerService,
       rpcMessageService,
       systemCloseActivityService,
@@ -586,6 +642,7 @@ describe(FailoverMoveService.name, () => {
       writer,
       leaseService,
       picker,
+      providerService,
       signerService,
       rpcMessageService,
       systemCloseActivityService,

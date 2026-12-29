@@ -5,7 +5,11 @@ import { mock } from "vitest-mock-extended";
 
 import type { JobQueueService, TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
-import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import type {
+  DeploymentFailoverOutput,
+  DeploymentFailoverRepository,
+  EarlierMove
+} from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import type { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import { FailoverStarterService, type LostLease } from "./failover-starter.service";
 
@@ -32,10 +36,44 @@ describe(FailoverStarterService.name, () => {
       reason: "lease_lost",
       fromProvider: lease.provider,
       fromOseq: lease.oseq,
-      fromPrice: lease.price
+      fromPrice: lease.price,
+      excludedProviders: []
     });
     expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
     expect(isInTransaction).toEqual([true, true]);
+  });
+
+  it("holds later moves to the price the owner accepted before the first one", async () => {
+    const { service, repository, subject, lease } = setup({
+      earlierMoves: [earlierMove({ hoursAgo: 900, amount: "8" }), earlierMove({ hoursAgo: 48, amount: "9.9" })]
+    });
+
+    await service.start(subject, lease, "lease_lost");
+
+    expect(repository.findEarlierMovesOf).toHaveBeenCalledWith(lease);
+    expect(repository.start).toHaveBeenCalledWith(expect.objectContaining({ fromPrice: { denom: "uact", amount: "8" } }));
+  });
+
+  it("starts from the current price when the first one was in another currency", async () => {
+    const { service, repository, subject, lease } = setup({ earlierMoves: [earlierMove({ hoursAgo: 48, amount: "8", denom: "uakt" })] });
+
+    await service.start(subject, lease, "lease_lost");
+
+    expect(repository.start).toHaveBeenCalledWith(expect.objectContaining({ fromPrice: lease.price }));
+  });
+
+  it("doesn't go back within a day to a provider the deployment left, so two can't pass it back and forth", async () => {
+    const { service, repository, subject, lease } = setup({
+      earlierMoves: [
+        earlierMove({ hoursAgo: 24, fromProvider: "akash1longago" }),
+        earlierMove({ hoursAgo: 23, fromProvider: "akash1recent" }),
+        earlierMove({ hoursAgo: 1, fromProvider: "akash1recent" })
+      ]
+    });
+
+    await service.start(subject, lease, "lease_lost");
+
+    expect(repository.start).toHaveBeenCalledWith(expect.objectContaining({ excludedProviders: ["akash1recent"] }));
   });
 
   it("queues no second step when the placement is already moving", async () => {
@@ -110,7 +148,13 @@ describe(FailoverStarterService.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
-  function setup(input: { movesToday?: number; isAlreadyMoving?: boolean; failover?: Partial<DeploymentFailoverOutput> } = {}) {
+  function earlierMove(input: { hoursAgo: number; amount?: string; denom?: string; fromProvider?: string }): EarlierMove {
+    const { hoursAgo, amount = "10", denom = "uact", fromProvider = "akash1earlier" } = input;
+
+    return { fromProvider, fromPrice: { denom, amount }, createdAt: subHours(NOW, hoursAgo) };
+  }
+
+  function setup(input: { earlierMoves?: EarlierMove[]; movesToday?: number; isAlreadyMoving?: boolean; failover?: Partial<DeploymentFailoverOutput> } = {}) {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     const subject = { walletId: 7, organizationId: faker.string.uuid(), userId: faker.string.uuid() };
     const lease: LostLease = {
@@ -126,6 +170,7 @@ describe(FailoverStarterService.name, () => {
     const isInTransaction: boolean[] = [];
 
     const repository = mock<DeploymentFailoverRepository>();
+    repository.findEarlierMovesOf.mockResolvedValue(input.earlierMoves ?? []);
     repository.countMovedSince.mockResolvedValue(input.movesToday ?? 0);
     repository.start.mockImplementation(async () => {
       isInTransaction.push(isOpen);

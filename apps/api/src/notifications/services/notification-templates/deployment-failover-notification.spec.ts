@@ -24,6 +24,7 @@ describe(deploymentFailoverNotification.name, () => {
       action: "Open the deployment"
     },
     { notice: "too_many_moves", summary: "We stopped moving your Akash deployment", says: "already moved three times", action: "Open the deployment" },
+    { notice: "stopped", summary: "We stopped moving your Akash deployment", says: "failover was turned off", action: "Open the deployment" },
     { notice: "stores_data", summary: "Your Akash deployment's provider is offline", says: "move without the data", action: "Choose what to do" }
   ])("tells the owner about $notice", ({ notice, summary, says, action }) => {
     const { payload, notificationId, user } = notify({ notice });

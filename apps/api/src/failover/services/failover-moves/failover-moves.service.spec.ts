@@ -7,9 +7,9 @@ import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import type { DeploymentFailoverService } from "@src/failover/services/deployment-failover/deployment-failover.service";
-import type { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import type { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
 import type { OfflineProviderLeasesService } from "@src/failover/services/offline-provider-leases/offline-provider-leases.service";
+import type { ProviderService } from "@src/provider/services/provider/provider.service";
 import type { UserOutput } from "@src/user/repositories";
 import type { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
 import { FailoverMovesService } from "./failover-moves.service";
@@ -197,14 +197,14 @@ describe(FailoverMovesService.name, () => {
     offlineLeases.hasOtherHost.mockImplementation(async (_sdl, { gseq }) => gseq !== input.stuckGseq);
     const caller = mock<UserOutput>({ id: "caller-1" });
     const accountStatusGuard = mock<AccountStatusGuard>();
-    const providerPicker = mock<FailoverProviderPickerService>();
-    providerPicker.isAnswering.mockImplementation(async provider => !!input.answering?.includes(provider));
+    const providerService = mock<ProviderService>();
+    providerService.isUnreachable.mockImplementation(async provider => !input.answering?.includes(provider));
     const service = new FailoverMovesService(
       deploymentFailoverService,
       repository,
       starter,
       offlineLeases,
-      providerPicker,
+      providerService,
       accountStatusGuard,
       mock<AuthService>({ currentUser: caller }),
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())

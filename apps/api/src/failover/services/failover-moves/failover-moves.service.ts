@@ -12,9 +12,9 @@ import {
   failoverEligibilityOf,
   type OwnedDeployment
 } from "@src/failover/services/deployment-failover/deployment-failover.service";
-import { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
 import { OfflineProviderLeasesService } from "@src/failover/services/offline-provider-leases/offline-provider-leases.service";
+import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
 
 type FailoverMoves = DeploymentFailoverMovesResponse["data"];
@@ -34,7 +34,7 @@ export class FailoverMovesService {
     private readonly failoverRepository: DeploymentFailoverRepository,
     private readonly failoverStarterService: FailoverStarterService,
     private readonly offlineProviderLeasesService: OfflineProviderLeasesService,
-    private readonly providerPicker: FailoverProviderPickerService,
+    private readonly providerService: ProviderService,
     private readonly accountStatusGuard: AccountStatusGuard,
     private readonly authService: AuthService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -89,9 +89,9 @@ export class FailoverMovesService {
 
   async #findHeldByData({ leases }: OwnedDeployment, history: DeploymentFailoverOutput[]): Promise<Lease[]> {
     const leftBehind = leases.filter(lease => isLeftBehindForData(lease, history));
-    const isBack = await Promise.all(leftBehind.map(async ({ id }) => await this.providerPicker.isAnswering(id.provider)));
+    const isStillGone = await Promise.all(leftBehind.map(async ({ id }) => await this.providerService.isUnreachable(id.provider)));
 
-    return leftBehind.filter((_, index) => !isBack[index]);
+    return leftBehind.filter((_, index) => isStillGone[index]);
   }
 }
 

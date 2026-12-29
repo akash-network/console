@@ -42,7 +42,7 @@ export class FailoverProviderPickerService {
     });
 
     for (const bid of ranked) {
-      if (await this.isAnswering(bid.bid.id.provider)) return bid;
+      if (await this.#isAnswering(bid.bid.id.provider)) return bid;
     }
 
     this.#logger.info({ event: "FAILOVER_NO_SUITABLE_BID", dseq, gseq, bidCount: bids.length, suitableCount: ranked.length });
@@ -50,7 +50,7 @@ export class FailoverProviderPickerService {
     return undefined;
   }
 
-  async isAnswering(provider: string): Promise<boolean> {
+  async #isAnswering(provider: string): Promise<boolean> {
     try {
       await this.providerService.assertReachable(provider);
       return true;

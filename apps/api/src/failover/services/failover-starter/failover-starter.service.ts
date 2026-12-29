@@ -4,11 +4,16 @@ import { inject, singleton } from "tsyringe";
 import { JobQueueService, TxService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { FailoverOutcome, FailoverPrice, FailoverReason } from "@src/failover/model-schemas";
-import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import {
+  type DeploymentFailoverOutput,
+  DeploymentFailoverRepository,
+  type EarlierMove
+} from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { ADVANCE_FAILOVER_RETRY_OPTIONS, AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
 import { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 
 const MAX_MOVES_PER_DAY = 3;
+const LEFT_PROVIDERS_EXCLUDED_FOR_HOURS = 24;
 
 /** Whose deployment moves: the wallet that owns it, and the organization and member it is filed under. */
 export type FailoverSubject = { walletId: number; organizationId: string; userId: string };
@@ -35,8 +40,14 @@ export class FailoverStarterService {
   async start(subject: FailoverSubject, lease: LostLease, reason: FailoverReason): Promise<DeploymentFailoverOutput | undefined> {
     if (reason !== "requested" && (await this.#hasMovedTooOften(lease))) return await this.recordUnmoved(subject, lease, reason, "too_many_moves");
 
+    const earlierMoves = await this.failoverRepository.findEarlierMovesOf(lease);
+
     return await this.txService.transaction(async () => {
-      const failover = await this.failoverRepository.start(newFailoverOf(subject, lease, reason));
+      const failover = await this.failoverRepository.start({
+        ...newFailoverOf(subject, lease, reason),
+        fromPrice: acceptedPriceOf(lease, earlierMoves),
+        excludedProviders: recentlyLeftProvidersOf(earlierMoves)
+      });
       if (!failover) return undefined;
 
       await this.enqueueStep(failover);
@@ -72,6 +83,17 @@ export class FailoverStarterService {
   async #hasMovedTooOften(deployment: LostLease): Promise<boolean> {
     return (await this.failoverRepository.countMovedSince(deployment, subHours(new Date(), 24))) >= MAX_MOVES_PER_DAY;
   }
+}
+
+/** What the owner agreed to before the first move, so the price limit can't creep up from one move to the next. */
+function acceptedPriceOf({ price }: LostLease, [first]: EarlierMove[]): FailoverPrice {
+  return first?.fromPrice.denom === price.denom ? first.fromPrice : price;
+}
+
+function recentlyLeftProvidersOf(earlierMoves: EarlierMove[]): string[] {
+  const since = subHours(new Date(), LEFT_PROVIDERS_EXCLUDED_FOR_HOURS);
+
+  return [...new Set(earlierMoves.filter(({ createdAt }) => createdAt > since).map(({ fromProvider }) => fromProvider))];
 }
 
 function newFailoverOf(subject: FailoverSubject, { owner, dseq, gseq, oseq, provider, price }: LostLease, reason: FailoverReason) {

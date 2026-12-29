@@ -22,7 +22,7 @@ import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@sr
 import { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
-import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
+import { isManifestInvalid, ProviderService } from "@src/provider/services/provider/provider.service";
 
 /** Providers bid within a block or two, so by now the nearest of them has had its chance. */
 export const BID_COLLECTION_SECONDS = 45;
@@ -32,7 +32,8 @@ const BID_LIFETIME_SECONDS = 5 * 60;
 const FIRST_REOPEN_AFTER_SECONDS = 15 * 60;
 const LATER_REOPEN_AFTER_SECONDS = 60 * 60;
 const GIVE_UP_AFTER_HOURS = 24;
-const MANIFEST_DEADLINE_MINUTES = 10;
+/** Providers close a lease themselves when no manifest reached them within 5 minutes. */
+const MANIFEST_DEADLINE_MINUTES = 4;
 /** A lease transaction whose answer was lost can still land this long after, so no other bid is taken until then. */
 const CHOICE_KEPT_MINUTES = 2;
 
@@ -53,6 +54,7 @@ export class FailoverMoveService {
     private readonly deploymentWriterService: DeploymentWriterService,
     private readonly leaseService: LeaseService,
     private readonly providerPicker: FailoverProviderPickerService,
+    private readonly providerService: ProviderService,
     private readonly signerService: ManagedSignerService,
     private readonly rpcMessageService: RpcMessageService,
     private readonly systemCloseActivityService: SystemCloseActivityService,
@@ -71,13 +73,13 @@ export class FailoverMoveService {
     if (!failover) return undefined;
 
     const move: Move = { failover, userId, wallet: await this.walletReaderService.getWalletById(failover.walletId) };
-    if (!(await this.#isStillWanted(move))) return await this.#callOff(move, "turned_off");
+    if (!(await this.#isStillWanted(move))) return await this.#stop(move);
 
     const placement = await this.#readPlacement(move);
     if (!placement) return await this.#callOff(move, "deployment_closed");
     if (placement.liveLease) return await this.#advanceLeased(move, placement.liveLease);
     if (new Date() >= addHours(failover.createdAt, GIVE_UP_AFTER_HOURS)) return await this.#giveUp(move, placement);
-    if (placement.groupState === "paused") return await this.#putUpForBids(move, [this.#startGroupMsg(move)]);
+    if (placement.groupState === "paused") return await this.#reopenPaused(move);
 
     return await this.#leaseNewProvider(move);
   }
@@ -118,13 +120,22 @@ export class FailoverMoveService {
     }
 
     if (!isLeaseWith(lease, failover.fromProvider, failover.fromOseq)) return await this.#callOff(move, "leased_elsewhere");
-    if (failover.reason === "lease_lost" || (await this.providerPicker.isAnswering(failover.fromProvider))) return await this.#callOff(move, "provider_back");
+    const isStillGone = failover.reason !== "lease_lost" && (await this.providerService.isUnreachable(failover.fromProvider));
+    if (!isStillGone) return await this.#callOff(move, "provider_back");
 
     return await this.#leaveLease(move, lease);
   }
 
   #hasRunOutOfTries({ chosenAt, toProvider, excludedProviders }: DeploymentFailoverOutput): boolean {
     return !chosenAt || new Date() >= addMinutes(chosenAt, MANIFEST_DEADLINE_MINUTES) || excludedProviders.includes(toProvider!);
+  }
+
+  /** A provider pauses the placement by closing its lease, so one Console chose has just failed it and must not win the next bids too. */
+  async #reopenPaused(move: Move): Promise<number> {
+    const { toProvider } = move.failover;
+    const failover = toProvider ? await this.#exclude(move.failover, toProvider) : move.failover;
+
+    return await this.#putUpForBids({ ...move, failover }, [this.#startGroupMsg(move)]);
   }
 
   /** The provider is ruled out before the lease is closed, so a crash in between can't lead back to it. */
@@ -226,6 +237,17 @@ export class FailoverMoveService {
     await this.txService.transaction(async () => {
       const finished = await this.#finish(move, "failed", "no_provider");
       if (finished) await this.failoverNotifier.notify(finished, hasOtherLiveLeases ? "still_running_elsewhere" : "no_provider");
+    });
+  }
+
+  /** Its owner hears about it only when the move already cost the deployment its provider, since otherwise nothing changed. */
+  async #stop(move: Move): Promise<undefined> {
+    const placement = move.wallet.abuseLockedAt ? undefined : await this.#readPlacement(move);
+    if (!placement || placement.liveLease) return await this.#callOff(move, "turned_off");
+
+    await this.txService.transaction(async () => {
+      const finished = await this.#finish(move, "cancelled", "turned_off");
+      if (finished) await this.failoverNotifier.notify(finished, "stopped");
     });
   }
 

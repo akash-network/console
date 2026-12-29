@@ -67,6 +67,12 @@ function axiosErrorWithStatus(status: number) {
   return error;
 }
 
+function dialFailure(status: number, body: string) {
+  const error = axiosErrorWithStatus(status);
+  error.response!.data = body;
+  return error;
+}
+
 describe(ProviderService.name, () => {
   it("names its logger after the service", () => {
     const { createLogger } = setup();
@@ -786,6 +792,46 @@ describe(ProviderService.name, () => {
       providerProxyService.request.mockRejectedValue(failure);
 
       await expect(service.assertReachable(provider.owner)).rejects.toBe(failure);
+    });
+  });
+
+  describe("isUnreachable", () => {
+    it.each([
+      { answer: "the provider answers", isUnreachable: false },
+      { answer: "the provider answers with an error", failure: axiosErrorWithStatus(404), isUnreachable: false },
+      {
+        answer: "provider-proxy could not dial it",
+        failure: dialFailure(502, "Provider https://p.example.net:8443 is temporarily unavailable"),
+        isUnreachable: true
+      },
+      {
+        answer: "the provider answers with a server error",
+        failure: dialFailure(503, "Provider https://p.example.net:8443 is temporarily unavailable"),
+        isUnreachable: false
+      },
+      { answer: "something in front of provider-proxy answers 502", failure: dialFailure(502, "<html>Bad Gateway</html>"), isUnreachable: false },
+      { answer: "provider-proxy refuses the request", failure: axiosErrorWithStatus(400), isUnreachable: false },
+      { answer: "provider-proxy is down", failure: new AxiosError("connect ECONNREFUSED", "ECONNREFUSED"), isUnreachable: false }
+    ])("is $isUnreachable when $answer", async ({ failure, isUnreachable }) => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      if (failure) providerProxyService.request.mockRejectedValue(failure);
+
+      expect(await service.isUnreachable(provider.owner)).toBe(isUnreachable);
+      expect(providerProxyService.request).toHaveBeenCalledWith("/version", {
+        method: "GET",
+        providerIdentity: { owner: provider.owner, hostUri: provider.hostUri },
+        timeout: 5_000
+      });
+    });
+
+    it("is true without dialling for a provider that is no longer registered", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      providerRepository.findActiveByAddress.mockResolvedValue(null);
+
+      expect(await service.isUnreachable("akash1gone")).toBe(true);
+      expect(providerProxyService.request).not.toHaveBeenCalled();
     });
   });
 

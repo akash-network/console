@@ -133,7 +133,7 @@ describe(WatchFailoversHandler.name, () => {
     const findOutages = vi.spyOn(container.resolve(ProviderOutagesHttpService), "findOutagesOlderThanDays").mockResolvedValue([]);
     vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     vi.spyOn(container.resolve(BidScreeningHttpService), "findScreenedProviders").mockResolvedValue(["akash1another"]);
-    vi.spyOn(container.resolve(ProviderService), "assertReachable").mockRejectedValue(new Error("unreachable"));
+    vi.spyOn(container.resolve(ProviderService), "isUnreachable").mockResolvedValue(true);
     const advance = vi.spyOn(container.resolve(FailoverMoveService), "advance").mockResolvedValue(undefined);
 
     return {

@@ -1,3 +1,4 @@
+import { LIVE_LEASE_STATES } from "@akashnetwork/http-sdk";
 import { addMinutes } from "date-fns";
 import { inject, singleton } from "tsyringe";
 
@@ -7,6 +8,9 @@ import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.p
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
+import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deployment-reader/fallback-deployment-reader.service";
+import { SdlService } from "@src/deployment/services/sdl/sdl.service";
 import { customDomainsOf, isHostname } from "@src/failover/lib/custom-domains/custom-domains";
 import { ingressLabelOf, type LeaseHostedOn } from "@src/failover/lib/ingress-label/ingress-label";
 import type { DnsChange } from "@src/failover/model-schemas";
@@ -29,6 +33,8 @@ export class FailoverDnsService {
   constructor(
     private readonly failoverRepository: DeploymentFailoverRepository,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
+    private readonly deploymentReaderService: DeploymentReaderService,
+    private readonly sdlService: SdlService,
     private readonly providerService: ProviderService,
     private readonly cloudflareDnsService: CloudflareDnsService,
     private readonly featureFlagsService: FeatureFlagsService,
@@ -49,13 +55,14 @@ export class FailoverDnsService {
     if (later.some(({ status }) => status === "moved")) return undefined;
     if (later.some(({ status }) => status === "moving")) return NEXT_TRY_SECONDS;
 
-    const changes = await this.#repointAll({
-      failover,
-      changes: failover.dnsChanges ?? (await this.#findDomains(failover)),
-      earlierLeases: earlierLeasesOf(history),
-      userId,
-      isLastTry: new Date() >= addMinutes(failover.finishedAt, GIVE_UP_AFTER_MINUTES)
-    });
+    const isLastTry = new Date() >= addMinutes(failover.finishedAt, GIVE_UP_AFTER_MINUTES);
+    const known = failover.dnsChanges ?? (await this.#findDomains(failover));
+    const leaseState = await this.#readLeaseState(failover);
+    if (leaseState === "closed") return await this.#abandon(failover, known);
+    if (leaseState === "unknown" && !isLastTry) return NEXT_TRY_SECONDS;
+
+    const hostByService = leaseState === "live" && !known.every(isSettled) ? await this.#findNewHosts(failover) : new Map<string, string>();
+    const changes = await this.#repointAll({ failover, changes: known, hostByService, earlierLeases: earlierLeasesOf(history), userId, isLastTry });
     if (!changes.every(isSettled)) {
       await this.failoverRepository.saveDnsChanges(failover.id, changes);
       return NEXT_TRY_SECONDS;
@@ -67,22 +74,54 @@ export class FailoverDnsService {
     });
   }
 
+  /** The provider's word that the app runs is worth nothing without a lease: it could keep a customer's domain after losing the app. */
+  async #readLeaseState({ owner, dseq, gseq, toOseq, toProvider }: MovedFailover): Promise<"live" | "closed" | "unknown"> {
+    try {
+      const found = await this.deploymentReaderService.findListedByOwnerAndDseq(owner, dseq);
+      if (found?.deployment.deployment.hash === UNKNOWN_DB_PLACEHOLDER) return "unknown";
+
+      const lease = found?.leases.find(({ id }) => id.gseq === gseq && id.oseq === toOseq && id.provider === toProvider);
+
+      return LIVE_LEASE_STATES.some(live => live === lease?.state) ? "live" : "closed";
+    } catch (error) {
+      this.#logger.warn({ event: "FAILOVER_NEW_LEASE_UNKNOWN", dseq, provider: toProvider, error });
+
+      return "unknown";
+    }
+  }
+
+  /** The owner isn't told the app moved, because it no longer runs there; losing that lease starts a move of its own. */
+  async #abandon(failover: MovedFailover, changes: DnsChange[]): Promise<undefined> {
+    this.#logger.warn({ event: "FAILOVER_DNS_ABANDONED", failoverId: failover.id, dseq: failover.dseq, provider: failover.toProvider });
+    await this.failoverRepository.saveDnsChanges(
+      failover.id,
+      changes.map(change => (isSettled(change) ? change : { ...change, state: "manual", reason: "lease_closed" }))
+    );
+  }
+
   async #findDomains(failover: MovedFailover): Promise<DnsChange[]> {
     const setting = await this.deploymentSettingRepository.findOneOfWallet({ userId: null, organizationId: failover.organizationId }, failover.dseq);
     if (!setting?.sdl) return [];
 
-    return customDomainsOf(setting.sdl).map(({ domain, service }) => ({ domain, service, toHost: null, state: "pending" }));
+    const movedServices = await this.#findServicesOf(setting.sdl, failover.gseq);
+
+    return customDomainsOf(setting.sdl)
+      .filter(({ service }) => !movedServices || movedServices.includes(service))
+      .map(({ domain, service }) => ({ domain, service, toHost: null, state: "pending" }));
   }
 
-  async #repointAll({ changes, ...attempt }: Attempt & { changes: DnsChange[] }): Promise<DnsChange[]> {
-    if (changes.every(isSettled)) return changes;
+  /** Read from the definition, since a provider lists only the services it has started so far and could name ones it doesn't run. */
+  async #findServicesOf(sdl: string, gseq: number): Promise<string[] | undefined> {
+    const manifest = await this.sdlService.generateManifest(sdl);
 
-    const hostByService = await this.#findNewHosts(attempt.failover);
-    const ownChanges = hostByService ? changes.filter(({ service }) => hostByService.has(service)) : changes;
+    return manifest.ok ? manifest.value.groups[gseq - 1]?.services.map(({ name }) => name) : undefined;
+  }
+
+  async #repointAll({ changes, hostByService, ...attempt }: Attempt & { changes: DnsChange[]; hostByService: Map<string, string> }): Promise<DnsChange[]> {
     const next: DnsChange[] = [];
 
-    for (const change of ownChanges) {
-      next.push(isSettled(change) ? change : await this.#repoint(attempt, { ...change, toHost: hostByService?.get(change.service) ?? null }));
+    for (const change of changes) {
+      next.push(isSettled(change) ? change : await this.#repoint(attempt, { ...change, toHost: hostByService.get(change.service) ?? null }));
     }
 
     return next;
@@ -108,24 +147,24 @@ export class FailoverDnsService {
     }
   }
 
-  /** The host of each service the new lease runs, null while it isn't up; only a host derived from the lease counts. Undefined while the provider doesn't say. */
-  async #findNewHosts({ owner, dseq, gseq, toOseq: oseq, toProvider: provider, walletId }: MovedFailover): Promise<Map<string, string | null> | undefined> {
+  /** The host of each service that is up on the new lease; only a host derived from the lease counts. */
+  async #findNewHosts({ owner, dseq, gseq, toOseq: oseq, toProvider: provider, walletId }: MovedFailover): Promise<Map<string, string>> {
     try {
       const auth = await this.providerService.toProviderAuth({ walletId, provider }, ["status"]);
       const status = await this.providerService.getLeaseStatus(provider, dseq, gseq, oseq, auth);
 
       return new Map(
-        Object.entries(status.services ?? {}).map(([name, service]) => {
+        Object.entries(status.services ?? {}).flatMap(([name, service]) => {
           const label = ingressLabelOf({ owner, dseq, gseq, oseq, provider }, name);
           const host = service.available ? service.uris?.map(uri => uri.toLowerCase()).find(uri => isHostWithLabel(uri, label)) : undefined;
 
-          return [name, host ?? null];
+          return host ? [[name, host] as const] : [];
         })
       );
     } catch (error) {
       this.#logger.warn({ event: "FAILOVER_NEW_HOSTS_UNKNOWN", dseq, provider, error });
 
-      return undefined;
+      return new Map();
     }
   }
 }

@@ -26,9 +26,12 @@ type NewFailover = Pick<
   | "fromProvider"
   | "fromOseq"
   | "fromPrice"
+  | "excludedProviders"
 >;
 
 type DeploymentKey = { owner: string; dseq: string };
+
+export type EarlierMove = Pick<DeploymentFailoverOutput, "fromProvider" | "fromPrice" | "createdAt">;
 
 export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "reason" | "status" | "outcome" | "fromOseq">;
 
@@ -133,6 +136,17 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
       .where(this.whereAccessibleBy(and(eq(this.table.owner, owner), eq(this.table.dseq, dseq))))
       .orderBy(desc(this.table.createdAt))
       .limit(limit);
+  }
+
+  /** What each move of the placement started from, oldest first. */
+  async findEarlierMovesOf({ owner, dseq, gseq }: DeploymentKey & { gseq: number }): Promise<EarlierMove[]> {
+    const { fromProvider, fromPrice, createdAt } = this.table;
+
+    return await this.cursor
+      .select({ fromProvider, fromPrice, createdAt })
+      .from(this.table)
+      .where(and(eq(this.table.owner, owner), eq(this.table.dseq, dseq), eq(this.table.gseq, gseq)))
+      .orderBy(createdAt);
   }
 
   async countMovedSince({ owner, dseq }: DeploymentKey, since: Date): Promise<number> {

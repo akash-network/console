@@ -111,6 +111,19 @@ describe(DeploymentFailoverRepository.name, () => {
     expect((await repository.findHistoryOf({ owner, dseq }, 2)).map(({ id }) => id)).toEqual([newest.id, second.id]);
   });
 
+  it("says what each move of the placement started from, oldest first", async () => {
+    const { repository, seed, owner } = await setup();
+    const dseq = createDseq();
+    const newer = await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 1) });
+    const older = await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 2), fromPrice: { denom: "uact", amount: "8" } });
+    await seed({ dseq, gseq: 2 });
+    await seed({ dseq, owner: createAkashAddress() });
+
+    expect(await repository.findEarlierMovesOf({ owner, dseq, gseq: 1 })).toEqual(
+      [older, newer].map(({ fromProvider, fromPrice, createdAt }) => ({ fromProvider, fromPrice, createdAt }))
+    );
+  });
+
   it("counts only the deployment's own moves that landed since the given time", async () => {
     const { repository, seed, owner } = await setup();
     const dseq = createDseq();
