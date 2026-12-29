@@ -82,6 +82,24 @@ describe(DeploymentFailoverRepository.name, () => {
     expect(await repository.findLatestOf([])).toEqual([]);
   });
 
+  it("finds every move of the same placement, newest first, and stores what became of its domains", async () => {
+    const { repository, seed } = await setup();
+    const dseq = createDseq();
+    const older = await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 2) });
+    const newer = await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 1) });
+    await seed({ dseq, gseq: 2 });
+    await seed({ dseq, owner: createAkashAddress() });
+    const change = { domain: "app.example.com", service: "web", toHost: "x.new.net", state: "updated" as const };
+
+    await repository.saveDnsChanges(older.id, [change]);
+
+    const history = await repository.findPlacementHistoryOf(older.id);
+    expect(history.map(({ id, dnsChanges }) => ({ id, dnsChanges }))).toEqual([
+      { id: newer.id, dnsChanges: null },
+      { id: older.id, dnsChanges: [change] }
+    ]);
+  });
+
   it("counts only the deployment's own moves that landed since the given time", async () => {
     const { repository, seed, owner } = await setup();
     const dseq = createDseq();

@@ -12,6 +12,12 @@ export type FailoverStatus = "moving" | "moved" | "cancelled" | "failed";
 
 export type FailoverOutcome = "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves" | "stores_data";
 
+/** `host_unknown`: the app never came up under a host Console recognizes; every other reason is why the record was left as it was. */
+export type DnsChangeReason = "host_unknown" | "turned_off" | "not_connected" | "domain_not_connected" | "no_record" | "points_elsewhere" | "cloudflare_failed";
+
+/** One of the deployment's own domains after a move; `manual` leaves pointing it at `toHost` to its owner. */
+export type DnsChange = { domain: string; service: string; toHost: string | null; state: "pending" | "updated" | "manual"; reason?: DnsChangeReason };
+
 export type FailoverPrice = { denom: string; amount: string };
 
 /** One attempt at moving one placement of a deployment to another provider, kept as the deployment's failover history. */
@@ -47,6 +53,8 @@ export const DeploymentFailovers = pgTable(
     /** When the deployment last went up for bids. */
     bidsRequestedAt: timestamp("bids_requested_at", { withTimezone: true }),
     excludedProviders: jsonb("excluded_providers").$type<string[]>().notNull().default([]),
+    /** Null until the deployment has moved and its domains were first looked at. */
+    dnsChanges: jsonb("dns_changes").$type<DnsChange[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true })

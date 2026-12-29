@@ -24,6 +24,7 @@ export function createDeploymentFailover(overrides: Partial<DeploymentFailoverOu
     chosenAt: null,
     bidsRequestedAt: null,
     excludedProviders: [],
+    dnsChanges: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     finishedAt: null,

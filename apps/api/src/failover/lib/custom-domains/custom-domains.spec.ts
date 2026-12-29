@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+
+import { customDomainsOf } from "./custom-domains";
+
+describe(customDomainsOf.name, () => {
+  it("names every domain with the service that answers to it", () => {
+    expect(customDomainsOf(sdlOf({ web: ["example.com", "WWW.Example.com "], api: ["api.example.com"] }))).toEqual([
+      { service: "web", domain: "example.com" },
+      { service: "web", domain: "www.example.com" },
+      { service: "api", domain: "api.example.com" }
+    ]);
+  });
+
+  it("names a domain once when several services or ports answer to it", () => {
+    expect(customDomainsOf(sdlOf({ web: ["example.com", "example.com"], api: ["example.com"] }))).toEqual([{ service: "web", domain: "example.com" }]);
+  });
+
+  it.each(["*.example.com", "localhost", "example.com/path", "example.com?x=1", "exa mple.com", "https://example.com", "1.2.3.4", `${"a".repeat(64)}.com`, ""])(
+    "leaves out %j, which is not a plain hostname",
+    domain => {
+      expect(customDomainsOf(sdlOf({ web: [domain] }))).toEqual([]);
+    }
+  );
+
+  it("finds none for services that expose nothing or accept any host", () => {
+    expect(customDomainsOf("services: { worker: { image: a }, web: { image: b, expose: [{ port: 80 }] } }")).toEqual([]);
+  });
+
+  function sdlOf(acceptByService: Record<string, string[]>) {
+    return JSON.stringify({
+      services: Object.fromEntries(Object.entries(acceptByService).map(([name, accept]) => [name, { image: "nginx", expose: [{ port: 80, accept }] }]))
+    });
+  }
+});

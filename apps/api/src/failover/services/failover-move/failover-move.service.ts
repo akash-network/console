@@ -7,6 +7,7 @@ import { inject, singleton } from "tsyringe";
 import type { WalletInitialized } from "@src/billing/repositories";
 import { ManagedSignerService, RpcMessageService } from "@src/billing/services";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import { JobQueueService, TxService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
@@ -19,6 +20,7 @@ import { SystemCloseActivityService } from "@src/deployment/services/system-clos
 import type { FailoverOutcome, FailoverStatus } from "@src/failover/model-schemas";
 import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
+import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
 import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
 
 /** Providers bid within a block or two, so by now the nearest of them has had its chance. */
@@ -54,6 +56,8 @@ export class FailoverMoveService {
     private readonly rpcMessageService: RpcMessageService,
     private readonly systemCloseActivityService: SystemCloseActivityService,
     private readonly featureFlagsService: FeatureFlagsService,
+    private readonly jobQueueService: JobQueueService,
+    private readonly txService: TxService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: FailoverMoveService.name });
@@ -191,7 +195,21 @@ export class FailoverMoveService {
       return NEXT_LOOK_SECONDS;
     }
 
-    return await this.#finish(move, "moved");
+    return await this.#finishMoved(move);
+  }
+
+  /** The DNS update is queued with the outcome, so a finished move can't be left without it. */
+  async #finishMoved(move: Move): Promise<undefined> {
+    const { failover, userId } = move;
+    const { id: failoverId, walletId, organizationId, dseq } = failover;
+
+    await this.txService.transaction(async () => {
+      await this.#finish(move, "moved");
+      await this.jobQueueService.enqueue(
+        new UpdateFailoverDns({ failoverId, walletId, organizationId, userId, dseq }),
+        updateFailoverDnsOptionsFor(failoverId)
+      );
+    });
   }
 
   async #exclude(failover: DeploymentFailoverOutput, provider: string): Promise<DeploymentFailoverOutput> {

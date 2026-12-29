@@ -7,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 import type { WalletInitialized } from "@src/billing/repositories";
 import type { ManagedSignerService, RpcMessageService } from "@src/billing/services";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import type { JobQueueService, TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
@@ -284,6 +285,18 @@ describe(FailoverMoveService.name, () => {
       expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "moved", outcome: undefined });
     });
 
+    it("queues the update of the deployment's domains together with the outcome", async () => {
+      const { advance, jobQueueService, wasInTransaction, failover } = setup({ ...bidding(), hasBid: true });
+
+      await advance();
+
+      const [job, options] = jobQueueService.enqueue.mock.calls[0];
+      const { id: failoverId, walletId, organizationId, userId, dseq } = failover;
+      expect(job).toMatchObject({ name: "UpdateFailoverDns", data: { failoverId, walletId, organizationId, userId, dseq } });
+      expect(options).toEqual({ singletonKey: `failoverDns.${failoverId}`, retryLimit: 5, retryBackoff: true, retryDelay: 10, retryDelayMax: 60 });
+      expect(wasInTransaction).toEqual({ finish: true, enqueue: true });
+    });
+
     it.each([
       { failure: "the lease closed before the app was sent", error: { errorCode: LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE }, status: 409 },
       { failure: "the provider refused the app", error: { errorCode: "provider_manifest_invalid" }, status: 422 }
@@ -457,7 +470,6 @@ describe(FailoverMoveService.name, () => {
     let current = failover;
     repository.findMoving.mockResolvedValue(input.isOver ? undefined : failover);
     repository.saveProgress.mockImplementation(async (_id, progress) => (current = { ...current, ...progress }));
-    repository.finish.mockImplementation(async (_id, { status, outcome = null }) => ({ ...current, status, outcome }));
     const settingRepository = mock<DeploymentSettingRepository>();
     const setting = "setting" in input && !input.setting ? undefined : { failoverEnabled: true, closed: false, sdl: "version: 2.0", ...input.setting };
     settingRepository.findOneOfWallet.mockResolvedValue(setting as Awaited<ReturnType<DeploymentSettingRepository["findOneOfWallet"]>>);
@@ -490,6 +502,26 @@ describe(FailoverMoveService.name, () => {
     const featureFlagsService = mock<FeatureFlagsService>();
     featureFlagsService.isEnabledForSubject.mockReturnValue(input.isFlagOn ?? true);
 
+    let isInTransaction = false;
+    const wasInTransaction: Record<string, boolean> = {};
+    const txService = mock<TxService>({
+      transaction: async <T>(run: () => Promise<T>) => {
+        isInTransaction = true;
+        const result = await run();
+        isInTransaction = false;
+        return result;
+      }
+    });
+    const jobQueueService = mock<JobQueueService>();
+    jobQueueService.enqueue.mockImplementation(async () => {
+      wasInTransaction.enqueue = isInTransaction;
+      return "job-id";
+    });
+    repository.finish.mockImplementation(async (_id, { status, outcome = null }) => {
+      wasInTransaction.finish = isInTransaction;
+      return { ...current, status, outcome };
+    });
+
     const service = new FailoverMoveService(
       repository,
       settingRepository,
@@ -502,6 +534,8 @@ describe(FailoverMoveService.name, () => {
       rpcMessageService,
       systemCloseActivityService,
       featureFlagsService,
+      jobQueueService,
+      txService,
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
     );
 
@@ -519,7 +553,9 @@ describe(FailoverMoveService.name, () => {
       signerService,
       rpcMessageService,
       systemCloseActivityService,
-      featureFlagsService
+      featureFlagsService,
+      jobQueueService,
+      wasInTransaction
     };
   }
 });

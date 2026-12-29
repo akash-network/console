@@ -14,7 +14,10 @@ import { ManagedSignerService } from "@src/billing/services/managed-signer/manag
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
+import { FailoverDnsService } from "@src/failover/services/failover-dns/failover-dns.service";
 import { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
+import { UpdateFailoverDnsHandler } from "@src/failover/services/update-failover-dns/update-failover-dns.handler";
+import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { AdvanceFailoverHandler } from "./advance-failover.handler";
 import { AdvanceFailover, advanceFailoverKeyFor } from "./advance-failover.job";
@@ -29,7 +32,7 @@ import { expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/j
 
 const HELLO_WORLD_SDL = fs.readFileSync(path.resolve(__dirname, "../../../../test/mocks/hello-world-sdl.yml"), "utf8");
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceFailoverHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceFailoverHandler), container.resolve(UpdateFailoverDnsHandler)]);
 
 describe(AdvanceFailoverHandler.name, () => {
   afterEach(() => {
@@ -39,12 +42,13 @@ describe(AdvanceFailoverHandler.name, () => {
   it.each([{ inTeam: false }, { inTeam: true }])(
     "leases the provider that suits and sends it the stored definition, run the way a worker runs it (in a team: $inTeam)",
     async ({ inTeam }) => {
-      const { run, readFailover, signedMessages, sendManifest, bid } = await setup({ inTeam, bidsRequestedAt: subSeconds(new Date(), 60) });
+      const { run, readFailover, signedMessages, sendManifest, bid, dnsKey } = await setup({ inTeam, bidsRequestedAt: subSeconds(new Date(), 60) });
 
       await run();
 
       const { provider, oseq } = bid.bid.id;
       expect(await readFailover()).toMatchObject({ status: "moved", toProvider: provider, toOseq: oseq, toPrice: bid.bid.price, finishedAt: expect.any(Date) });
+      expect(await findJobRows(UpdateFailoverDns[JOB_NAME], { singletonKey: dnsKey })).toHaveLength(1);
       expect(signedMessages).toEqual([expect.objectContaining({ typeUrl: "/akash.market.v1beta5.MsgCreateLease" })]);
       expect(sendManifest).toHaveBeenCalledWith(expect.objectContaining({ manifest: expect.stringContaining('"name":"web"') }));
     }
@@ -119,6 +123,7 @@ describe(AdvanceFailoverHandler.name, () => {
     vi.spyOn(providerService, "assertReachable").mockResolvedValue(undefined);
     vi.spyOn(providerService, "toProviderAuth").mockResolvedValue({ type: "jwt", token: "jwt-token" });
     const sendManifest = vi.spyOn(providerService, "sendManifest").mockResolvedValue(true);
+    vi.spyOn(container.resolve(FailoverDnsService), "advance").mockResolvedValue(undefined);
     const singletonKey = advanceFailoverKeyFor({ owner, dseq, gseq: 1 });
 
     return {
@@ -126,6 +131,7 @@ describe(AdvanceFailoverHandler.name, () => {
       signedMessages,
       sendManifest,
       singletonKey,
+      dnsKey: updateFailoverDnsOptionsFor(failover.id).singletonKey,
       run: async () => {
         await container.resolve(FailoverStarterService).enqueueStep(failover);
         await startWorkers();

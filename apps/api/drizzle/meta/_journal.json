@@ -1268,6 +1268,13 @@
       "when": 1798561193245,
       "tag": "0180_deployment_failovers",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1798563519059,
+      "tag": "0181_failover_dns_changes",
+      "breakpoints": true
     }
   ]
 }

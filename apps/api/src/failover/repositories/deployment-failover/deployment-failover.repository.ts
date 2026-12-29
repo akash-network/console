@@ -5,7 +5,7 @@ import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@
 import { OrgScopedRepository } from "@src/core/repositories/org-scoped.repository";
 import { TxService } from "@src/core/services";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import type { FailoverOutcome, FailoverStatus } from "@src/failover/model-schemas";
+import type { DnsChange, FailoverOutcome, FailoverStatus } from "@src/failover/model-schemas";
 
 type Table = ApiPgTables["DeploymentFailovers"];
 export type DeploymentFailoverInput = Partial<Table["$inferInsert"]>;
@@ -83,6 +83,25 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
       .returning();
 
     return row;
+  }
+
+  async saveDnsChanges(id: string, dnsChanges: DnsChange[]): Promise<void> {
+    await this.cursor
+      .update(this.table)
+      .set({ dnsChanges, updatedAt: sql`now()` })
+      .where(eq(this.table.id, id));
+  }
+
+  /** Every move of the placement this one belongs to, newest first. */
+  async findPlacementHistoryOf(id: string): Promise<DeploymentFailoverOutput[]> {
+    const { owner, dseq, gseq } = this.table;
+    const placement = this.cursor.select({ owner, dseq, gseq }).from(this.table).where(eq(this.table.id, id));
+
+    return await this.cursor
+      .select()
+      .from(this.table)
+      .where(inArray(sql`(${owner}, ${dseq}, ${gseq})`, placement))
+      .orderBy(desc(this.table.createdAt));
   }
 
   async findAllMoving(): Promise<DeploymentFailoverOutput[]> {
