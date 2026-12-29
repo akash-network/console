@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CloudflareDnsService, RepointResult } from "@src/cloudflare/services/cloudflare-dns/cloudflare-dns.service";
+import type { TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { ingressLabelOf } from "@src/failover/lib/ingress-label/ingress-label";
 import type { DnsChange } from "@src/failover/model-schemas";
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import type { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import type { ProviderService } from "@src/provider/services/provider/provider.service";
 import { FailoverDnsService } from "./failover-dns.service";
 
@@ -36,6 +38,31 @@ describe(FailoverDnsService.name, () => {
     expect(providerService.getLeaseStatus).toHaveBeenCalledWith("akash1new", "123", 1, 2, { type: "jwt", token: "jwt" });
     expect(cloudflareDnsService.repoint).toHaveBeenCalledWith("org-1", { domain: "app.example.com", toHost: NEW_HOST, fromLabels: [OLD_LABEL] });
     expect(saved()).toEqual([{ ...PENDING, toHost: NEW_HOST, state: "updated" }]);
+  });
+
+  it("tells the owner about the move once every domain is settled", async () => {
+    const { advance, failoverNotifier, failover } = setup();
+
+    await advance();
+
+    expect(failoverNotifier.notify).toHaveBeenCalledTimes(1);
+    expect(failoverNotifier.notify).toHaveBeenCalledWith(failover, "moved", [{ ...PENDING, toHost: NEW_HOST, state: "updated" }]);
+  });
+
+  it("tells the owner about a move of a deployment without its own domains", async () => {
+    const { advance, failoverNotifier, failover } = setup({ sdl: null });
+
+    await advance();
+
+    expect(failoverNotifier.notify).toHaveBeenCalledWith(failover, "moved", []);
+  });
+
+  it("tells the owner nothing while a domain is still pending", async () => {
+    const { advance, failoverNotifier } = setup({ isCloudflareDown: true });
+
+    await advance();
+
+    expect(failoverNotifier.notify).not.toHaveBeenCalled();
   });
 
   describe("when the new host isn't known yet", () => {
@@ -250,12 +277,15 @@ describe(FailoverDnsService.name, () => {
     else cloudflareDnsService.repoint.mockResolvedValue(input.result ?? "updated");
     const featureFlagsService = mock<FeatureFlagsService>();
     featureFlagsService.isEnabledForSubject.mockReturnValue(input.isFlagOn ?? true);
+    const failoverNotifier = mock<FailoverNotifierService>();
     const service = new FailoverDnsService(
       repository,
       settingRepository,
       providerService,
       cloudflareDnsService,
       featureFlagsService,
+      failoverNotifier,
+      mock<TxService>({ transaction: async <T>(run: () => Promise<T>) => await run() }),
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
     );
 
@@ -267,7 +297,9 @@ describe(FailoverDnsService.name, () => {
       settingRepository,
       providerService,
       cloudflareDnsService,
-      featureFlagsService
+      featureFlagsService,
+      failoverNotifier,
+      failover
     };
   }
 

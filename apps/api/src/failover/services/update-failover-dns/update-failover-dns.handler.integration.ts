@@ -1,3 +1,5 @@
+import "@src/app/providers/jobs.provider";
+
 import { faker } from "@faker-js/faker";
 import nock from "nock";
 import { container } from "tsyringe";
@@ -9,6 +11,8 @@ import { JOB_NAME } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { ingressLabelOf } from "@src/failover/lib/ingress-label/ingress-label";
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import { NotificationService } from "@src/notifications/services/notification/notification.service";
+import { NotificationHandler } from "@src/notifications/services/notification-handler/notification.handler";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 import { UpdateFailoverDnsHandler } from "./update-failover-dns.handler";
@@ -27,7 +31,7 @@ const DOMAIN = "app.example.com";
 
 registerFakeSdlSecretsKms();
 
-const jobWorkers = useJobWorkers(() => [container.resolve(UpdateFailoverDnsHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(UpdateFailoverDnsHandler), container.resolve(NotificationHandler)]);
 
 describe(UpdateFailoverDnsHandler.name, () => {
   beforeAll(warmSealingKeyAsBootWould);
@@ -38,15 +42,23 @@ describe(UpdateFailoverDnsHandler.name, () => {
   });
 
   it("points the customer's record at the new provider with the stored token, run the way a worker runs it", async () => {
-    const { run, readDnsChanges, interceptRecord, oldHost, newHost, singletonKey, token } = await setup();
+    const { run, readDnsChanges, interceptRecord, oldHost, newHost, singletonKey, token, createNotification, userId, toProviderAuth } = await setup();
     const update = interceptRecord(oldHost);
 
     await run();
 
+    expect(toProviderAuth).toHaveBeenCalledWith(expect.anything(), ["status"]);
     expect(update.isDone()).toBe(true);
     expect(await readDnsChanges()).toEqual([{ domain: DOMAIN, service: "web", toHost: newHost, state: "updated" }]);
     const [job] = await findJobRows(UpdateFailoverDns[JOB_NAME], { singletonKey });
     expect(JSON.stringify(job)).not.toContain(token);
+    await vi.waitFor(() => expect(createNotification).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: expect.objectContaining({ id: userId }),
+        payload: expect.objectContaining({ description: expect.stringContaining(`We pointed <strong>${DOMAIN}</strong> at the new provider`) })
+      })
+    );
   });
 
   it("leaves a record the customer pointed elsewhere as it is and says so", async () => {
@@ -71,7 +83,7 @@ describe(UpdateFailoverDnsHandler.name, () => {
 
   async function setup(input: { available?: number } = {}) {
     const { enqueue, startWorkers } = await jobWorkers();
-    const { wallet, user, address: owner } = await seedUserWithWallet();
+    const { wallet, user, address: owner } = await seedUserWithWallet({ user: { email: faker.internet.email() } });
     const organizationId = wallet.organizationId!;
     const dseq = createDseq();
     await seedDeploymentSetting({
@@ -105,13 +117,17 @@ describe(UpdateFailoverDnsHandler.name, () => {
 
     vi.spyOn(container.resolve(FeatureFlagsService), "isEnabledForSubject").mockReturnValue(true);
     const providerService = container.resolve(ProviderService);
-    vi.spyOn(providerService, "toProviderAuth").mockResolvedValue({ type: "jwt", token: "jwt-token" });
+    const toProviderAuth = vi.spyOn(providerService, "toProviderAuth").mockResolvedValue({ type: "jwt", token: "jwt-token" });
     const status = createLeaseStatus("web");
     Object.assign(status.services.web, { available: input.available ?? 1, uris: [DOMAIN, newHost] });
     vi.spyOn(providerService, "getLeaseStatus").mockResolvedValue(status);
+    const createNotification = vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     const options = updateFailoverDnsOptionsFor(failover.id);
 
     return {
+      toProviderAuth,
+      createNotification,
+      userId: user.id,
       token,
       newHost,
       oldHost: hostOf(1, fromProvider),

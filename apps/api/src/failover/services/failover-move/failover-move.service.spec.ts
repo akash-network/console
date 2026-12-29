@@ -17,6 +17,7 @@ import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deploy
 import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE, type LeaseService } from "@src/deployment/services/lease/lease.service";
 import type { SystemCloseActivityService } from "@src/deployment/services/system-close-activity/system-close-activity.service";
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import type { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import type { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import { BID_COLLECTION_SECONDS, FailoverMoveService } from "./failover-move.service";
 
@@ -392,6 +393,27 @@ describe(FailoverMoveService.name, () => {
       expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "failed", outcome: "no_provider" });
     });
 
+    it.each([
+      { state: "that was closed", leases: [], notice: "no_provider" },
+      { state: "whose other placement still runs", leases: [{ provider: "akash1other", gseq: 2 }], notice: "still_running_elsewhere" }
+    ] as const)("tells the owner of a deployment $state, together with the outcome", async ({ leases, notice }) => {
+      const { advance, failoverNotifier, wasInTransaction, failover } = setup({ failover: { createdAt: subHours(NOW, 24) }, leases: [...leases] });
+
+      await advance();
+
+      expect(failoverNotifier.notify).toHaveBeenCalledWith(expect.objectContaining({ id: failover.id, outcome: "no_provider" }), notice);
+      expect(wasInTransaction).toEqual({ finish: true, notify: true });
+    });
+
+    it("tells no one when another run finished the move first", async () => {
+      const { advance, repository, failoverNotifier } = setup({ failover: { createdAt: subHours(NOW, 24) } });
+      repository.finish.mockResolvedValue(undefined);
+
+      await advance();
+
+      expect(failoverNotifier.notify).not.toHaveBeenCalled();
+    });
+
     it("records nothing when the owner closed the deployment first", async () => {
       const { advance, writer, systemCloseActivityService, repository } = setup({ failover: { createdAt: subHours(NOW, 24) } });
       writer.close.mockResolvedValue(false);
@@ -512,6 +534,10 @@ describe(FailoverMoveService.name, () => {
         return result;
       }
     });
+    const failoverNotifier = mock<FailoverNotifierService>();
+    failoverNotifier.notify.mockImplementation(async () => {
+      wasInTransaction.notify = isInTransaction;
+    });
     const jobQueueService = mock<JobQueueService>();
     jobQueueService.enqueue.mockImplementation(async () => {
       wasInTransaction.enqueue = isInTransaction;
@@ -536,6 +562,7 @@ describe(FailoverMoveService.name, () => {
       featureFlagsService,
       jobQueueService,
       txService,
+      failoverNotifier,
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
     );
 
@@ -555,6 +582,7 @@ describe(FailoverMoveService.name, () => {
       systemCloseActivityService,
       featureFlagsService,
       jobQueueService,
+      failoverNotifier,
       wasInTransaction
     };
   }

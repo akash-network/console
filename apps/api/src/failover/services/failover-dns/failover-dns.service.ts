@@ -2,6 +2,7 @@ import { addMinutes } from "date-fns";
 import { inject, singleton } from "tsyringe";
 
 import { CloudflareDnsService } from "@src/cloudflare/services/cloudflare-dns/cloudflare-dns.service";
+import { TxService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
@@ -10,6 +11,7 @@ import { customDomainsOf, isHostname } from "@src/failover/lib/custom-domains/cu
 import { ingressLabelOf, type LeaseHostedOn } from "@src/failover/lib/ingress-label/ingress-label";
 import type { DnsChange } from "@src/failover/model-schemas";
 import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 
 const NEXT_TRY_SECONDS = 30;
@@ -19,7 +21,7 @@ const GIVE_UP_AFTER_MINUTES = 60;
 type MovedFailover = DeploymentFailoverOutput & { toProvider: string; toOseq: number; finishedAt: Date };
 type Attempt = { failover: MovedFailover; earlierLeases: LeaseHostedOn[]; userId: string; isLastTry: boolean };
 
-/** Points a moved deployment's own domains at its new provider, once the app runs there. */
+/** Points a moved deployment's own domains at its new provider once the app runs there, then tells its owner about the move. */
 @singleton()
 export class FailoverDnsService {
   readonly #logger: ReturnType<CreateLogger>;
@@ -30,6 +32,8 @@ export class FailoverDnsService {
     private readonly providerService: ProviderService,
     private readonly cloudflareDnsService: CloudflareDnsService,
     private readonly featureFlagsService: FeatureFlagsService,
+    private readonly failoverNotifier: FailoverNotifierService,
+    private readonly txService: TxService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: FailoverDnsService.name });
@@ -52,9 +56,15 @@ export class FailoverDnsService {
       userId,
       isLastTry: new Date() >= addMinutes(failover.finishedAt, GIVE_UP_AFTER_MINUTES)
     });
-    await this.failoverRepository.saveDnsChanges(failover.id, changes);
+    if (!changes.every(isSettled)) {
+      await this.failoverRepository.saveDnsChanges(failover.id, changes);
+      return NEXT_TRY_SECONDS;
+    }
 
-    return changes.every(isSettled) ? undefined : NEXT_TRY_SECONDS;
+    await this.txService.transaction(async () => {
+      await this.failoverRepository.saveDnsChanges(failover.id, changes);
+      await this.failoverNotifier.notify(failover, "moved", changes);
+    });
   }
 
   async #findDomains(failover: MovedFailover): Promise<DnsChange[]> {

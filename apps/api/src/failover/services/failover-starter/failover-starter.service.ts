@@ -6,6 +6,7 @@ import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.p
 import type { FailoverOutcome, FailoverPrice, FailoverReason } from "@src/failover/model-schemas";
 import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { ADVANCE_FAILOVER_RETRY_OPTIONS, AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
+import { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 
 const MAX_MOVES_PER_DAY = 3;
 
@@ -24,6 +25,7 @@ export class FailoverStarterService {
     private readonly failoverRepository: DeploymentFailoverRepository,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly failoverNotifier: FailoverNotifierService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: FailoverStarterService.name });
@@ -46,7 +48,10 @@ export class FailoverStarterService {
 
   /** Kept in the history like a failed move, so the owner sees why nothing happened and the watch does not try this loss again. */
   async recordUnmoved(subject: FailoverSubject, lease: LostLease, reason: FailoverReason, outcome: UnmovedOutcome): Promise<undefined> {
-    await this.failoverRepository.start({ ...newFailoverOf(subject, lease, reason), status: "failed", outcome, finishedAt: new Date() });
+    await this.txService.transaction(async () => {
+      const unmoved = await this.failoverRepository.start({ ...newFailoverOf(subject, lease, reason), status: "failed", outcome, finishedAt: new Date() });
+      if (unmoved) await this.failoverNotifier.notify(unmoved, outcome);
+    });
     this.#logger.warn({ event: "FAILOVER_NOT_STARTED", reason, outcome, ...lease });
   }
 

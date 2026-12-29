@@ -19,6 +19,7 @@ import { isLeaseClosedBeforeManifest, LeaseService } from "@src/deployment/servi
 import { SystemCloseActivityService } from "@src/deployment/services/system-close-activity/system-close-activity.service";
 import type { FailoverOutcome, FailoverStatus } from "@src/failover/model-schemas";
 import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import { FailoverProviderPickerService } from "@src/failover/services/failover-provider-picker/failover-provider-picker.service";
 import { UpdateFailoverDns, updateFailoverDnsOptionsFor } from "@src/failover/services/update-failover-dns/update-failover-dns.job";
 import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
@@ -58,6 +59,7 @@ export class FailoverMoveService {
     private readonly featureFlagsService: FeatureFlagsService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly failoverNotifier: FailoverNotifierService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: FailoverMoveService.name });
@@ -69,10 +71,10 @@ export class FailoverMoveService {
     if (!failover) return undefined;
 
     const move: Move = { failover, userId, wallet: await this.walletReaderService.getWalletById(failover.walletId) };
-    if (!(await this.#isStillWanted(move))) return await this.#finish(move, "cancelled", "turned_off");
+    if (!(await this.#isStillWanted(move))) return await this.#callOff(move, "turned_off");
 
     const placement = await this.#readPlacement(move);
-    if (!placement) return await this.#finish(move, "cancelled", "deployment_closed");
+    if (!placement) return await this.#callOff(move, "deployment_closed");
     if (placement.liveLease) return await this.#advanceLeased(move, placement.liveLease);
     if (new Date() >= addHours(failover.createdAt, GIVE_UP_AFTER_HOURS)) return await this.#giveUp(move, placement);
     if (placement.groupState === "paused") return await this.#putUpForBids(move, [this.#startGroupMsg(move)]);
@@ -115,10 +117,10 @@ export class FailoverMoveService {
       return this.#hasRunOutOfTries(failover) ? await this.#leaveLease(move, lease) : await this.#deliverTo(move, lease.id);
     }
 
-    if (!isLeaseWith(lease, failover.fromProvider, failover.fromOseq)) return await this.#finish(move, "cancelled", "leased_elsewhere");
-    if (failover.reason === "lease_lost") return await this.#finish(move, "cancelled", "provider_back");
+    if (!isLeaseWith(lease, failover.fromProvider, failover.fromOseq)) return await this.#callOff(move, "leased_elsewhere");
+    if (failover.reason === "lease_lost") return await this.#callOff(move, "provider_back");
     if (failover.reason === "provider_offline" && (await this.providerPicker.isAnswering(failover.fromProvider))) {
-      return await this.#finish(move, "cancelled", "provider_back");
+      return await this.#callOff(move, "provider_back");
     }
 
     return await this.#leaveLease(move, lease);
@@ -224,12 +226,21 @@ export class FailoverMoveService {
       await this.systemCloseActivityService.record({ wallet, dseq: failover.dseq, reason: "no_lease" });
     }
 
-    return await this.#finish(move, "failed", "no_provider");
+    await this.txService.transaction(async () => {
+      const finished = await this.#finish(move, "failed", "no_provider");
+      if (finished) await this.failoverNotifier.notify(finished, hasOtherLiveLeases ? "still_running_elsewhere" : "no_provider");
+    });
   }
 
-  async #finish({ failover }: Move, status: Exclude<FailoverStatus, "moving">, outcome?: FailoverOutcome): Promise<undefined> {
+  async #callOff(move: Move, outcome: FailoverOutcome): Promise<undefined> {
+    await this.#finish(move, "cancelled", outcome);
+  }
+
+  async #finish({ failover }: Move, status: Exclude<FailoverStatus, "moving">, outcome?: FailoverOutcome): Promise<DeploymentFailoverOutput | undefined> {
     const finished = await this.failoverRepository.finish(failover.id, { status, outcome });
     if (finished) this.#logger.info({ event: "FAILOVER_FINISHED", ...logFieldsOf(finished), toProvider: finished.toProvider, status, outcome });
+
+    return finished;
   }
 
   #startGroupMsg({ failover: { owner, dseq, gseq } }: Move): EncodeObject {

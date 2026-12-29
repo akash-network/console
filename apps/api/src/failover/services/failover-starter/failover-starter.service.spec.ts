@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 import type { JobQueueService, TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import type { FailoverNotifierService } from "@src/failover/services/failover-notifier/failover-notifier.service";
 import { FailoverStarterService, type LostLease } from "./failover-starter.service";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
@@ -63,6 +64,26 @@ describe(FailoverStarterService.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
+  it.each(["too_many_moves", "stores_data"] as const)(
+    "tells the owner about a move that wasn't started because of %s, together with its record",
+    async outcome => {
+      const { service, failoverNotifier, isInTransaction, subject, lease, failover } = setup();
+
+      await service.recordUnmoved(subject, lease, "provider_offline", outcome);
+
+      expect(failoverNotifier.notify).toHaveBeenCalledWith(failover, outcome);
+      expect(isInTransaction).toEqual([true, true]);
+    }
+  );
+
+  it("tells no one when the record already existed", async () => {
+    const { service, failoverNotifier, subject, lease } = setup({ isAlreadyMoving: true });
+
+    await service.recordUnmoved(subject, lease, "provider_offline", "stores_data");
+
+    expect(failoverNotifier.notify).not.toHaveBeenCalled();
+  });
+
   it("queues a step under the placement it moves, with retries", async () => {
     const { service, jobQueueService, failover } = setup();
     const { id, walletId, organizationId, userId, owner, dseq, gseq } = failover;
@@ -109,6 +130,10 @@ describe(FailoverStarterService.name, () => {
       isInTransaction.push(isOpen);
       return "job-id";
     });
+    const failoverNotifier = mock<FailoverNotifierService>();
+    failoverNotifier.notify.mockImplementation(async () => {
+      isInTransaction.push(isOpen);
+    });
     const txService = mock<TxService>({
       transaction: async <T>(run: () => Promise<T>) => {
         isOpen = true;
@@ -121,9 +146,10 @@ describe(FailoverStarterService.name, () => {
       repository,
       jobQueueService,
       txService,
+      failoverNotifier,
       vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
     );
 
-    return { service, repository, jobQueueService, isInTransaction, subject, lease, failover };
+    return { service, repository, jobQueueService, failoverNotifier, isInTransaction, subject, lease, failover };
   }
 });

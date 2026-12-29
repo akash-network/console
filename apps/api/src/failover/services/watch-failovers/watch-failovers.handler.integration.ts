@@ -11,6 +11,8 @@ import { DeploymentFailoverRepository } from "@src/failover/repositories/deploym
 import { AdvanceFailoverHandler } from "@src/failover/services/advance-failover/advance-failover.handler";
 import { AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
 import { FailoverMoveService } from "@src/failover/services/failover-move/failover-move.service";
+import { NotificationService } from "@src/notifications/services/notification/notification.service";
+import { NotificationHandler } from "@src/notifications/services/notification-handler/notification.handler";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { WatchFailoversHandler } from "./watch-failovers.handler";
 import { WATCH_FAILOVERS_KEY, WatchFailovers } from "./watch-failovers.job";
@@ -23,7 +25,11 @@ import { deleteCompletedJobs, deleteQueuedJobs, expectJobCompleted, findJobRows,
 
 const STATELESS_SDL = fs.readFileSync(path.resolve(__dirname, "../../../../test/mocks/hello-world-sdl.yml"), "utf8");
 
-const jobWorkers = useJobWorkers(() => [container.resolve(WatchFailoversHandler), container.resolve(AdvanceFailoverHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(WatchFailoversHandler),
+  container.resolve(AdvanceFailoverHandler),
+  container.resolve(NotificationHandler)
+]);
 
 describe(WatchFailoversHandler.name, () => {
   afterEach(() => {
@@ -125,6 +131,7 @@ describe(WatchFailoversHandler.name, () => {
     await deleteCompletedJobs(WatchFailovers[JOB_NAME]);
     vi.spyOn(container.resolve(FeatureFlagsService), "isEnabledForSubject").mockReturnValue(input.isFlagOn ?? true);
     const findOutages = vi.spyOn(container.resolve(ProviderOutagesHttpService), "findOutagesOlderThanDays").mockResolvedValue([]);
+    vi.spyOn(container.resolve(NotificationService), "createNotification").mockResolvedValue(undefined);
     vi.spyOn(container.resolve(BidScreeningHttpService), "findScreenedProviders").mockResolvedValue(["akash1another"]);
     vi.spyOn(container.resolve(ProviderService), "assertReachable").mockRejectedValue(new Error("unreachable"));
     const advance = vi.spyOn(container.resolve(FailoverMoveService), "advance").mockResolvedValue(undefined);
