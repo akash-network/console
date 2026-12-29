@@ -10,7 +10,7 @@ export type FailoverReason = "lease_lost" | "provider_offline" | "requested";
 
 export type FailoverStatus = "moving" | "moved" | "cancelled" | "failed";
 
-export type FailoverOutcome = "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves";
+export type FailoverOutcome = "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves" | "stores_data";
 
 export type FailoverPrice = { denom: string; amount: string };
 

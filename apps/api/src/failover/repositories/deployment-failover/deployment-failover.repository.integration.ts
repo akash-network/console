@@ -76,8 +76,8 @@ describe(DeploymentFailoverRepository.name, () => {
     await seed({ dseq, owner: createAkashAddress() });
 
     expect(await repository.findLatestOf([{ owner, dseq }])).toEqual([
-      { owner, dseq, gseq: 1, status: "failed", outcome: "no_provider", fromOseq: 3 },
-      { owner, dseq, gseq: 2, status: "cancelled", outcome: "turned_off", fromOseq: 1 }
+      { owner, dseq, gseq: 1, reason: "lease_lost", status: "failed", outcome: "no_provider", fromOseq: 3 },
+      { owner, dseq, gseq: 2, reason: "lease_lost", status: "cancelled", outcome: "turned_off", fromOseq: 1 }
     ]);
     expect(await repository.findLatestOf([])).toEqual([]);
   });

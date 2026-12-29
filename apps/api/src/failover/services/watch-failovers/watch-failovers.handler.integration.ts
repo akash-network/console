@@ -1,12 +1,17 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { BidScreeningHttpService } from "@src/deployment/services/bid-screening-http/bid-screening-http.service";
+import { ProviderOutagesHttpService } from "@src/deployment/services/provider-outages-http/provider-outages-http.service";
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { AdvanceFailoverHandler } from "@src/failover/services/advance-failover/advance-failover.handler";
 import { AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
 import { FailoverMoveService } from "@src/failover/services/failover-move/failover-move.service";
+import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { WatchFailoversHandler } from "./watch-failovers.handler";
 import { WATCH_FAILOVERS_KEY, WatchFailovers } from "./watch-failovers.job";
 
@@ -15,6 +20,8 @@ import { seedDeploymentFailover } from "@test/seeders/db/deployment-failover.see
 import { createDseq, seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { deleteCompletedJobs, deleteQueuedJobs, expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
+
+const STATELESS_SDL = fs.readFileSync(path.resolve(__dirname, "../../../../test/mocks/hello-world-sdl.yml"), "utf8");
 
 const jobWorkers = useJobWorkers(() => [container.resolve(WatchFailoversHandler), container.resolve(AdvanceFailoverHandler)]);
 
@@ -37,6 +44,34 @@ describe(WatchFailoversHandler.name, () => {
     await vi.waitFor(() => expect(moved()).toHaveLength(1), { timeout: 20_000 });
     const [next] = await findJobRows(WatchFailovers[JOB_NAME], { singletonKey: WATCH_FAILOVERS_KEY, state: "created" });
     expect(new Date(next.start_after).getTime()).toBeGreaterThan(Date.now() + 30_000);
+  });
+
+  it("starts moving a deployment off a provider that has been offline for an hour and only records one that stores data", async () => {
+    const { run, findMoves, seedWatched, takeOffline } = await setup();
+    const stateless = await seedWatched({});
+    const stateful = await seedWatched({
+      sdl: STATELESS_SDL.replace("- size: 512Mi", "- { name: data, size: 1Gi, attributes: { persistent: true, class: beta3 } }")
+    });
+    takeOffline([stateless.provider, stateful.provider]);
+
+    await run();
+
+    expect(await findMoves(stateless)).toEqual([expect.objectContaining({ status: "moving", reason: "provider_offline", fromProvider: stateless.provider })]);
+    expect(await findMoves(stateful)).toEqual([]);
+    expect(await container.resolve(DeploymentFailoverRepository).findLatestOf([stateful])).toEqual([
+      expect.objectContaining({ status: "failed", outcome: "stores_data", reason: "provider_offline" })
+    ]);
+  });
+
+  it("still moves lost leases when Console can't tell which providers are offline", async () => {
+    const { run, findMoves, seedWatched, failOutages } = await setup();
+    const lost = await seedWatched({ closedHeight: 1000 });
+    await seedWatched({});
+    failOutages();
+
+    await run();
+
+    expect(await findMoves(lost)).toHaveLength(1);
   });
 
   it("moves nothing while the flag is off", async () => {
@@ -79,11 +114,19 @@ describe(WatchFailoversHandler.name, () => {
     await deleteQueuedJobs(WatchFailovers[JOB_NAME]);
     await deleteCompletedJobs(WatchFailovers[JOB_NAME]);
     vi.spyOn(container.resolve(FeatureFlagsService), "isEnabledForSubject").mockReturnValue(input.isFlagOn ?? true);
+    const findOutages = vi.spyOn(container.resolve(ProviderOutagesHttpService), "findOutagesOlderThanDays").mockResolvedValue([]);
+    vi.spyOn(container.resolve(BidScreeningHttpService), "findScreenedProviders").mockResolvedValue(["akash1another"]);
+    vi.spyOn(container.resolve(ProviderService), "assertReachable").mockRejectedValue(new Error("unreachable"));
     const advance = vi.spyOn(container.resolve(FailoverMoveService), "advance").mockResolvedValue(undefined);
 
     return {
       enqueue,
       moved: () => advance.mock.calls,
+      failOutages: () => findOutages.mockRejectedValue(new Error("down")),
+      takeOffline: (providers: string[]) =>
+        findOutages.mockResolvedValue(
+          providers.map(provider => ({ provider, hostUri: "https://dark", startedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }))
+        ),
       run: async () => {
         await enqueue(new WatchFailovers(), { singletonKey: WATCH_FAILOVERS_KEY });
         await startWorkers();
@@ -103,10 +146,10 @@ describe(WatchFailoversHandler.name, () => {
     return await seedDeploymentFailover(withoutProvider(deployment));
   }
 
-  async function seedWatched({ closedHeight }: { closedHeight?: number }) {
+  async function seedWatched({ closedHeight, sdl = STATELESS_SDL }: { closedHeight?: number; sdl?: string }) {
     const { wallet, user, address: owner } = await seedUserWithWallet();
     const dseq = createDseq();
-    await seedDeploymentSetting({ userId: user.id, dseq, sdl: "version: '2.0'", failoverEnabled: true });
+    await seedDeploymentSetting({ userId: user.id, dseq, sdl, failoverEnabled: true });
     const provider = await createProvider();
     const deployment = await createDeployment({ owner, dseq });
     const group = await createDeploymentGroup({ deploymentId: deployment.id, owner, dseq, gseq: 1 });

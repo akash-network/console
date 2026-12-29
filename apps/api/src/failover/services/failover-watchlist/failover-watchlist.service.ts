@@ -33,7 +33,7 @@ export class FailoverWatchlistService {
       const latest = latestByPlacement.get(placementKeyOf(lease));
       const subject = subjectByKey.get(keyOf(lease));
 
-      return subject && !(latest && isSettled(latest, lease)) ? [{ subject, lease, isClosed }] : [];
+      return subject && !(latest && isSettled(latest, lease, isClosed)) ? [{ subject, lease, isClosed }] : [];
     });
   }
 
@@ -56,10 +56,13 @@ export class FailoverWatchlistService {
 }
 
 /** The indexer still names the lost lease for a while after a move, so only a move called off for a passing reason is tried again for it. */
-function isSettled({ status, outcome, fromOseq }: LatestFailover, { oseq }: LostLease): boolean {
+function isSettled({ reason, status, outcome, fromOseq }: LatestFailover, { oseq }: LostLease, isClosed: boolean): boolean {
   if (status === "moving") return true;
+  if (fromOseq !== oseq || outcome === "turned_off" || outcome === "provider_back") return false;
 
-  return fromOseq === oseq && outcome !== "turned_off" && outcome !== "provider_back";
+  const wasLeftOnOfflineProvider = reason === "provider_offline" && (outcome === "stores_data" || outcome === "too_many_moves");
+
+  return !(isClosed && wasLeftOnOfflineProvider);
 }
 
 export function keyOf({ owner, dseq }: DeploymentKey): string {

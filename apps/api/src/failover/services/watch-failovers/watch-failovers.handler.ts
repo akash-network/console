@@ -3,10 +3,12 @@ import { inject, singleton } from "tsyringe";
 
 import { JOB_NAME, type JobHandler, type JobPermissions, JobQueueService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import type { FailoverReason } from "@src/failover/model-schemas";
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
 import { FailoverStarterService } from "@src/failover/services/failover-starter/failover-starter.service";
-import { FailoverWatchlistService } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
+import { FailoverWatchlistService, type WatchedLease } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
+import { type OfflineLeases, OfflineProviderLeasesService } from "@src/failover/services/offline-provider-leases/offline-provider-leases.service";
 import { WATCH_FAILOVERS_KEY, WatchFailovers } from "./watch-failovers.job";
 
 const WATCH_INTERVAL_SECONDS = 60;
@@ -23,6 +25,7 @@ export class WatchFailoversHandler implements JobHandler<WatchFailovers> {
   constructor(
     private readonly jobQueueService: JobQueueService,
     private readonly failoverWatchlistService: FailoverWatchlistService,
+    private readonly offlineProviderLeasesService: OfflineProviderLeasesService,
     private readonly failoverStarterService: FailoverStarterService,
     private readonly failoverRepository: DeploymentFailoverRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -50,16 +53,33 @@ export class WatchFailoversHandler implements JobHandler<WatchFailovers> {
     });
 
     await this.#resumeStalledMoves();
-    await this.#moveLostLeases();
+
+    const watched = await this.failoverWatchlistService.findLeases();
+    await this.#move(
+      watched.filter(({ isClosed }) => isClosed),
+      "lease_lost"
+    );
+    const { movable, storingData } = await this.#findOnOfflineProviders(watched);
+    await this.#move(movable, "provider_offline");
+
+    for (const { subject, lease } of storingData) {
+      await this.#attempt(lease, async () => await this.failoverStarterService.recordUnmoved(subject, lease, "provider_offline", "stores_data"));
+    }
   }
 
-  async #moveLostLeases(): Promise<void> {
-    const watched = await this.failoverWatchlistService.findLeases();
+  async #move(leases: WatchedLease[], reason: FailoverReason): Promise<void> {
+    for (const { subject, lease } of leases) {
+      await this.#attempt(lease, async () => await this.failoverStarterService.start(subject, lease, reason));
+    }
+  }
 
-    for (const { subject, lease, isClosed } of watched) {
-      if (!isClosed) continue;
-
-      await this.#attempt(lease, async () => await this.failoverStarterService.start(subject, lease, "lease_lost"));
+  /** Not knowing which providers are offline must not hold up the moves of lost leases, so the next run asks again. */
+  async #findOnOfflineProviders(watched: WatchedLease[]): Promise<OfflineLeases> {
+    try {
+      return await this.offlineProviderLeasesService.find(watched);
+    } catch (error) {
+      this.#logger.error({ event: "FAILOVER_OFFLINE_PROVIDERS_UNKNOWN", error });
+      return { movable: [], storingData: [] };
     }
   }
 

@@ -66,6 +66,20 @@ describe(FailoverWatchlistService.name, () => {
       expect(await service.findLeases()).toHaveLength(1);
     });
 
+    it.each(["stores_data", "too_many_moves"] as const)("leaves out a lease left on an offline provider (%s) until the provider closes it", async outcome => {
+      const failovers = [{ dseq: "1", reason: "provider_offline" as const, status: "failed" as const, outcome, fromOseq: 1 }];
+
+      expect(await setup({ dseqs: ["1"], leases: [{ dseq: "1", isClosed: false }], failovers }).service.findLeases()).toEqual([]);
+      expect(await setup({ dseqs: ["1"], leases: [{ dseq: "1", isClosed: true }], failovers }).service.findLeases()).toHaveLength(1);
+    });
+
+    it("does not try again for a closed lease that was refused for moving too often", async () => {
+      const failovers = [{ dseq: "1", reason: "lease_lost" as const, status: "failed" as const, outcome: "too_many_moves" as const, fromOseq: 1 }];
+      const { service } = setup({ dseqs: ["1"], leases: [{ dseq: "1", isClosed: true }], failovers });
+
+      expect(await service.findLeases()).toEqual([]);
+    });
+
     it("keeps watching a placement while another placement of the deployment moves", async () => {
       const { service } = setup({ dseqs: ["1"], leases: [{ dseq: "1", gseq: 1 }], failovers: [{ dseq: "1", gseq: 2, status: "moving" }] });
 

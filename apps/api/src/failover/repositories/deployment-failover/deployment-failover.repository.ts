@@ -30,7 +30,7 @@ type NewFailover = Pick<
 
 type DeploymentKey = { owner: string; dseq: string };
 
-export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "status" | "outcome" | "fromOseq">;
+export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "reason" | "status" | "outcome" | "fromOseq">;
 
 type FailoverProgress = Partial<Pick<DeploymentFailoverOutput, "toProvider" | "toOseq" | "toPrice" | "chosenAt" | "bidsRequestedAt" | "excludedProviders">>;
 
@@ -93,10 +93,10 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
   async findLatestOf(deployments: DeploymentKey[]): Promise<LatestFailover[]> {
     if (!deployments.length) return [];
 
-    const { owner, dseq, gseq, status, outcome, fromOseq, createdAt } = this.table;
+    const { owner, dseq, gseq, reason, status, outcome, fromOseq, createdAt } = this.table;
 
     return await this.cursor
-      .selectDistinctOn([owner, dseq, gseq], { owner, dseq, gseq, status, outcome, fromOseq })
+      .selectDistinctOn([owner, dseq, gseq], { owner, dseq, gseq, reason, status, outcome, fromOseq })
       .from(this.table)
       .where(
         inArray(
