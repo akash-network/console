@@ -201,6 +201,22 @@ describe(useTopUpAttemptKey.name, () => {
     expect(result.current.getWalletAttempt(INPUT)).toBeNull();
   });
 
+  it("keeps an attempt retried at the end of the replay window until that retry has aged out too", () => {
+    const now = 1_800_000_000_000;
+    const day = 24 * 60 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const { result } = setup();
+    const key = result.current.resolve(INPUT);
+    clock.mockReturnValue(now + day - 1);
+    result.current.resolve(INPUT);
+
+    clock.mockReturnValue(now + 2 * day - 2);
+    expect(result.current.getUnresolved("user_1")?.key).toBe(key);
+
+    clock.mockReturnValue(now + 2 * day - 1);
+    expect(result.current.getUnresolved("user_1")).toBeNull();
+  });
+
   it("has no unresolved attempt before one is sent and after it concludes", () => {
     const { result } = setup();
     expect(result.current.getUnresolved("user_1")).toBeNull();

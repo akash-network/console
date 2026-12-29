@@ -49,7 +49,7 @@ export interface TopUpAttemptKey {
 /** Attempt keys persist per tab so closing and reopening the errored sheet (which unmounts the form) retries the same attempt instead of minting a fresh charge. */
 const ATTEMPT_STORAGE_KEY = "add-credits-attempt";
 
-/** A stored attempt older than this is treated as a new purchase, not a retry. It matches Stripe's 24h replay window: expiring sooner would mint a fresh key (and possibly a duplicate charge) while the original attempt could still settle. */
+/** A stored attempt last sent longer ago than this is treated as a new purchase, not a retry. It matches Stripe's 24h replay window: expiring sooner would mint a fresh key (and possibly a duplicate charge) while the original attempt could still settle. */
 const ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -152,8 +152,8 @@ function sentAtOf({ sentAt, createdAt }: StoredAttempt): number {
   return sentAt ?? createdAt;
 }
 
-function isReplayable({ createdAt }: StoredAttempt): boolean {
-  return Date.now() - createdAt < ATTEMPT_MAX_AGE_MS;
+function isReplayable(attempt: StoredAttempt): boolean {
+  return Date.now() - Math.max(attempt.createdAt, sentAtOf(attempt)) < ATTEMPT_MAX_AGE_MS;
 }
 
 function isAttemptFor(attempt: StoredAttempt, { userId, organizationId, amountCents, paymentMethodId }: AttemptParams): boolean {

@@ -208,6 +208,22 @@ describe(AddCreditsForm.name, () => {
     expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
   });
 
+  it("says what became of a wallet payment in place of the note that it awaits confirmation", async () => {
+    window.sessionStorage.setItem(
+      "add-credits-attempt",
+      JSON.stringify([
+        { key: "key_1", amountCents: 10000, paymentMethodId: "pm_wallet", userId: "user_1", walletType: "apple_pay", createdAt: Date.now() - 120_000 }
+      ])
+    );
+    setup({ status: "idle" });
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    expect(await screen.findByText(/We have no record of your last \$100 payment/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your wallet payment is awaiting confirmation/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "500" }));
+    expect(screen.getByText(/We have no record of your last \$100 payment/)).toBeInTheDocument();
+  });
+
   it.each([
     ["apple_pay", "Apple Pay"],
     ["google_pay", "Google Pay"],

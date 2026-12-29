@@ -876,7 +876,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
       <d.FirstPurchaseBonusAlert amount={amount} />
 
       <form className="space-y-6" onSubmit={submit}>
-        {earlier.earlierPayment && !isBusy && !pendingWallet && !isEarlierPaymentUncheckable && <EarlierPaymentNotice {...earlier.earlierPayment} />}
+        {earlier.earlierPayment && !isBusy && !isEarlierPaymentUncheckable && <EarlierPaymentNotice {...earlier.earlierPayment} />}
 
         {isEarlierPaymentUncheckable && !isBusy && (
           <Alert variant="destructive">
@@ -904,7 +904,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
             onAvailabilityChange={setIsWalletAvailable}
           />
 
-          {pendingWallet && !isBusy && (
+          {pendingWallet && !isBusy && earlier.earlierPayment?.amount !== amount && (
             <p className="text-sm text-muted-foreground">
               Your wallet payment is awaiting confirmation. Retry the saved wallet below to check it without starting another charge.
             </p>
