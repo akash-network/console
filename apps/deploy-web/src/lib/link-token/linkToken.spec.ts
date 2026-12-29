@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { INVITATION_TOKEN_STORAGE_KEY } from "@src/lib/organization-invitation/invitation-token-storage";
 import { keepLinkTokensOutOfAddress, takeLinkToken } from "./linkToken";
 
 describe("linkToken", () => {
   afterEach(() => {
     takeLinkToken();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
     window.history.replaceState(null, "", "/");
   });
@@ -27,6 +29,20 @@ describe("linkToken", () => {
 
       expect(window.location.hash).toBe("");
       expect(takeLinkToken()).toBe("later");
+      stop();
+    });
+
+    it("keeps an invitation for a reload that comes before its page has read it", () => {
+      const { stop } = setup({ url: "/invitations#token=abc" });
+
+      expect(window.sessionStorage.getItem(INVITATION_TOKEN_STORAGE_KEY)).toBe("abc");
+      stop();
+    });
+
+    it("stores no other link's token", () => {
+      const { stop } = setup({ url: "/user/confirm-delete#token=abc" });
+
+      expect(window.sessionStorage).toHaveLength(0);
       stop();
     });
 

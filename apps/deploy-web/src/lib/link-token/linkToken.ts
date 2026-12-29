@@ -1,3 +1,7 @@
+import { storeInvitationToken } from "@src/lib/organization-invitation/invitation-token-storage";
+
+const INVITATIONS_PATHNAME = "/invitations";
+
 type LinkToken = { pathname: string; token: string };
 
 let hiddenLinkToken: LinkToken | undefined;
@@ -25,5 +29,6 @@ function hideLinkToken(): void {
   if (!token) return;
 
   hiddenLinkToken = { pathname, token };
+  if (pathname === INVITATIONS_PATHNAME) storeInvitationToken(token);
   window.history.replaceState(window.history.state, "", `${pathname}${search}`);
 }
