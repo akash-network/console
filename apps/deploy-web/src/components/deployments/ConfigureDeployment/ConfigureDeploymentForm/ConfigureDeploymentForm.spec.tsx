@@ -516,6 +516,22 @@ describe(ConfigureDeploymentForm.name, () => {
       expect(DeployProgressOverlay).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { case: "goes on without the page once its lease was sent", isLeaseInFlight: true, isManifestOwedByPage: false, continuesWithoutPage: true },
+      { case: "needs the page before its lease is sent", isLeaseInFlight: false, isManifestOwedByPage: false, continuesWithoutPage: false },
+      { case: "needs the page while only the page can send the manifest", isLeaseInFlight: true, isManifestOwedByPage: true, continuesWithoutPage: false }
+    ])("tells the review that a deploy taking long $case", ({ isLeaseInFlight, isManifestOwedByPage, continuesWithoutPage }) => {
+      const { ReviewAndDeployModal } = setup({
+        initialSdl: undefined,
+        phase: "deploying",
+        isDeployTakingLong: true,
+        isLeaseInFlight,
+        isManifestOwedByPage
+      });
+
+      expect(ReviewAndDeployModal).toHaveBeenLastCalledWith(expect.objectContaining({ continuesWithoutPage }), expect.anything());
+    });
+
     it("sends the deploy again from the form values when the user retries a deploy taking long", async () => {
       const { flow, analyticsService, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
 
@@ -1910,6 +1926,8 @@ describe(ConfigureDeploymentForm.name, () => {
     isDeployedInBackground?: boolean;
     showsDeployProgress?: boolean;
     isDeployTakingLong?: boolean;
+    isLeaseInFlight?: boolean;
+    isManifestOwedByPage?: boolean;
     flowError?: FlowError;
     noBidsReceived?: boolean;
     vm?: boolean;
@@ -2003,6 +2021,8 @@ describe(ConfigureDeploymentForm.name, () => {
         isDeployedInBackground: input.isDeployedInBackground ?? false,
         showsDeployProgress: input.showsDeployProgress ?? false,
         isDeployTakingLong: input.isDeployTakingLong ?? false,
+        isLeaseInFlight: input.isLeaseInFlight ?? false,
+        isManifestOwedByPage: input.isManifestOwedByPage ?? false,
         noBidsReceived: input.noBidsReceived ?? false,
         pendingClose: input.pendingClose ?? null,
         recommendedBidIds: input.recommendedBidIds ?? [],
