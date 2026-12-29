@@ -267,7 +267,7 @@ export function AddCreditsForm({ onDone, onProcessingChange, context, deployment
     attempt,
     onPaid: refreshPaidBalance
   });
-  const isEarlierPaymentUncheckable = isOrganizationUnavailable && !!user?.id && !!attempt.getUnresolved(user.id);
+  const isEarlierPaymentUncheckable = isOrganizationUnavailable && !!user?.id && !!attempt.getUnresolved(user.id)?.sentAt;
   const isAwaitingPayer = isLoadingOrganization || isEarlierPaymentUncheckable;
   const pendingWallet = user?.id ? attempt.getWalletAttempt({ userId: user.id, amount }) : null;
   const pendingWalletId = pendingWallet?.paymentMethodId;

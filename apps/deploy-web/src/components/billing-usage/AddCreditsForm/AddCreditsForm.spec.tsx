@@ -3331,6 +3331,21 @@ describe(AddCreditsForm.name, () => {
       expect(screen.queryByText(/We couldn't load your organization/)).not.toBeInTheDocument();
     });
 
+    it("takes another payment after a refused one even when the organization can't be loaded", async () => {
+      const confirmPayment = vi
+        .fn()
+        .mockRejectedValueOnce({ response: { status: 403 } })
+        .mockResolvedValue({ success: true });
+      setup({ status: "idle", confirmPayment, paymentMethods: [SAVED_CARD], organizationQuery: "failed" });
+      await submitWithAmount("100");
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(screen.queryByText(/We couldn't load your organization/)).not.toBeInTheDocument();
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+    });
+
     it("holds back another payment while a failed one may still charge", async () => {
       const { confirmPayment, reportStatus } = await stopWaitingForCharge();
       reportStatus("failed", { mayStillCharge: true });
