@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import {
@@ -36,14 +36,7 @@ interface DeploymentRow extends Record<string, unknown> {
   created_height: string | number;
 }
 
-interface BidRow extends Record<string, unknown> {
-  deployment_id: string | number;
-  height: string | number;
-  datetime: Date | string;
-  hash: Buffer;
-  type: string;
-  body: unknown;
-}
+type BidRow = Awaited<ReturnType<typeof findBids>>[number];
 
 const BID_MESSAGE_TYPES = ["/akash.market.v1beta4.MsgCreateBid", "/akash.market.v1beta5.MsgCreateBid"];
 
@@ -85,10 +78,10 @@ export class GpuDeploymentBidsService {
       dseq: deployment.dseq,
       createdHeight: Number(deployment.created_height),
       bids: bids
-        .filter(bid => String(bid.deployment_id) === String(deployment.id))
+        .filter(bid => bid.deploymentId === Number(deployment.id))
         .map(bid => ({
-          height: Number(bid.height),
-          datetime: new Date(bid.datetime).toISOString(),
+          height: bid.height,
+          datetime: bid.datetime.toISOString(),
           txHash: toHex(bid.hash),
           type: bid.type,
           data: toProtoJson(this.#registry, bid.type, bid.body)
@@ -116,30 +109,35 @@ async function findDeployments(tx: ChainTransaction, { minHeight, limit, after }
   `);
 }
 
-async function findBids(tx: ChainTransaction, deployments: DeploymentRow[], minHeight: number): Promise<BidRow[]> {
-  const deploymentIds = sql.join(
-    deployments.map(deployment => sql`${deployment.id}::bigint`),
-    sql`, `
-  );
-  const bidTypes = sql.join(
-    BID_MESSAGE_TYPES.map(type => sql`${type}`),
-    sql`, `
-  );
-
-  return await tx.execute<BidRow>(sql`
-    SELECT ${DeploymentEvents.deploymentId} AS deployment_id, ${Messages.height} AS height, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash,
-           ${MessageTypes.type} AS type, ${Messages.body} AS body
-    FROM ${DeploymentEvents}
-    INNER JOIN ${Messages}
-      ON ${Messages.height} = ${DeploymentEvents.height} AND ${Messages.txIndex} = ${DeploymentEvents.txIndex} AND ${Messages.index} = ${DeploymentEvents.msgIndex}
-    INNER JOIN ${MessageTypes} ON ${MessageTypes.id} = ${Messages.typeId} AND ${MessageTypes.type} IN (${bidTypes})
-    INNER JOIN ${Transactions} ON ${Transactions.height} = ${Messages.height} AND ${Transactions.index} = ${Messages.txIndex}
-    INNER JOIN ${Blocks} ON ${Blocks.height} = ${Messages.height}
-    WHERE ${DeploymentEvents.deploymentId} IN (${deploymentIds})
-      AND ${DeploymentEvents.type} = 'bid_created'
-      AND ${DeploymentEvents.height} >= ${minHeight}
-    ORDER BY ${Messages.height}, ${Messages.txIndex}, ${Messages.index}
-  `);
+async function findBids(tx: ChainTransaction, deployments: DeploymentRow[], minHeight: number) {
+  return await tx
+    .select({
+      deploymentId: DeploymentEvents.deploymentId,
+      height: Messages.height,
+      datetime: Blocks.datetime,
+      hash: Transactions.hash,
+      type: MessageTypes.type,
+      body: Messages.body
+    })
+    .from(DeploymentEvents)
+    .innerJoin(
+      Messages,
+      and(eq(Messages.height, DeploymentEvents.height), eq(Messages.txIndex, DeploymentEvents.txIndex), eq(Messages.index, DeploymentEvents.msgIndex))
+    )
+    .innerJoin(MessageTypes, and(eq(MessageTypes.id, Messages.typeId), inArray(MessageTypes.type, BID_MESSAGE_TYPES)))
+    .innerJoin(Transactions, and(eq(Transactions.height, Messages.height), eq(Transactions.index, Messages.txIndex)))
+    .innerJoin(Blocks, eq(Blocks.height, Messages.height))
+    .where(
+      and(
+        inArray(
+          DeploymentEvents.deploymentId,
+          deployments.map(({ id }) => Number(id))
+        ),
+        eq(DeploymentEvents.type, "bid_created"),
+        gte(DeploymentEvents.height, minHeight)
+      )
+    )
+    .orderBy(Messages.height, Messages.txIndex, Messages.index);
 }
 
 function toCursorKey(cursor: string) {

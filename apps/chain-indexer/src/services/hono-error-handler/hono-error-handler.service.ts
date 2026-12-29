@@ -1,22 +1,24 @@
-import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 import { ZodError } from "zod";
 
+import { LoggerService } from "@src/providers/logging.provider";
 import type { AppContext } from "@src/types/app-context";
 
 @singleton()
 export class HonoErrorHandlerService {
-  readonly #logger = createOtelLogger({ context: "ErrorHandler" });
+  readonly #logger: LoggerService;
 
-  constructor() {
+  constructor(@inject(LoggerService) logger: LoggerService) {
+    this.#logger = logger;
+    this.#logger.setContext("ErrorHandler");
     this.handle = this.handle.bind(this);
   }
 
   async handle(error: unknown, c: AppContext): Promise<Response> {
-    this.#logger.error(error);
+    this.#log(error);
 
     if (error instanceof HTTPException) {
       return c.json(
@@ -68,6 +70,15 @@ export class HonoErrorHandlerService {
     );
   }
 
+  /** Anyone can send a bad request, so only a server error is logged at the level that raises an alert. */
+  #log(error: unknown): void {
+    if (isClientError(error)) {
+      this.#logger.warn({ event: "REQUEST_REJECTED", error });
+    } else {
+      this.#logger.error(error);
+    }
+  }
+
   #getErrorCode(error: { status?: number }): string {
     switch (error.status) {
       case 400:
@@ -99,4 +110,9 @@ export class HonoErrorHandlerService {
     }
     return "unknown_error";
   }
+}
+
+function isClientError(error: unknown): boolean {
+  if (error instanceof ZodError) return true;
+  return (error instanceof HTTPException || isHttpError(error)) && error.status < 500;
 }

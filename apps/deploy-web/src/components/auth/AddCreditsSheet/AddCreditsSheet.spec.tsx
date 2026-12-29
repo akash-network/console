@@ -66,6 +66,15 @@ describe(AddCreditsSheet.name, () => {
     expect(dependencies.TrialGpuOffer).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { case: "leaves the smallest top-up to the GPU offer when opened over a GPU", trialGpu: {}, isSmallestTopUpStated: true },
+    { case: "has the form state the smallest top-up when not opened over a GPU", trialGpu: undefined, isSmallestTopUpStated: false }
+  ])("$case", ({ trialGpu, isSmallestTopUpStated }) => {
+    const { dependencies } = setup({ open: true, trialGpu });
+
+    expect(dependencies.AddCreditsTabs.mock.lastCall?.[0]).toMatchObject({ isSmallestTopUpStated });
+  });
+
   describe("when no provider can host the configuration it was opened from", () => {
     const UNHOSTABLE_NOTICE = /No provider can host your configuration right now/;
 

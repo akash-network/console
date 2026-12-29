@@ -115,15 +115,21 @@ async function readChanges(tx: ChainTransaction, afterHeight: number, toHeight: 
 
 /** Who brought a packet over is whoever paid for its transaction: the first signer, unless it names another payer. */
 async function readFeePayers(tx: ChainTransaction, positions: Position[]): Promise<Map<string, string | null>> {
-  const rows = await tx.execute<{ height: string; index: number; fee_payer: string | null }>(sql`
-    SELECT ${Transactions.height} AS height, ${Transactions.index} AS index, COALESCE(${Transactions.feePayer}, ${Transactions.signers} -> 0 ->> 'address') AS fee_payer
-    FROM (
-      SELECT DISTINCT * FROM unnest(${sql.param(positions.map(({ height }) => height))}::bigint[], ${sql.param(positions.map(({ txIndex }) => txIndex))}::integer[]) AS found(height, index)
-    ) found
-    JOIN ${Transactions} ON ${Transactions.height} = found.height AND ${Transactions.index} = found.index
-  `);
+  const heights = positions.map(({ height }) => height);
+  const txIndexes = positions.map(({ txIndex }) => txIndex);
+  const rows = await tx
+    .select({
+      height: Transactions.height,
+      txIndex: Transactions.index,
+      feePayer: sql<string | null>`COALESCE(${Transactions.feePayer}, ${Transactions.signers} -> 0 ->> 'address')`
+    })
+    .from(Transactions)
+    .innerJoin(
+      sql`(SELECT DISTINCT * FROM unnest(${sql.param(heights)}::bigint[], ${sql.param(txIndexes)}::integer[]) AS position(height, index)) found`,
+      sql`${Transactions.height} = found.height AND ${Transactions.index} = found.index`
+    );
 
-  return new Map(rows.map(({ height, index, fee_payer: feePayer }) => [positionKey({ height: Number(height), txIndex: index }), feePayer]));
+  return new Map(rows.map(({ feePayer, ...position }) => [positionKey(position), feePayer]));
 }
 
 async function insertStarted(tx: ChainTransaction, rows: Started[], feePayers: Map<string, string | null>): Promise<void> {

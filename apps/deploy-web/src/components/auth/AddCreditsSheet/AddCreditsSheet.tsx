@@ -153,6 +153,7 @@ export function AddCreditsSheet({
         initialTab={initialTab}
         context={context}
         deploymentDailyCostUsd={deploymentDailyCostUsd}
+        isSmallestTopUpStated={!!trialGpu}
         onDone={completePurchase}
         onRedeemed={completeRedemption}
         onProcessingChange={setIsProcessing}

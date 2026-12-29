@@ -1,5 +1,5 @@
 "use client";
-import type { ComponentProps, FC } from "react";
+import type { ComponentProps, FC, ReactNode } from "react";
 import { useState } from "react";
 import {
   Badge,
@@ -134,6 +134,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const isRuntimeLimitIncomplete = isRuntimeLimitOffered && isRuntimeLimitOn && runtimeLimitHours === undefined;
   const fundingImpact = d.useFundingImpact({ rows, runtimeLimitHours: effectiveRuntimeLimitHours });
   const isCoveredByTrial = fundingImpact.kind === "visible" && fundingImpact.state === "trial";
+  const isCoveredWithoutCard = fundingImpact.kind === "visible" && fundingImpact.state === "no-payment-method" && !isIncludedInReservation;
   const trialShortfall = fundingImpact.kind === "visible" ? fundingImpact.trialShortfall : null;
   const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null, { needsCreditsForGpu });
   /**
@@ -208,7 +209,14 @@ export const ReviewAndDeployModal: FC<Props> = ({
 
         <DialogV2Body className="space-y-4">
           {needsCreditsForGpu && <GpuNeedsCreditsNotice />}
-          {isCoveredByTrial && !needsCreditsForGpu && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+          {isCoveredByTrial && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your free trial credit">
+              Confirming uses trial credit and needs no payment. Trial deployments close automatically after {fundingImpact.trialDurationHours} hours.
+            </CoverageNotice>
+          )}
+          {isCoveredWithoutCard && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your credits">You don&apos;t need a card to confirm.</CoverageNotice>
+          )}
           {trialShortfall && !needsCreditsForGpu && (
             <TrialShortfallNotice shortfall={trialShortfall} onAddCredits={() => openAddCredits(TRIAL_SHORTFALL_CREDITS_REQUEST)} />
           )}
@@ -384,15 +392,13 @@ function GpuNeedsCreditsNotice() {
   );
 }
 
-function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: number }) {
+function CoverageNotice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-lg border border-success/40 bg-success/5 p-4">
       <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
       <div className="space-y-1">
-        <p className="text-sm font-medium">Covered by your free trial credit</p>
-        <p className="text-sm text-muted-foreground">
-          Confirming uses trial credit and needs no payment. Trial deployments close automatically after {trialDurationHours} hours.
-        </p>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{children}</p>
       </div>
     </div>
   );
