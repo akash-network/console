@@ -25,12 +25,6 @@ interface MessageKey {
   index: number;
 }
 
-interface KeyRow extends Record<string, unknown> {
-  height: string | number;
-  tx_index: number;
-  msg_index: number;
-}
-
 interface HiddenWithdrawals {
   typeIds: number[];
   minHeight: number;
@@ -42,6 +36,13 @@ interface HiddenTypeRow extends Record<string, unknown> {
   min_height: string | number | null;
   max_height: string | number | null;
 }
+
+const SCANNED_KEY = {
+  height: sql<number>`scanned.height`.mapWith(Number),
+  txIndex: sql<number>`scanned.tx_index`,
+  index: sql<number>`scanned.msg_index`
+};
+const NEWEST_SCANNED_FIRST = [desc(SCANNED_KEY.height), desc(SCANNED_KEY.txIndex), desc(SCANNED_KEY.index)];
 
 /**
  * The messages that created, funded, bid on, leased, settled or closed a deployment, read from its event log, which is keyed by
@@ -119,16 +120,13 @@ async function scanPage(
   limit: number
 ): Promise<{ page: MessageKey[]; nextCursor: string | null }> {
   const hidden = await findHiddenWithdrawals(tx);
-  const rows = await tx.execute<KeyRow>(sql`
-    ${scannedKeys(deploymentId, cursor)}
-    SELECT scanned.height, scanned.tx_index, scanned.msg_index
-    FROM scanned
-    WHERE ${isShown(hidden)}
-    ORDER BY scanned.height DESC, scanned.tx_index DESC, scanned.msg_index DESC
-    LIMIT ${limit + 1}
-  `);
+  const keys = await tx
+    .select(SCANNED_KEY)
+    .from(scannedKeys(deploymentId, cursor))
+    .where(isShown(hidden))
+    .orderBy(...NEWEST_SCANNED_FIRST)
+    .limit(limit + 1);
 
-  const keys = rows.map(toMessageKey);
   const page = keys.slice(0, limit);
   const nextCursor = keys.length > limit ? toCursor(page[page.length - 1]) : await findScanBoundary(tx, deploymentId, cursor);
   return { page, nextCursor };
@@ -175,7 +173,7 @@ function isShown(hidden: HiddenWithdrawals | null): SQL {
 function scannedKeys(deploymentId: number, cursor: MessageKey | undefined): SQL {
   const belowCursor =
     cursor === undefined ? sql`TRUE` : sql`(kept.height, kept.tx_index, kept.msg_index) < (${cursor.height}, ${cursor.txIndex}, ${cursor.index})`;
-  return sql`
+  return sql`(
     WITH kept AS MATERIALIZED (
       SELECT event.height, event.tx_index, event.msg_index, event.type, event.details
       FROM ${DeploymentEvents} event
@@ -196,35 +194,31 @@ function scannedKeys(deploymentId: number, cursor: MessageKey | undefined): SQL 
       SELECT DISTINCT kept.details ->> 'provider' AS provider, kept.details -> 'gseq' AS gseq, kept.details -> 'oseq' AS oseq
       FROM kept
       WHERE kept.type = 'lease_created'
-    ),
-    scanned AS (
-      SELECT DISTINCT kept.height, kept.tx_index, kept.msg_index
-      FROM kept
-      WHERE ${belowCursor}
-        AND (
-          kept.type <> 'bid_created'
-          OR EXISTS (
-            SELECT 1 FROM leases
-            WHERE leases.provider = kept.details ->> 'provider' AND leases.gseq = kept.details -> 'gseq' AND leases.oseq = kept.details -> 'oseq'
-          )
-        )
-      ORDER BY kept.height DESC, kept.tx_index DESC, kept.msg_index DESC
-      LIMIT ${DEPLOYMENT_MESSAGES_SCAN_BUDGET}
     )
-  `;
+    SELECT DISTINCT kept.height, kept.tx_index, kept.msg_index
+    FROM kept
+    WHERE ${belowCursor}
+      AND (
+        kept.type <> 'bid_created'
+        OR EXISTS (
+          SELECT 1 FROM leases
+          WHERE leases.provider = kept.details ->> 'provider' AND leases.gseq = kept.details -> 'gseq' AND leases.oseq = kept.details -> 'oseq'
+        )
+      )
+    ORDER BY kept.height DESC, kept.tx_index DESC, kept.msg_index DESC
+    LIMIT ${DEPLOYMENT_MESSAGES_SCAN_BUDGET}
+  ) scanned`;
 }
 
 /** A page that came up short either reached the end of the history or used up its scan budget; the latter resumes below the last key it read. */
 async function findScanBoundary(tx: ChainTransaction, deploymentId: number, cursor: MessageKey | undefined): Promise<string | null> {
-  const [boundary] = await tx.execute<KeyRow>(sql`
-    ${scannedKeys(deploymentId, cursor)}
-    SELECT scanned.height, scanned.tx_index, scanned.msg_index
-    FROM scanned
-    ORDER BY scanned.height DESC, scanned.tx_index DESC, scanned.msg_index DESC
-    OFFSET ${DEPLOYMENT_MESSAGES_SCAN_BUDGET - 1}
-    LIMIT 1
-  `);
-  return boundary ? toCursor(toMessageKey(boundary)) : null;
+  const [boundary] = await tx
+    .select(SCANNED_KEY)
+    .from(scannedKeys(deploymentId, cursor))
+    .orderBy(...NEWEST_SCANNED_FIRST)
+    .offset(DEPLOYMENT_MESSAGES_SCAN_BUDGET - 1)
+    .limit(1);
+  return boundary ? toCursor(boundary) : null;
 }
 
 function sqlList(values: Array<string | number>): SQL {
@@ -232,10 +226,6 @@ function sqlList(values: Array<string | number>): SQL {
     values.map(value => sql`${value}`),
     sql`, `
   );
-}
-
-function toMessageKey(row: KeyRow): MessageKey {
-  return { height: Number(row.height), txIndex: row.tx_index, index: row.msg_index };
 }
 
 function parseCursor(cursor: string): MessageKey {

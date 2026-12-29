@@ -1,10 +1,13 @@
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { DeferredIndexService } from "@src/db/deferred-index.service";
+import { IndexerDeferredIndexes } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import type { LoggerService } from "@src/providers/logging.provider";
 
 describe(DeferredIndexService.name, () => {
   it("drops the deferrable secondary indexes and records them", async () => {
@@ -65,6 +68,22 @@ describe(DeferredIndexService.name, () => {
     expect(await service.listDeferred()).toEqual(deferred);
     expect(await service.restore()).toEqual(deferred);
     expect(await service.restore()).toEqual([]);
+  });
+
+  it("restores the indexes it knows and keeps the record of one it does not", async () => {
+    const { db } = await setup();
+    const logger = mock<LoggerService>();
+    const service = new DeferredIndexService(db, logger);
+    const deferred = await service.defer();
+    await db.insert(IndexerDeferredIndexes).values({ name: "unknown_idx", definition: "CREATE INDEX unknown_idx", deferredAt: new Date() });
+
+    const restored = await service.restore();
+    const stillDeferred = await service.listDeferred();
+    await db.delete(IndexerDeferredIndexes);
+
+    expect(restored).toEqual(deferred);
+    expect(stillDeferred).toEqual(["unknown_idx"]);
+    expect(logger.error).toHaveBeenCalledWith({ event: "DEFERRED_INDEXES_UNKNOWN", indexes: ["unknown_idx"] });
   });
 
   async function setup() {
