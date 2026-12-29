@@ -28,7 +28,7 @@ export const DEPENDENCIES = {
   useGpuHourlyPriceEstimate
 };
 
-type AlternativeOption = "akashml" | "smaller_model" | "add_credits";
+type AlternativeOption = "akashml" | "smaller_model" | "add_credits" | "request_hardware";
 
 type Alternative = { option: AlternativeOption; title: string; description: string; renderAction: (isPrimary: boolean) => ReactNode };
 
@@ -43,10 +43,21 @@ type Props = {
   isEveryGpuLocked?: boolean;
   /** The deployment's services, read for the price of the GPUs they ask for. */
   services?: ServiceType[];
+  /** No provider can host the configuration, so credits alone would not get it running. */
+  isUnhostable?: boolean;
+  onRequestHardware?: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked = false, services, dependencies: d = DEPENDENCIES }: Props) {
+export function BlockedGpuAlternatives({
+  templateId,
+  placement,
+  isEveryGpuLocked = false,
+  services,
+  isUnhostable = false,
+  onRequestHardware,
+  dependencies: d = DEPENDENCIES
+}: Props) {
   const headingId = useId();
   const { analyticsService, urlService } = d.useServices();
   const router = d.useRouter();
@@ -76,8 +87,8 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
 
   function addCredits() {
     trackAlternativeClick("add_credits");
-    openAddCredits(
-      isEveryGpuLocked
+    openAddCredits({
+      ...(isEveryGpuLocked
         ? {
             initialTab: "purchase",
             description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION,
@@ -85,8 +96,14 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
             suggestFirstDeployment: false,
             trialGpu: { hourlyPriceUsd, isGpuOnlyPrice: true }
           }
-        : { initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false }
-    );
+        : { initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false }),
+      ...(isUnhostable && { isUnhostable })
+    });
+  }
+
+  function requestHardware() {
+    trackAlternativeClick("request_hardware");
+    onRequestHardware?.();
   }
 
   const addCreditsAlternative: Alternative = {
@@ -100,13 +117,15 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
     )
   };
   const akashMlAlternatives = akashMlModel ? [describeAkashMlAlternative(akashMlModel, buildAkashMlUrl(akashMlModel, placement), openAkashMl)] : [];
-  const alternatives: Alternative[] = isEveryGpuLocked
+  const requestHardwareAlternatives = isUnhostable ? [describeRequestHardwareAlternative(requestHardware)] : [];
+  const trialAlternatives: Alternative[] = isEveryGpuLocked
     ? [addCreditsAlternative, ...akashMlAlternatives]
     : [
         ...akashMlAlternatives,
         ...(smallerModel ? [describeSmallerModelAlternative(smallerModel, () => deploySmallerModel(smallerModel))] : []),
         addCreditsAlternative
       ];
+  const alternatives = [...requestHardwareAlternatives, ...trialAlternatives];
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -115,7 +134,7 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
           {isEveryGpuLocked ? "GPUs aren't included in your free trial" : "Your free trial can't use this GPU"}
         </h3>
         <p className="text-xs leading-5 text-muted-foreground">
-          {isEveryGpuLocked ? describeLockedGpuOptions(!!akashMlModel) : "Here are your other options."}
+          {isUnhostable ? UNHOSTABLE_SUMMARY : isEveryGpuLocked ? describeLockedGpuOptions(!!akashMlModel) : "Here are your other options."}
         </p>
       </div>
       <ul className="flex flex-col gap-2">
@@ -133,11 +152,27 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
   );
 }
 
+const UNHOSTABLE_SUMMARY =
+  "No provider can host this configuration right now, so credits alone won't get it running. Change the configuration or request this hardware first.";
+
 const LOCKED_GPU_RATIONALE =
   "You can still request bids to see which providers can run it. You add credits only when you deploy, so you know a GPU is available before you pay.";
 
 function describeLockedGpuOptions(offersAkashMl: boolean) {
   return offersAkashMl ? `${LOCKED_GPU_RATIONALE} Or run the model on AkashML.` : LOCKED_GPU_RATIONALE;
+}
+
+function describeRequestHardwareAlternative(onRequest: () => void): Alternative {
+  return {
+    option: "request_hardware",
+    title: "Request this hardware",
+    description: "We look for a provider that can host it and come back with offers.",
+    renderAction: isPrimary => (
+      <Button type="button" size="sm" variant={isPrimary ? "default" : "outline"} onClick={onRequest}>
+        Request hardware
+      </Button>
+    )
+  };
 }
 
 function describeAkashMlAlternative(model: AkashMlModel, href: string, onOpen: () => void): Alternative {

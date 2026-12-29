@@ -6,6 +6,7 @@ import { useAddCredits } from "@src/hooks/useAddCredits";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
 import { isTrialBlockedGpuSelection, isTrialGpuRestrictionActive } from "@src/utils/deploymentData/v1beta3";
 import { useRevalidateUniqueness } from "../../DeploymentPane/useRevalidateUniqueness/useRevalidateUniqueness";
+import { useUnhostableConfiguration } from "../../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { computeResourcesTooltip, presetsTooltip } from "../cardTooltips";
 import { ComputeResourcesCard } from "../ComputeResourcesCard/ComputeResourcesCard";
 import { GpuCard } from "../GpuCard/GpuCard";
@@ -96,8 +97,10 @@ export const HardwareSection: FC<Props> = ({ serviceIndex, locked = false, shows
   const { isRestricted, isGpuLocked } = d.useTrialGate();
   const isEditable = !locked;
   const openAddCredits = d.useAddCredits();
+  const { isUnhostable } = useUnhostableConfiguration();
 
-  const unlock = (reason: UnlockReason) => () => openAddCredits({ initialTab: "purchase", suggestFirstDeployment: false, ...UNLOCK_REQUESTS[reason] });
+  const unlock = (reason: UnlockReason) => () =>
+    openAddCredits({ initialTab: "purchase", suggestFirstDeployment: false, ...UNLOCK_REQUESTS[reason], ...(isUnhostable && { isUnhostable }) });
 
   /**
    * True only for GPU selections the trial blocks and only while the pane is editable — so the lock never

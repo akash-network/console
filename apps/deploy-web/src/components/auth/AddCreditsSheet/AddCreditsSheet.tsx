@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@akashnetwork/ui/components";
+import { Alert, AlertDescription, Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@akashnetwork/ui/components";
 import { CheckCircle2, Lock } from "lucide-react";
 import Link from "next/link";
 
@@ -58,6 +58,7 @@ interface AddCreditsSheetProps {
   suggestFirstDeployment?: boolean;
   deploymentDailyCostUsd?: number;
   trialGpu?: TrialGpuPick;
+  isUnhostable?: boolean;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -74,6 +75,7 @@ export function AddCreditsSheet({
   suggestFirstDeployment = false,
   deploymentDailyCostUsd,
   trialGpu,
+  isUnhostable = false,
   dependencies: d = DEPENDENCIES
 }: AddCreditsSheetProps) {
   const { analyticsService } = d.useServices();
@@ -168,6 +170,15 @@ export function AddCreditsSheet({
             {purchase ? "Your credits are ready to use." : canManageBilling ? description : "Credits pay for your team's deployments."}
           </d.SheetDescription>
         </d.SheetHeader>
+
+        {isUnhostable && !purchase && canManageBilling && (
+          <Alert variant="warning">
+            <AlertDescription>
+              No provider can host your configuration right now. You can still add credits, but you&apos;ll need to change the configuration or request the
+              hardware before you can deploy it.
+            </AlertDescription>
+          </Alert>
+        )}
 
         {open && trialGpu && !purchase && canManageBilling && (
           <d.TrialGpuOffer

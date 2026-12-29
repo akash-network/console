@@ -14,6 +14,7 @@ import type { AvailabilityPane } from "../AvailabilityPane/AvailabilityPane";
 import type { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
 import { useImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { MarketplacePane } from "../MarketplacePane/MarketplacePane";
+import { useUnhostableConfiguration } from "../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import type { DeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow, DeploymentFlowActions } from "../useDeploymentFlow/useDeploymentFlow";
@@ -193,6 +194,21 @@ describe(ConfigureWorkspace.name, () => {
         expect.objectContaining({ id: "p1", name: "placement-1" }),
         expect.objectContaining({ id: "p2", name: "gpu-pool", regions: ["us-west", "eu-west"] })
       ]);
+    });
+
+    it.each([true, false])("tells the editor whether a placement is without providers: %s", hasPlacementWithoutProviders => {
+      setup({ hasPlacementWithoutProviders });
+
+      expect(screen.getByLabelText("unhostable")).toHaveTextContent(String(hasPlacementWithoutProviders));
+    });
+
+    it("opens the quote request when the hardware is requested from the editor", async () => {
+      const { analyticsService, dependencies } = setup({ hasPlacementWithoutProviders: true });
+
+      await userEvent.click(screen.getByRole("button", { name: "Request hardware from the editor" }));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "trial_gpu_prompt" });
+      expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "no_fit" }), expect.anything());
     });
 
     it("lets the availability panel offer the provider choice while every placement has a provider", () => {
@@ -1091,12 +1107,17 @@ describe(ConfigureWorkspace.name, () => {
 
   function ConfigureEditorStub() {
     const { cue, onCueFollowed } = useImageFieldCue();
+    const { isUnhostable, onRequestHardware } = useUnhostableConfiguration();
     return (
       <div>
         <span>editor</span>
         <output aria-label="image field cue">{cue ? `${cue.serviceId}:${cue.reason}` : "none"}</output>
         <button type="button" onClick={onCueFollowed}>
           Follow image field cue
+        </button>
+        <output aria-label="unhostable">{String(isUnhostable)}</output>
+        <button type="button" onClick={onRequestHardware}>
+          Request hardware from the editor
         </button>
       </div>
     );

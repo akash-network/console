@@ -31,6 +31,7 @@ import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
 import { SdlPreviewPane } from "../SdlPreviewPane/SdlPreviewPane";
 import { useSdlPreviewPanel } from "../SdlPreviewPane/useSdlPreviewPanel";
 import { firstInvalidServiceId, serviceIdOfPlacement } from "../serviceSelection/serviceSelection";
+import { UnhostableConfigurationProvider } from "../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { useConfigurationStatus } from "../useConfigurationStatus/useConfigurationStatus";
 import { useDeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
@@ -88,11 +89,12 @@ const PANEL_TRANSITION = { duration: 0.3, ease: "easeOut" } as const;
 
 type View = "configure" | "pick";
 
-type ComputeRequestSource = "footer" | "no_fit_notice" | "no_bids_notice" | "not_bidding_notice";
+type ComputeRequestSource = "footer" | "no_fit_notice" | "trial_gpu_prompt" | "no_bids_notice" | "not_bidding_notice";
 
 const QUOTE_SOURCE_OF: Record<ComputeRequestSource, QuoteRequestSource> = {
   footer: "configure_reserve",
   no_fit_notice: "no_fit",
+  trial_gpu_prompt: "no_fit",
   no_bids_notice: "no_bids",
   not_bidding_notice: "no_bids"
 };
@@ -340,23 +342,27 @@ export const ConfigureWorkspace: FC<Props> = ({
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -32 }}
                 >
-                  <ImageFieldCueProvider value={imageFieldCueContext}>
-                    <d.ConfigureEditor
-                      selectedServiceId={selectedServiceId}
-                      activePlacementId={selectedPlacement.id}
-                      onSelectService={onSelectService}
-                      deploymentName={deploymentName}
-                      onDeploymentNameChange={onDeploymentNameChange}
-                      header={editorHeader}
-                      toolbar={
-                        <div className="flex items-center gap-1">
-                          <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
-                          <d.SaveAsTemplateButton sdl={sdl} deploymentName={deploymentName} disabled={!isEditable} />
-                          <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
-                        </div>
-                      }
-                    />
-                  </ImageFieldCueProvider>
+                  <UnhostableConfigurationProvider
+                    value={{ isUnhostable: hasPlacementWithoutProviders, onRequestHardware: () => requestCompute("trial_gpu_prompt") }}
+                  >
+                    <ImageFieldCueProvider value={imageFieldCueContext}>
+                      <d.ConfigureEditor
+                        selectedServiceId={selectedServiceId}
+                        activePlacementId={selectedPlacement.id}
+                        onSelectService={onSelectService}
+                        deploymentName={deploymentName}
+                        onDeploymentNameChange={onDeploymentNameChange}
+                        header={editorHeader}
+                        toolbar={
+                          <div className="flex items-center gap-1">
+                            <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
+                            <d.SaveAsTemplateButton sdl={sdl} deploymentName={deploymentName} disabled={!isEditable} />
+                            <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
+                          </div>
+                        }
+                      />
+                    </ImageFieldCueProvider>
+                  </UnhostableConfigurationProvider>
                 </motion.div>
               )}
             </AnimatePresence>

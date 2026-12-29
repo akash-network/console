@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultServiceWithPlacement } from "@src/utils/sdl/data";
+import { UnhostableConfigurationProvider } from "../../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { DEPENDENCIES, TrialGpuBlockHint } from "./TrialGpuBlockHint";
 
 import { render } from "@testing-library/react";
@@ -66,6 +67,13 @@ describe(TrialGpuBlockHint.name, () => {
     );
   });
 
+  it("tells the alternatives that no provider can host the configuration and how to request its hardware", () => {
+    const onRequestHardware = vi.fn();
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", isGpuLocked: true, isUnhostable: true, onRequestHardware });
+
+    expect(BlockedGpuAlternatives.mock.lastCall?.[0]).toMatchObject({ isUnhostable: true, onRequestHardware });
+  });
+
   it.each([
     { case: "no gpu", hasGpu: false, gpuCount: 1 },
     { case: "a gpu count of zero", hasGpu: true, gpuCount: 0 }
@@ -75,7 +83,16 @@ describe(TrialGpuBlockHint.name, () => {
     expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
   });
 
-  function setup(input: { gpuModel: string; hasGpu?: boolean; gpuCount?: number; templateId?: string; isRouterReady?: boolean; isGpuLocked?: boolean }) {
+  function setup(input: {
+    gpuModel: string;
+    hasGpu?: boolean;
+    gpuCount?: number;
+    templateId?: string;
+    isRouterReady?: boolean;
+    isGpuLocked?: boolean;
+    isUnhostable?: boolean;
+    onRequestHardware?: () => void;
+  }) {
     const base = defaultServiceWithPlacement();
     const service = base.services[0];
     const values: SdlBuilderFormValuesType = {
@@ -100,7 +117,11 @@ describe(TrialGpuBlockHint.name, () => {
     const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useServices, useSearchParams });
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
-      return <FormProvider {...form}>{children}</FormProvider>;
+      return (
+        <UnhostableConfigurationProvider value={{ isUnhostable: input.isUnhostable ?? false, onRequestHardware: input.onRequestHardware ?? vi.fn() }}>
+          <FormProvider {...form}>{children}</FormProvider>
+        </UnhostableConfigurationProvider>
+      );
     };
     render(<TrialGpuBlockHint isGpuLocked={input.isGpuLocked} dependencies={dependencies} />, { wrapper: Wrapper });
 

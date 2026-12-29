@@ -172,6 +172,50 @@ describe(BlockedGpuAlternatives.name, () => {
     expect(useGpuHourlyPriceEstimate).toHaveBeenCalledWith(undefined);
   });
 
+  describe("when no provider can host the configuration", () => {
+    const UNHOSTABLE_SUMMARY =
+      "No provider can host this configuration right now, so credits alone won't get it running. Change the configuration or request this hardware first.";
+
+    it("says so and leads with requesting the hardware while every gpu is locked for the trial", () => {
+      setup({ models: [], isEveryGpuLocked: true, isUnhostable: true });
+
+      expect(screen.getByText(UNHOSTABLE_SUMMARY)).toBeInTheDocument();
+      expect(screen.queryByText(/You can still request bids/)).not.toBeInTheDocument();
+      expect(listOptionTitles()).toEqual(["Request this hardware", "Add credits to unlock GPUs"]);
+      expect(screen.getByRole("button", { name: "Request hardware" })).toHaveClass("bg-primary");
+      expect(screen.getByRole("button", { name: "Add credits" })).not.toHaveClass("bg-primary");
+    });
+
+    it("says so ahead of the other options while only high-end gpus are blocked for the trial", () => {
+      setup({ templateId: COMFYUI_TEMPLATE_ID, models: RUNNABLE_MODELS, isUnhostable: true });
+
+      expect(screen.getByText(UNHOSTABLE_SUMMARY)).toBeInTheDocument();
+      expect(listOptionTitles()).toEqual(["Request this hardware", "Try a smaller model", "Add credits"]);
+    });
+
+    it("requests the hardware and tracks the choice", () => {
+      const { analyticsService, onRequestHardware } = setup({ templateId: COMFYUI_TEMPLATE_ID, models: [], isEveryGpuLocked: true, isUnhostable: true });
+
+      fireEvent.click(screen.getByRole("button", { name: "Request hardware" }));
+
+      expect(onRequestHardware).toHaveBeenCalledOnce();
+      expect(analyticsService.track).toHaveBeenCalledWith("trial_gpu_alternative_click", {
+        category: "onboarding",
+        option: "request_hardware",
+        placement: "configure",
+        templateId: COMFYUI_TEMPLATE_ID
+      });
+    });
+
+    it.each([true, false])("still lets the user add credits, and has the sheet say so, with every gpu locked: %s", isEveryGpuLocked => {
+      const { openAddCredits } = setup({ models: [], isEveryGpuLocked, isUnhostable: true });
+
+      fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+      expect(openAddCredits).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isUnhostable: true }));
+    });
+  });
+
   function listOptionTitles() {
     return screen.getAllByRole("listitem").map(item => item.querySelector("p")?.textContent);
   }
@@ -184,7 +228,9 @@ describe(BlockedGpuAlternatives.name, () => {
     isEveryGpuLocked?: boolean;
     services?: ServiceType[];
     hourlyPriceUsd?: number;
+    isUnhostable?: boolean;
   }) {
+    const onRequestHardware = vi.fn();
     const useGpuHourlyPriceEstimate = vi.fn(() => input.hourlyPriceUsd);
     const analyticsService = mock<AnalyticsService>();
     const push = vi.fn();
@@ -199,6 +245,8 @@ describe(BlockedGpuAlternatives.name, () => {
         placement={input.placement ?? "configure"}
         isEveryGpuLocked={input.isEveryGpuLocked}
         services={input.services}
+        isUnhostable={input.isUnhostable}
+        onRequestHardware={onRequestHardware}
         dependencies={MockComponents(DEPENDENCIES, {
           useServices,
           useRouter,
@@ -211,6 +259,6 @@ describe(BlockedGpuAlternatives.name, () => {
       />
     );
 
-    return { analyticsService, push, openAddCredits, markAutoDeployStart, useGpuHourlyPriceEstimate };
+    return { analyticsService, push, openAddCredits, markAutoDeployStart, useGpuHourlyPriceEstimate, onRequestHardware };
   }
 });
