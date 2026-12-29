@@ -1,0 +1,70 @@
+import { subHours } from "date-fns";
+import { inject, singleton } from "tsyringe";
+
+import { JobQueueService, TxService } from "@src/core";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import type { FailoverPrice, FailoverReason } from "@src/failover/model-schemas";
+import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import { ADVANCE_FAILOVER_RETRY_OPTIONS, AdvanceFailover, advanceFailoverKeyFor } from "@src/failover/services/advance-failover/advance-failover.job";
+
+const MAX_MOVES_PER_DAY = 3;
+
+/** Whose deployment moves: the wallet that owns it, and the organization and member it is filed under. */
+export type FailoverSubject = { walletId: number; organizationId: string; userId: string };
+
+export type LostLease = { owner: string; dseq: string; gseq: number; oseq: number; provider: string; price: FailoverPrice };
+
+@singleton()
+export class FailoverStarterService {
+  readonly #logger: ReturnType<CreateLogger>;
+
+  constructor(
+    private readonly failoverRepository: DeploymentFailoverRepository,
+    private readonly jobQueueService: JobQueueService,
+    private readonly txService: TxService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.#logger = createLogger({ context: FailoverStarterService.name });
+  }
+
+  /** The move and its first step are written together, so neither exists without the other. */
+  async start(subject: FailoverSubject, lease: LostLease, reason: FailoverReason): Promise<DeploymentFailoverOutput | undefined> {
+    if (await this.#hasMovedTooOften(lease)) return await this.#refuse(subject, lease, reason);
+
+    return await this.txService.transaction(async () => {
+      const failover = await this.failoverRepository.start(newFailoverOf(subject, lease, reason));
+      if (!failover) return undefined;
+
+      await this.enqueueStep(failover);
+      this.#logger.info({ event: "FAILOVER_STARTED", failoverId: failover.id, reason, ...lease });
+
+      return failover;
+    });
+  }
+
+  /** Kept in the history like a failed move, so the owner sees why nothing happened and the watch does not try this loss again. */
+  async #refuse(subject: FailoverSubject, lease: LostLease, reason: FailoverReason): Promise<undefined> {
+    await this.failoverRepository.start({ ...newFailoverOf(subject, lease, reason), status: "failed", outcome: "too_many_moves", finishedAt: new Date() });
+    this.#logger.warn({ event: "FAILOVER_DAILY_LIMIT_REACHED", reason, ...lease });
+  }
+
+  async enqueueStep({ id, walletId, organizationId, userId, owner, dseq, gseq }: DeploymentFailoverOutput): Promise<void> {
+    if (!userId) {
+      this.#logger.warn({ event: "FAILOVER_WITHOUT_FILER", failoverId: id, owner, dseq });
+      return;
+    }
+
+    await this.jobQueueService.enqueue(new AdvanceFailover({ failoverId: id, walletId, organizationId, userId, owner, dseq, gseq }), {
+      singletonKey: advanceFailoverKeyFor({ owner, dseq, gseq }),
+      ...ADVANCE_FAILOVER_RETRY_OPTIONS
+    });
+  }
+
+  async #hasMovedTooOften(deployment: LostLease): Promise<boolean> {
+    return (await this.failoverRepository.countMovedSince(deployment, subHours(new Date(), 24))) >= MAX_MOVES_PER_DAY;
+  }
+}
+
+function newFailoverOf(subject: FailoverSubject, { owner, dseq, gseq, oseq, provider, price }: LostLease, reason: FailoverReason) {
+  return { ...subject, owner, dseq, gseq, reason, fromProvider: provider, fromOseq: oseq, fromPrice: price };
+}
