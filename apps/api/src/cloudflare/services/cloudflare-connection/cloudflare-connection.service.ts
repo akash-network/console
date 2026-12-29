@@ -48,7 +48,7 @@ export class CloudflareConnectionService {
     const connection = await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
       organizationId,
       connectedByUserId: userId,
-      sealedToken: await this.secretCipherService.encrypt({ organizationId }, token, bindingOf(organizationId)),
+      sealedToken: await this.secretCipherService.encrypt({ organizationId }, token, cloudflareTokenBindingOf(organizationId)),
       zones,
       tokenExpiresAt: expiresAt
     });
@@ -93,6 +93,6 @@ export class CloudflareConnectionService {
 }
 
 /** Ties the sealed token to its organization and to this one use, so it opens nowhere else. */
-function bindingOf(organizationId: string): SecretBinding {
+export function cloudflareTokenBindingOf(organizationId: string): SecretBinding {
   return { org: organizationId, purpose: "cloudflare_token" };
 }

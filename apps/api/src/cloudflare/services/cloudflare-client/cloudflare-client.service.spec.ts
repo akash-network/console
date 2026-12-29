@@ -8,6 +8,14 @@ const TOKEN = `cfut_${"a".repeat(48)}`;
 const ACCOUNT_TOKEN = `cfat_${"b".repeat(48)}`;
 const ZONE_ID = "0123456789abcdef0123456789abcdef";
 const ACCOUNT_ID = "fedcba9876543210fedcba9876543210";
+const RECORD = {
+  id: "00000000000000000000000000000001",
+  type: "CNAME" as const,
+  name: "app.example.com",
+  content: "old.host.net",
+  ttl: 1,
+  proxied: true
+};
 
 describe(CloudflareClientService.name, () => {
   afterEach(() => {
@@ -112,6 +120,75 @@ describe(CloudflareClientService.name, () => {
       expect(error.cause).toBeUndefined();
       expect(JSON.stringify([error, error.message, error.stack, logger.warn.mock.calls])).not.toContain(TOKEN);
       expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "list_zones", reason: "unreachable" });
+    });
+  });
+
+  describe("findCnameRecords", () => {
+    it("asks for the CNAME records of exactly one name and keeps only those", async () => {
+      const { client, fetchMock } = setup({ body: { result: [RECORD, { ...RECORD, id: ACCOUNT_ID, name: "www.example.com" }] } });
+
+      expect(await client.findCnameRecords(TOKEN, ZONE_ID, "app.example.com")).toEqual([RECORD]);
+      expect(fetchMock.mock.calls[0][0]).toBe(`https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records?type=CNAME&name.exact=app.example.com`);
+    });
+
+    it("can't be led to another path or filter by the name it looks for", async () => {
+      const { client, fetchMock } = setup({ body: { result: [] } });
+
+      await client.findCnameRecords(TOKEN, ZONE_ID, "a.com&type=A/../x");
+
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        `https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records?type=CNAME&name.exact=a.com%26type%3DA%2F..%2Fx`
+      );
+    });
+
+    it("refuses an answer holding another type of record", async () => {
+      const { client } = setup({ body: { result: [{ ...RECORD, type: "A" }] } });
+
+      await expect(client.findCnameRecords(TOKEN, ZONE_ID, "app.example.com")).rejects.toMatchObject({ status: 503 });
+    });
+  });
+
+  describe("pointCnameRecord", () => {
+    it("changes only the target of the record", async () => {
+      const { client, fetchMock } = setup({ body: { result: { ...RECORD, content: "new.host.net" } } });
+
+      await client.pointCnameRecord(TOKEN, ZONE_ID, RECORD, "new.host.net");
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, request] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records/${RECORD.id}`);
+      expect(request).toMatchObject({
+        method: "PATCH",
+        redirect: "error",
+        headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }
+      });
+      expect(JSON.parse(String(request?.body))).toEqual({ type: "CNAME", name: "app.example.com", content: "new.host.net", ttl: 1, proxied: true });
+    });
+
+    it.each([{ content: "old.host.net" }, { id: ACCOUNT_ID, content: "new.host.net" }])(
+      "fails when Cloudflare doesn't confirm the change: %o",
+      async confirmed => {
+        const { client, logger } = setup({ body: { result: { ...RECORD, ...confirmed } } });
+
+        await expect(client.pointCnameRecord(TOKEN, ZONE_ID, RECORD, "new.host.net")).rejects.toMatchObject({ status: 503 });
+        expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "update_record", reason: "record_not_updated" });
+      }
+    );
+
+    it("reports a token that may no longer edit records as refused", async () => {
+      const { client } = setup({ status: 403, body: {} });
+
+      await expect(client.pointCnameRecord(TOKEN, ZONE_ID, RECORD, "new.host.net")).rejects.toMatchObject({ errorCode: "cloudflare_token_refused" });
+    });
+
+    it.each([
+      { zoneId: "../user", record: {} },
+      { zoneId: ZONE_ID, record: { id: "../../x" } }
+    ])("sends nothing for an id that isn't Cloudflare's format: %o", async ({ zoneId, record }) => {
+      const { client, fetchMock } = setup({ body: {} });
+
+      await expect(client.pointCnameRecord(TOKEN, zoneId, { ...RECORD, ...record }, "new.host.net")).rejects.toThrow();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

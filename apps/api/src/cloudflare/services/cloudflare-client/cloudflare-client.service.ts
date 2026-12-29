@@ -24,9 +24,21 @@ const ZonesSchema = z.object({
   result_info: z.object({ total_count: z.number() })
 });
 
+const CnameRecordSchema = z.object({
+  id: CloudflareIdSchema,
+  type: z.literal("CNAME"),
+  name: z.string(),
+  content: z.string(),
+  ttl: z.number(),
+  proxied: z.boolean()
+});
+const CnameRecordsSchema = z.object({ result: z.array(CnameRecordSchema) });
+const UpdatedRecordSchema = z.object({ result: CnameRecordSchema });
+
+export type CnameRecord = z.infer<typeof CnameRecordSchema>;
 export type CloudflareAccess = { zones: CloudflareZone[]; expiresAt: Date | null };
 
-type CloudflareRequest = { operation: string; path: string; token: string };
+type CloudflareRequest = { operation: string; path: string; token: string; method?: "PATCH"; body?: object };
 
 /** Every call Console makes to Cloudflare. A token leaves this class only in the Authorization header, and no Cloudflare answer or fetch error is passed on. */
 @singleton()
@@ -55,6 +67,29 @@ export class CloudflareClientService {
     await response.body?.cancel();
 
     return response.ok;
+  }
+
+  /** The name is compared here too, so a record is never picked by how Cloudflare reads a filter. */
+  async findCnameRecords(token: string, zoneId: string, name: string): Promise<CnameRecord[]> {
+    const query = new URLSearchParams({ type: "CNAME", "name.exact": name });
+    const path = `/zones/${CloudflareIdSchema.parse(zoneId)}/dns_records?${query}`;
+    const { result } = await this.#read({ operation: "find_records", path, token }, CnameRecordsSchema);
+
+    return result.filter(record => record.name.toLowerCase() === name);
+  }
+
+  /** Every field is sent as it was read, so only the target changes. */
+  async pointCnameRecord(token: string, zoneId: string, { id, type, name, ttl, proxied }: CnameRecord, target: string): Promise<void> {
+    const request: CloudflareRequest = {
+      operation: "update_record",
+      method: "PATCH",
+      path: `/zones/${CloudflareIdSchema.parse(zoneId)}/dns_records/${CloudflareIdSchema.parse(id)}`,
+      token,
+      body: { type, name, content: target, ttl, proxied }
+    };
+    const { result } = await this.#read(request, UpdatedRecordSchema);
+
+    if (result.id !== id || result.content.toLowerCase() !== target) throw this.#unavailable(request, { reason: "record_not_updated" });
   }
 
   async #listZones(token: string): Promise<{ zones: CloudflareZone[]; accountId: string | undefined }> {
@@ -87,7 +122,8 @@ export class CloudflareClientService {
   /** Redirects are refused, so the token is only ever sent to Cloudflare's own API. */
   async #request(request: CloudflareRequest): Promise<Response> {
     const response = await fetch(`${API_URL}${request.path}`, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${request.token}` },
+      ...(request.method && { method: request.method, body: JSON.stringify(request.body) }),
+      headers: { Accept: "application/json", Authorization: `Bearer ${request.token}`, ...(request.body && { "Content-Type": "application/json" }) },
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     }).catch(() => {
