@@ -42,8 +42,8 @@ export class CloudflareConnectionService {
     const organizationId = this.#organizationId;
     this.authService.throwUnlessCan("create", "CloudflareConnection", { organizationId });
 
-    const { expiresAt } = await this.cloudflareClient.verifyToken(token);
-    const zones = await this.#findZonesWithDnsAccess(token);
+    const { expiresAt, zones: reachableZones } = await this.cloudflareClient.readAccess(token);
+    const zones = await this.#keepZonesWithDnsAccess(token, reachableZones);
     const { id: userId } = this.authService.currentUser;
     const connection = await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
       organizationId,
@@ -65,8 +65,7 @@ export class CloudflareConnectionService {
     this.#logger.info({ event: "CLOUDFLARE_DISCONNECTED", organizationId, userId: this.authService.currentUser.id });
   }
 
-  async #findZonesWithDnsAccess(token: string): Promise<CloudflareZone[]> {
-    const zones = await this.cloudflareClient.listZones(token);
+  async #keepZonesWithDnsAccess(token: string, zones: CloudflareZone[]): Promise<CloudflareZone[]> {
     const { results: hasDnsAccess } = await PromisePool.withConcurrency(MAX_CONCURRENT_ZONE_CHECKS)
       .for(zones)
       .useCorrespondingResults()

@@ -9,6 +9,8 @@ const API_URL = "https://api.cloudflare.com/client/v4";
 const REQUEST_TIMEOUT_MS = 10_000;
 /** Cloudflare's own page limit, so one page shows whether a token reaches more. */
 const MAX_ZONES = 50;
+/** Tokens an account owns rather than one of its users, which only that account can verify. */
+const ACCOUNT_TOKEN_PREFIX = "cfat_";
 
 export const CLOUDFLARE_TOKEN_REFUSED_ERROR_CODE = "cloudflare_token_refused";
 export const CLOUDFLARE_TOKEN_TOO_BROAD_ERROR_CODE = "cloudflare_token_too_broad";
@@ -18,9 +20,11 @@ export const CLOUDFLARE_UNAVAILABLE_ERROR_CODE = "cloudflare_unavailable";
 const CloudflareIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 const TokenSchema = z.object({ result: z.object({ status: z.string(), expires_on: z.string().datetime({ offset: true }).nullish() }) });
 const ZonesSchema = z.object({
-  result: z.array(z.object({ id: CloudflareIdSchema, name: z.string().min(1) })),
+  result: z.array(z.object({ id: CloudflareIdSchema, name: z.string().min(1), account: z.object({ id: CloudflareIdSchema }) })),
   result_info: z.object({ total_count: z.number() })
 });
+
+export type CloudflareAccess = { zones: CloudflareZone[]; expiresAt: Date | null };
 
 type CloudflareRequest = { operation: string; path: string; token: string };
 
@@ -33,15 +37,27 @@ export class CloudflareClientService {
     this.#logger = createLogger({ context: CloudflareClientService.name });
   }
 
-  async verifyToken(token: string): Promise<{ expiresAt: Date | null }> {
-    const { result } = await this.#read({ operation: "verify_token", path: "/user/tokens/verify", token }, TokenSchema);
+  /** The zones are read first because an account's token is verified under the account that holds them. */
+  async readAccess(token: string): Promise<CloudflareAccess> {
+    const { zones, accountId } = await this.#listZones(token);
+    if (token.startsWith(ACCOUNT_TOKEN_PREFIX) && !accountId) return { zones, expiresAt: null };
+
+    const path = token.startsWith(ACCOUNT_TOKEN_PREFIX) ? `/accounts/${accountId}/tokens/verify` : "/user/tokens/verify";
+    const { result } = await this.#read({ operation: "verify_token", path, token }, TokenSchema);
 
     if (result.status !== "active") throw tokenRefusedError();
 
-    return { expiresAt: result.expires_on ? new Date(result.expires_on) : null };
+    return { zones, expiresAt: result.expires_on ? new Date(result.expires_on) : null };
   }
 
-  async listZones(token: string): Promise<CloudflareZone[]> {
+  async canReadDnsRecords(token: string, zoneId: string): Promise<boolean> {
+    const response = await this.#request({ operation: "read_dns_records", path: `/zones/${CloudflareIdSchema.parse(zoneId)}/dns_records?per_page=1`, token });
+    await response.body?.cancel();
+
+    return response.ok;
+  }
+
+  async #listZones(token: string): Promise<{ zones: CloudflareZone[]; accountId: string | undefined }> {
     const { result, result_info: info } = await this.#read({ operation: "list_zones", path: `/zones?status=active&per_page=${MAX_ZONES}`, token }, ZonesSchema);
 
     if (info.total_count > MAX_ZONES) {
@@ -50,14 +66,7 @@ export class CloudflareClientService {
       });
     }
 
-    return result.map(({ id, name }) => ({ id, name: name.toLowerCase() }));
-  }
-
-  async canReadDnsRecords(token: string, zoneId: string): Promise<boolean> {
-    const response = await this.#request({ operation: "read_dns_records", path: `/zones/${CloudflareIdSchema.parse(zoneId)}/dns_records?per_page=1`, token });
-    await response.body?.cancel();
-
-    return response.ok;
+    return { zones: result.map(({ id, name }) => ({ id, name: name.toLowerCase() })), accountId: result[0]?.account.id };
   }
 
   async #read<T extends z.ZodTypeAny>(request: CloudflareRequest, schema: T): Promise<z.output<T>> {

@@ -1,4 +1,3 @@
-import { faker } from "@faker-js/faker";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -6,45 +5,86 @@ import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { CloudflareClientService } from "./cloudflare-client.service";
 
 const TOKEN = `cfut_${"a".repeat(48)}`;
+const ACCOUNT_TOKEN = `cfat_${"b".repeat(48)}`;
 const ZONE_ID = "0123456789abcdef0123456789abcdef";
+const ACCOUNT_ID = "fedcba9876543210fedcba9876543210";
 
 describe(CloudflareClientService.name, () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe("verifyToken", () => {
-    it("asks Cloudflare over a fixed address, refusing redirects and bounding the wait", async () => {
-      const { client, fetchMock } = setup({ body: { result: { status: "active" } } });
+  describe("readAccess", () => {
+    it("reads a user's token over fixed addresses, refusing redirects and bounding the wait", async () => {
+      const { client, fetchMock } = setup({ zones: [{ id: ZONE_ID, name: "Example.com" }] });
 
-      expect(await client.verifyToken(TOKEN)).toEqual({ expiresAt: null });
-      expect(fetchMock).toHaveBeenCalledWith("https://api.cloudflare.com/client/v4/user/tokens/verify", {
-        headers: { Accept: "application/json", Authorization: `Bearer ${TOKEN}` },
-        redirect: "error",
-        signal: expect.any(AbortSignal)
-      });
+      expect(await client.readAccess(TOKEN)).toEqual({ expiresAt: null, zones: [{ id: ZONE_ID, name: "example.com" }] });
+
+      const request = { headers: { Accept: "application/json", Authorization: `Bearer ${TOKEN}` }, redirect: "error", signal: expect.any(AbortSignal) };
+      expect(fetchMock.mock.calls).toEqual([
+        ["https://api.cloudflare.com/client/v4/zones?status=active&per_page=50", request],
+        ["https://api.cloudflare.com/client/v4/user/tokens/verify", request]
+      ]);
+    });
+
+    it("verifies an account's token under the account that holds its domains", async () => {
+      const { client, fetchMock } = setup({ zones: [{ id: ZONE_ID, name: "example.com" }] });
+
+      await client.readAccess(ACCOUNT_TOKEN);
+
+      expect(fetchMock.mock.calls[1][0]).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/tokens/verify`);
+    });
+
+    it("reports no domains for an account's token that reaches none, since nothing names its account", async () => {
+      const { client, fetchMock } = setup({ zones: [] });
+
+      expect(await client.readAccess(ACCOUNT_TOKEN)).toEqual({ zones: [], expiresAt: null });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("returns when the token expires", async () => {
-      const { client } = setup({ body: { result: { status: "active", expires_on: "2027-03-01T00:00:00Z" } } });
+      const { client } = setup({ verification: { status: "active", expires_on: "2027-03-01T00:00:00Z" } });
 
-      expect(await client.verifyToken(TOKEN)).toEqual({ expiresAt: new Date("2027-03-01T00:00:00Z") });
+      expect(await client.readAccess(TOKEN)).toMatchObject({ expiresAt: new Date("2027-03-01T00:00:00Z") });
     });
 
     it.each(["disabled", "expired"])("refuses a token that is %s", async status => {
-      const { client } = setup({ body: { result: { status } } });
+      const { client } = setup({ verification: { status } });
 
-      await expect(client.verifyToken(TOKEN)).rejects.toMatchObject({ status: 422, errorCode: "cloudflare_token_refused" });
+      await expect(client.readAccess(TOKEN)).rejects.toMatchObject({ status: 422, errorCode: "cloudflare_token_refused" });
     });
 
     it.each([400, 401, 403])("refuses a token Cloudflare answers %i to", async status => {
       const { client } = setup({ status, body: { errors: [{ message: TOKEN }] } });
 
-      await expect(client.verifyToken(TOKEN)).rejects.toMatchObject({
+      await expect(client.readAccess(TOKEN)).rejects.toMatchObject({
         status: 422,
         errorCode: "cloudflare_token_refused",
         message: expect.stringContaining("didn't accept this token")
       });
+    });
+
+    it("accepts a token reaching exactly 50 zones", async () => {
+      const { client } = setup({ totalZones: 50 });
+
+      expect(await client.readAccess(TOKEN)).toMatchObject({ zones: [] });
+    });
+
+    it("refuses a token reaching more than 50 zones", async () => {
+      const { client } = setup({ totalZones: 51 });
+
+      await expect(client.readAccess(TOKEN)).rejects.toMatchObject({
+        status: 422,
+        errorCode: "cloudflare_token_too_broad",
+        message: expect.stringContaining("more than 50 domains")
+      });
+    });
+
+    it.each(["../../accounts", `${ZONE_ID}/x`, `x${ZONE_ID}`, ZONE_ID.toUpperCase()])("refuses an id that isn't Cloudflare's format: %s", async id => {
+      const zone = { id: ZONE_ID, name: "example.com" };
+
+      await expect(setup({ zones: [{ ...zone, id }] }).client.readAccess(TOKEN)).rejects.toMatchObject({ status: 503 });
+      await expect(setup({ zones: [{ ...zone, account: { id } }] }).client.readAccess(ACCOUNT_TOKEN)).rejects.toMatchObject({ status: 503 });
     });
   });
 
@@ -52,59 +92,26 @@ describe(CloudflareClientService.name, () => {
     it.each([429, 500, 503])("reports it unavailable on a %i", async status => {
       const { client, logger } = setup({ status, body: {} });
 
-      await expect(client.verifyToken(TOKEN)).rejects.toMatchObject({ status: 503, errorCode: "cloudflare_unavailable" });
-      expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "verify_token", reason: "failed", status });
+      await expect(client.readAccess(TOKEN)).rejects.toMatchObject({ status: 503, errorCode: "cloudflare_unavailable" });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "list_zones", reason: "failed", status });
     });
 
     it.each([{ body: { result: {} } }, { body: "<html>" }])("reports it unavailable on an answer it can't read", async ({ body }) => {
       const { client } = setup({ body });
 
-      await expect(client.verifyToken(TOKEN)).rejects.toMatchObject({ status: 503, errorCode: "cloudflare_unavailable" });
+      await expect(client.readAccess(TOKEN)).rejects.toMatchObject({ status: 503, errorCode: "cloudflare_unavailable" });
     });
 
     it("never lets the token into the error or the logs", async () => {
       const { client, logger, fetchMock } = setup({ body: {} });
       fetchMock.mockRejectedValue(new Error(`failed with Bearer ${TOKEN}`));
 
-      const error = await client.verifyToken(TOKEN).catch(caught => caught);
+      const error = await client.readAccess(TOKEN).catch(caught => caught);
 
       expect(error).toMatchObject({ status: 503, errorCode: "cloudflare_unavailable" });
       expect(error.cause).toBeUndefined();
       expect(JSON.stringify([error, error.message, error.stack, logger.warn.mock.calls])).not.toContain(TOKEN);
-      expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "verify_token", reason: "unreachable" });
-    });
-  });
-
-  describe("listZones", () => {
-    it("returns the active zones the token reaches, with lowercase names", async () => {
-      const { client, fetchMock } = setup({
-        body: { result: [{ id: ZONE_ID, name: "Example.com", owner: { email: faker.internet.email() } }], result_info: { total_count: 1 } }
-      });
-
-      expect(await client.listZones(TOKEN)).toEqual([{ id: ZONE_ID, name: "example.com" }]);
-      expect(fetchMock.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/zones?status=active&per_page=50");
-    });
-
-    it("accepts a token reaching exactly 50 zones", async () => {
-      const { client } = setup({ body: { result: [], result_info: { total_count: 50 } } });
-
-      expect(await client.listZones(TOKEN)).toEqual([]);
-    });
-
-    it("refuses a token reaching more than 50 zones", async () => {
-      const { client } = setup({ body: { result: [], result_info: { total_count: 51 } } });
-
-      await expect(client.listZones(TOKEN)).rejects.toMatchObject({
-        status: 422,
-        errorCode: "cloudflare_token_too_broad",
-        message: expect.stringContaining("more than 50 domains")
-      });
-    });
-
-    it.each(["../../accounts", `${ZONE_ID}/x`, `x${ZONE_ID}`, ZONE_ID.toUpperCase()])("refuses a zone id that isn't Cloudflare's format: %s", async id => {
-      const { client } = setup({ body: { result: [{ id, name: "example.com" }], result_info: { total_count: 1 } } });
-
-      await expect(client.listZones(TOKEN)).rejects.toMatchObject({ status: 503 });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_REQUEST_FAILED", operation: "list_zones", reason: "unreachable" });
     });
   });
 
@@ -127,10 +134,21 @@ describe(CloudflareClientService.name, () => {
     });
   });
 
-  function setup(input: { status?: number; body: unknown }) {
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => new Response(typeof input.body === "string" ? input.body : JSON.stringify(input.body), { status: input.status ?? 200 }));
+  function setup(input: {
+    status?: number;
+    body?: unknown;
+    zones?: { id: string; name: string; account?: { id: string } }[];
+    totalZones?: number;
+    verification?: { status: string; expires_on?: string };
+  }) {
+    const zones = (input.zones ?? []).map(zone => ({ account: { id: ACCOUNT_ID }, ...zone }));
+    const zoneList = { result: zones, result_info: { total_count: input.totalZones ?? zones.length } };
+    const verification = { result: input.verification ?? { status: "active" } };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      const body = input.body ?? (String(url).endsWith("/verify") ? verification : zoneList);
+
+      return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: input.status ?? 200 });
+    });
     const logger = mock<ReturnType<CreateLogger>>();
 
     return { client: new CloudflareClientService(() => logger), fetchMock, logger };

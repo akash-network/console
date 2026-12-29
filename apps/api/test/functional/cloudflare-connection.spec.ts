@@ -26,6 +26,8 @@ const CLOUDFLARE_URL = "https://api.cloudflare.com";
 
 registerFakeSdlSecretsKms();
 
+const ACCOUNT_ID = "fedcba9876543210fedcba9876543210";
+
 describe("Cloudflare connection", () => {
   const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
 
@@ -96,11 +98,19 @@ describe("Cloudflare connection", () => {
     expect(rows[0].sealedToken).not.toBe(before.sealedToken);
   });
 
+  it("connects with a token the Cloudflare account owns", async () => {
+    const { owner, zone } = await setup();
+    const token = `cfat_${faker.string.alphanumeric(48)}`;
+    interceptCloudflare({ token, zones: [zone] });
+
+    expect(await (await call("PUT", owner, { token })).json()).toMatchObject({ data: { domains: [zone.name] } });
+  });
+
   it("keeps the earlier connection when Cloudflare refuses the new token", async () => {
     const { owner, zone, token } = await setup();
     interceptCloudflare({ token, zones: [zone] });
     await call("PUT", owner, { token });
-    nock(CLOUDFLARE_URL).get("/client/v4/user/tokens/verify").reply(401, { success: false });
+    nock(CLOUDFLARE_URL).get("/client/v4/zones").query(true).reply(401, { success: false });
 
     expect((await call("PUT", owner, { token: aToken() })).status).toBe(422);
     expect(await (await call("GET", owner)).json()).toMatchObject({ data: { domains: [zone.name] } });
@@ -174,11 +184,13 @@ describe("Cloudflare connection", () => {
 
   function interceptCloudflare({ token, zones }: { token: string; zones: { id: string; name: string }[] }) {
     const cloudflare = nock(CLOUDFLARE_URL, { reqheaders: { authorization: `Bearer ${token}` } });
-    cloudflare.get("/client/v4/user/tokens/verify").reply(200, { result: { status: "active" } });
+    cloudflare
+      .get(token.startsWith("cfat_") ? `/client/v4/accounts/${ACCOUNT_ID}/tokens/verify` : "/client/v4/user/tokens/verify")
+      .reply(200, { result: { status: "active" } });
     cloudflare
       .get("/client/v4/zones")
       .query(true)
-      .reply(200, { result: zones, result_info: { total_count: zones.length } });
+      .reply(200, { result: zones.map(zone => ({ ...zone, account: { id: ACCOUNT_ID } })), result_info: { total_count: zones.length } });
     zones.forEach(({ id }) => cloudflare.get(`/client/v4/zones/${id}/dns_records`).query(true).reply(200, { result: [] }));
   }
 

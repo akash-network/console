@@ -81,7 +81,7 @@ describe(CloudflareConnectionService.name, () => {
 
       await expect(service.connect(TOKEN)).rejects.toMatchObject({ status: 403 });
       expect(authService.throwUnlessCan).toHaveBeenCalledWith("create", "CloudflareConnection", { organizationId });
-      expect(client.verifyToken).not.toHaveBeenCalled();
+      expect(client.readAccess).not.toHaveBeenCalled();
     });
 
     it("keeps the token out of the logs", async () => {
@@ -124,8 +124,7 @@ describe(CloudflareConnectionService.name, () => {
     repository.findOneBy.mockResolvedValue(connection);
     repository.save.mockResolvedValue(connection);
     const client = mock<CloudflareClientService>();
-    client.verifyToken.mockResolvedValue({ expiresAt: input.expiresAt ?? null });
-    client.listZones.mockResolvedValue(zones);
+    client.readAccess.mockResolvedValue({ expiresAt: input.expiresAt ?? null, zones });
     client.canReadDnsRecords.mockResolvedValue(true);
     const cipher = mock<SecretCipherService>();
     cipher.encrypt.mockResolvedValue("sealed");
