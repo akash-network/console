@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 
+import { takeLinkToken } from "@src/lib/link-token/linkToken";
 import { forgetInvitationToken, readStoredInvitationToken, storeInvitationToken } from "@src/lib/organization-invitation/invitation-token-storage";
 import { UrlService } from "@src/utils/urlUtils";
 
@@ -26,7 +27,7 @@ export function useInvitationToken({ dependencies: d = DEPENDENCIES }: { depende
       if (hasReadToken.current) return;
       hasReadToken.current = true;
 
-      const fragmentToken = readFragmentToken();
+      const fragmentToken = takeLinkToken();
       if (fragmentToken) {
         takeFragmentToken(fragmentToken);
       } else {
@@ -39,7 +40,7 @@ export function useInvitationToken({ dependencies: d = DEPENDENCIES }: { depende
   useEffect(
     function followInvitationLinksOpenedInThisTab() {
       const followFragment = () => {
-        const fragmentToken = readFragmentToken();
+        const fragmentToken = takeLinkToken();
         if (fragmentToken) takeFragmentToken(fragmentToken);
       };
 
@@ -50,8 +51,4 @@ export function useInvitationToken({ dependencies: d = DEPENDENCIES }: { depende
   );
 
   return { token, forgetToken: forgetInvitationToken };
-}
-
-function readFragmentToken(): string | null {
-  return new URLSearchParams(window.location.hash.slice(1)).get("token");
 }
