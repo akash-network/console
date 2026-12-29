@@ -256,6 +256,17 @@ describe(useTakeAutoDeployStart.name, () => {
     expect(nextLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBeNull();
   });
 
+  it("starts another template marked while one is deploying when that click ends in a full page load", async () => {
+    const { mark, openScreen } = setup();
+    mark("llama");
+    openScreen({ templateId: "llama", ...CONSOLE_START_URL }, { hasStartedDeploying: true });
+    mark("hello-world");
+
+    const nextLoad = setup(await loadConfigurePage("hello-world"));
+
+    expect(nextLoad.openScreen({ templateId: "hello-world", ...CONSOLE_START_URL }).result.current.templateId).toBe("hello-world");
+  });
+
   it("starts a template marked on the form when that click ends in a full page load", async () => {
     const { mark, openScreen } = setup();
     openScreen({ templateId: "tpl-1" });

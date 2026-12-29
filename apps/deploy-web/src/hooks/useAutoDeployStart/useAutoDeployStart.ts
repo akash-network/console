@@ -62,11 +62,12 @@ export function useTakeAutoDeployStart(location: ConfigureLocation, { hasStarted
   );
 
   const isStartSettled = decision.templateId !== null || hasStartedDeploying;
+  const isAnotherTemplateMarked = pendingTemplateId !== null && pendingTemplateId !== templateId;
   useEffect(
     function keepSettledStartFromStartingAgain() {
-      if (isStartSettled) dropAutoDeployStartHandover();
+      if (isStartSettled && !isAnotherTemplateMarked) dropAutoDeployStartHandover();
     },
-    [isStartSettled, mark]
+    [isStartSettled, isAnotherTemplateMarked, mark]
   );
 
   return { templateId: decision.templateId, key: decision.key };
