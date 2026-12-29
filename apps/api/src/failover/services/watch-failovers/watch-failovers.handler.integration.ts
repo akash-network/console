@@ -65,6 +65,16 @@ describe(WatchFailoversHandler.name, () => {
     expect(await findJobRows(AdvanceFailover[JOB_NAME], { singletonKey: steppingKey })).toHaveLength(1);
   });
 
+  it("ends a move whose member deleted their account, so the placement is free to move again", async () => {
+    const { run, findMoves, seedWatched } = await setup();
+    const orphaned = await seedWatched({});
+    await seedDeploymentFailover({ ...withoutProvider(orphaned), userId: null });
+
+    await run();
+
+    expect(await findMoves(orphaned)).toEqual([]);
+  });
+
   it("keeps a single queued watch when a replica seeds while the next run is scheduled", async () => {
     const { enqueue } = await setup();
     await enqueue(new WatchFailovers(), { singletonKey: WATCH_FAILOVERS_KEY, startAfter: new Date(Date.now() + 3_600_000) });
