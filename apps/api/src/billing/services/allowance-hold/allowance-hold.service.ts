@@ -18,6 +18,9 @@ export const MAX_DEPOSIT_WAIT_MS = secondsToMilliseconds(30);
 
 export const POLL_INTERVAL_MS = 500;
 
+/** Keeps a grant's hold alive past the last deposit it waits for, which may expire as late as the wait itself ends. */
+export const GRANT_WAIT_SLACK_MS = secondsToMilliseconds(30);
+
 /** Keeps a wallet's deposits out while a grant is computed and landed, since a grant sets an absolute limit and erases any deposit it did not see. */
 @singleton()
 export class AllowanceHoldService {
@@ -33,18 +36,18 @@ export class AllowanceHoldService {
 
   /** Deposits of one wallet run side by side, since the chain subtracts each from the allowance on its own. */
   async whileDepositing<T>(walletId: number, deposit: () => Promise<T>): Promise<T> {
-    const holdId = await this.#acquire(walletId, "deposit", MAX_DEPOSIT_WAIT_MS);
+    const holdId = await this.#acquire(walletId, "deposit", { ttlMs: this.#holdMs, maxWaitMs: MAX_DEPOSIT_WAIT_MS });
 
     return await this.#runUnder(holdId, walletId, deposit);
   }
 
   /** `grant` must read the allowance at a block later than `settledAt`, because a node lagging behind it may not show the change that settled then. */
   async whileGranting<T>(walletId: number, grant: (settledAt: Date | undefined) => Promise<T>): Promise<T> {
-    const holdId = await this.#acquire(walletId, "grant", this.#holdMs);
+    const holdId = await this.#acquire(walletId, "grant", { ttlMs: this.#holdMs + GRANT_WAIT_SLACK_MS, maxWaitMs: this.#holdMs });
 
     return await this.#runUnder(holdId, walletId, async () => {
       await this.#waitUntil(async () => !(await this.allowanceHoldRepository.hasActiveDeposit(walletId)), this.#holdMs);
-      await this.allowanceHoldRepository.extend(holdId, this.#holdMs);
+      if (!(await this.allowanceHoldRepository.extend({ id: holdId, walletId, ttlMs: this.#holdMs }))) throw this.#changeInProgressError();
 
       return await grant(await this.allowanceHoldRepository.findLastSettledAt(walletId, { except: holdId }));
     });
@@ -54,8 +57,8 @@ export class AllowanceHoldService {
     return this.billingConfigService.get("TX_SIGNER_REQUEST_TIMEOUT_MS") + HOLD_MARGIN_MS;
   }
 
-  async #acquire(walletId: number, kind: AllowanceHoldKind, maxWaitMs: number): Promise<string> {
-    return await this.#waitUntil(() => this.allowanceHoldRepository.acquire({ walletId, kind, ttlMs: this.#holdMs }), maxWaitMs);
+  async #acquire(walletId: number, kind: AllowanceHoldKind, { ttlMs, maxWaitMs }: { ttlMs: number; maxWaitMs: number }): Promise<string> {
+    return await this.#waitUntil(() => this.allowanceHoldRepository.acquire({ walletId, kind, ttlMs }), maxWaitMs);
   }
 
   /** A transaction that may still land keeps its hold until it expires, by when the chain has settled it. */
@@ -88,13 +91,15 @@ export class AllowanceHoldService {
       const result = await attempt();
       if (result) return result;
 
-      if (Date.now() >= deadline) {
-        throw createError(503, "Your credits are being updated, so this can't go through yet. Try again in a moment.", {
-          errorCode: ALLOWANCE_CHANGE_IN_PROGRESS_ERROR_CODE
-        });
-      }
+      if (Date.now() >= deadline) throw this.#changeInProgressError();
 
       await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
     }
+  }
+
+  #changeInProgressError() {
+    return createError(503, "Your credits are being updated, so this can't go through yet. Try again in a moment.", {
+      errorCode: ALLOWANCE_CHANGE_IN_PROGRESS_ERROR_CODE
+    });
   }
 }

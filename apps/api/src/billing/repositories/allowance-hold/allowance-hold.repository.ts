@@ -3,10 +3,11 @@ import { singleton } from "tsyringe";
 
 import type { AllowanceHoldKind } from "@src/billing/model-schemas/allowance-hold/allowance-hold.schema";
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
+import type { ApiTransaction } from "@src/core/services";
 
 type Table = ApiPgTables["AllowanceHolds"];
 
-const ACQUIRE_LOCK_NAMESPACE = 77_210_022;
+const WALLET_LOCK_NAMESPACE = 77_210_022;
 
 /** Never joins the caller's transaction, so other processes see a hold as soon as it is taken or released. */
 @singleton()
@@ -19,7 +20,7 @@ export class AllowanceHoldRepository {
   /** Undefined while a grant holds the wallet; deposits never keep one another out, and a grant taken over running deposits only keeps new ones out. */
   async acquire({ walletId, kind, ttlMs }: { walletId: number; kind: AllowanceHoldKind; ttlMs: number }): Promise<string | undefined> {
     return await this.pg.transaction(async tx => {
-      await tx.execute(sql`select pg_advisory_xact_lock(${ACQUIRE_LOCK_NAMESPACE}::int, ${walletId}::int)`);
+      await this.#lockWallet(tx, walletId);
 
       const [grant] = await tx
         .select({ id: this.table.id })
@@ -39,11 +40,19 @@ export class AllowanceHoldRepository {
     });
   }
 
-  async extend(id: string, ttlMs: number): Promise<void> {
-    await this.pg
-      .update(this.table)
-      .set({ expiresAt: this.#after(ttlMs) })
-      .where(eq(this.table.id, id));
+  /** False once the hold has expired, since another one may have taken the wallet by then. */
+  async extend({ id, walletId, ttlMs }: { id: string; walletId: number; ttlMs: number }): Promise<boolean> {
+    return await this.pg.transaction(async tx => {
+      await this.#lockWallet(tx, walletId);
+
+      const extended = await tx
+        .update(this.table)
+        .set({ expiresAt: this.#after(ttlMs) })
+        .where(and(eq(this.table.id, id), this.#isActive()))
+        .returning({ id: this.table.id });
+
+      return extended.length > 0;
+    });
   }
 
   async release(id: string): Promise<void> {
@@ -71,6 +80,10 @@ export class AllowanceHoldRepository {
       .where(and(eq(this.table.walletId, walletId), ne(this.table.id, except)));
 
     return row?.settledAt ?? undefined;
+  }
+
+  async #lockWallet(tx: ApiTransaction, walletId: number): Promise<void> {
+    await tx.execute(sql`select pg_advisory_xact_lock(${WALLET_LOCK_NAMESPACE}::int, ${walletId}::int)`);
   }
 
   #isActive(): SQL | undefined {

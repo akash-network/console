@@ -105,11 +105,20 @@ export class PaymentCreditService {
       if (!isUnknownTxOutcome(error)) {
         await this.paymentCreditRepository.deletePending(transactionId);
       } else if (error.txHash) {
-        await this.paymentCreditRepository.attachTxHash(transactionId, error.txHash);
+        await this.#keepUndecidedHash(transactionId, error.txHash);
         await watch(error.txHash);
       }
 
       throw error;
+    }
+  }
+
+  /** Never throws, so the caller still learns the grant may land and keeps the wallet held until it cannot. */
+  async #keepUndecidedHash(transactionId: string, txHash: string): Promise<void> {
+    try {
+      await this.paymentCreditRepository.attachTxHash(transactionId, txHash);
+    } catch (error) {
+      this.logger.error({ event: "PAYMENT_CREDIT_HASH_NOT_KEPT", transactionId, txHash, error });
     }
   }
 

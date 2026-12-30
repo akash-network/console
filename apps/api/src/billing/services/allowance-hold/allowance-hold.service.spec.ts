@@ -6,7 +6,13 @@ import type { AllowanceHoldRepository } from "@src/billing/repositories/allowanc
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { CreateLogger } from "@src/core";
-import { ALLOWANCE_CHANGE_IN_PROGRESS_ERROR_CODE, AllowanceHoldService, MAX_DEPOSIT_WAIT_MS, POLL_INTERVAL_MS } from "./allowance-hold.service";
+import {
+  ALLOWANCE_CHANGE_IN_PROGRESS_ERROR_CODE,
+  AllowanceHoldService,
+  GRANT_WAIT_SLACK_MS,
+  MAX_DEPOSIT_WAIT_MS,
+  POLL_INTERVAL_MS
+} from "./allowance-hold.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
 
@@ -111,7 +117,7 @@ describe(AllowanceHoldService.name, () => {
 
       expect(await result).toBe("tx");
       expect(grant).toHaveBeenCalledWith(settledAt);
-      expect(repository.acquire).toHaveBeenCalledWith({ walletId, kind: "grant", ttlMs: holdMs });
+      expect(repository.acquire).toHaveBeenCalledWith({ walletId, kind: "grant", ttlMs: holdMs + GRANT_WAIT_SLACK_MS });
       expect(repository.hasActiveDeposit).toHaveBeenCalledWith(walletId);
       expect(repository.findLastSettledAt).toHaveBeenCalledWith(walletId, { except: "hold-1" });
       expect(repository.release).toHaveBeenCalledWith("hold-1");
@@ -123,8 +129,18 @@ describe(AllowanceHoldService.name, () => {
 
       await service.whileGranting(walletId, grant);
 
-      expect(repository.extend).toHaveBeenCalledWith("hold-1", holdMs);
+      expect(repository.extend).toHaveBeenCalledWith({ id: "hold-1", walletId, ttlMs: holdMs });
       expect(repository.extend.mock.invocationCallOrder[0]).toBeLessThan(grant.mock.invocationCallOrder[0]);
+    });
+
+    it("refuses to grant when its hold expired before it could be renewed", async () => {
+      const { service, repository, walletId } = setup();
+      repository.extend.mockResolvedValue(false);
+      const grant = vi.fn();
+
+      await expect(service.whileGranting(walletId, grant)).rejects.toMatchObject({ status: 503, errorCode: ALLOWANCE_CHANGE_IN_PROGRESS_ERROR_CODE });
+
+      expect(grant).not.toHaveBeenCalled();
     });
 
     it("outwaits a deposit whose outcome stays unknown until its hold expires", async () => {
@@ -152,6 +168,7 @@ describe(AllowanceHoldService.name, () => {
     const repository = mock<AllowanceHoldRepository>();
     repository.acquire.mockResolvedValue("hold-1");
     repository.hasActiveDeposit.mockResolvedValue(false);
+    repository.extend.mockResolvedValue(true);
     repository.findLastSettledAt.mockResolvedValue(undefined);
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);

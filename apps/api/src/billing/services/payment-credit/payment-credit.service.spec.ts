@@ -217,6 +217,25 @@ describe(PaymentCreditService.name, () => {
         expect(paymentCreditRepository.markLanded).not.toHaveBeenCalled();
       });
 
+      it("still reports the grant's outcome as unknown and watches it when its hash cannot be stored", async () => {
+        const { service, credit, paymentCreditRepository, managedUserWalletService, deploymentAllowanceService, logger } = setup();
+        const error = new TxOutcomeUnknownError("UNDECIDED_HASH");
+        const failure = new Error("connection lost");
+        managedUserWalletService.authorizeDeploymentSpendingOnly.mockRejectedValue(error);
+        paymentCreditRepository.attachTxHash.mockRejectedValue(failure);
+
+        await expect(service.creditOnce(credit)).rejects.toBe(error);
+
+        expect(deploymentAllowanceService.watch).toHaveBeenCalledWith(credit.wallet, expect.objectContaining({ txHash: "UNDECIDED_HASH" }));
+        expect(paymentCreditRepository.deletePending).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith({
+          event: "PAYMENT_CREDIT_HASH_NOT_KEPT",
+          transactionId: credit.transactionId,
+          txHash: "UNDECIDED_HASH",
+          error: failure
+        });
+      });
+
       it("keeps the credit pending when the signer could not tell the grant's outcome nor its hash", async () => {
         const { service, credit, managedUserWalletService, paymentCreditRepository, deploymentAllowanceService } = setup();
         const error = new TxOutcomeUnknownError();

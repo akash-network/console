@@ -380,6 +380,20 @@ describe(ReservationFundingService.name, () => {
       expect(deploymentAllowanceService.watch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ txHash: "MAYBE" }));
     });
 
+    it("still reports the grant's outcome as unknown and watches it when its hash cannot be stored", async () => {
+      const { service, request, wallet, repository, managedUserWalletService, deploymentAllowanceService, logger } = setup();
+      const error = new TxOutcomeUnknownError("MAYBE");
+      const failure = new Error("connection lost");
+      managedUserWalletService.authorizeDeploymentSpendingOnly.mockRejectedValue(error);
+      repository.attachTxHash.mockRejectedValue(failure);
+
+      await expect(service.fund(request)).rejects.toBe(error);
+
+      expect(deploymentAllowanceService.watch).toHaveBeenCalledWith({ id: wallet.id, address: wallet.address }, expect.objectContaining({ txHash: "MAYBE" }));
+      expect(repository.deletePending).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith({ event: "RESERVATION_FUNDING_HASH_NOT_KEPT", fundingId: "FUNDING_ID", txHash: "MAYBE", error: failure });
+    });
+
     it("keeps the invoice pending with no hash when the signer cannot tell and gave none", async () => {
       const { service, request, managedUserWalletService, repository } = setup();
       const error = new TxOutcomeUnknownError();

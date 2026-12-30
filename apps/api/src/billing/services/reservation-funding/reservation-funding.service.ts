@@ -191,7 +191,7 @@ export class ReservationFundingService {
       if (!isUnknownTxOutcome(error)) {
         await this.reservationFundingRepository.deletePending(funding.id);
       } else if (error.txHash) {
-        await this.reservationFundingRepository.attachTxHash(funding.id, error.txHash);
+        await this.#keepUndecidedHash(funding.id, error.txHash);
         await watch(error.txHash);
       }
 
@@ -204,6 +204,15 @@ export class ReservationFundingService {
     }
 
     return tx;
+  }
+
+  /** Never throws, so the caller still learns the grant may land and keeps the wallet held until it cannot. */
+  async #keepUndecidedHash(fundingId: string, txHash: string): Promise<void> {
+    try {
+      await this.reservationFundingRepository.attachTxHash(fundingId, txHash);
+    } catch (error) {
+      this.logger.error({ event: "RESERVATION_FUNDING_HASH_NOT_KEPT", fundingId, txHash, error });
+    }
   }
 
   async #outcomeOf({ txHash, createdAt }: ReservationFundingOutput): Promise<"landed" | "not_landed" | "undecided"> {

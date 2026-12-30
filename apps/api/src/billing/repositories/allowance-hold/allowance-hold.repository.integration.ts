@@ -52,13 +52,44 @@ describe(AllowanceHoldRepository.name, () => {
     expect(await repository.acquire({ walletId, kind: "deposit", ttlMs })).toEqual(expect.any(String));
   });
 
-  it("keeps an extended grant past its first expiry", async () => {
+  it("moves the expiry of a grant that still holds the wallet", async () => {
+    const { repository, walletId } = setup();
+    const grant = await repository.acquire({ walletId, kind: "grant", ttlMs });
+    const [{ expiresAt: firstExpiry }] = await findHolds(walletId);
+
+    expect(await repository.extend({ id: grant!, walletId, ttlMs: ttlMs * 2 })).toBe(true);
+
+    const [{ expiresAt }] = await findHolds(walletId);
+    expect(expiresAt.getTime() - firstExpiry.getTime()).toBeGreaterThanOrEqual(ttlMs);
+  });
+
+  it("does not revive an expired grant, so a deposit taken since keeps the wallet", async () => {
     const { repository, walletId } = setup();
     const grant = await repository.acquire({ walletId, kind: "grant", ttlMs: -1 });
+    await repository.acquire({ walletId, kind: "deposit", ttlMs });
 
-    await repository.extend(grant!, ttlMs);
+    expect(await repository.extend({ id: grant!, walletId, ttlMs })).toBe(false);
 
-    expect(await repository.acquire({ walletId, kind: "deposit", ttlMs })).toBeUndefined();
+    expect(await repository.acquire({ walletId, kind: "deposit", ttlMs })).toEqual(expect.any(String));
+  });
+
+  it("does not revive a released grant", async () => {
+    const { repository, walletId } = setup();
+    const grant = await repository.acquire({ walletId, kind: "grant", ttlMs });
+    await repository.release(grant!);
+
+    expect(await repository.extend({ id: grant!, walletId, ttlMs })).toBe(false);
+  });
+
+  it("extends only the hold it is given", async () => {
+    const { repository, walletId } = setup();
+    const deposit = await repository.acquire({ walletId, kind: "deposit", ttlMs });
+    const grant = await repository.acquire({ walletId, kind: "grant", ttlMs });
+    const before = (await findHolds(walletId)).find(({ id }) => id === deposit);
+
+    await repository.extend({ id: grant!, walletId, ttlMs: ttlMs * 2 });
+
+    expect((await findHolds(walletId)).find(({ id }) => id === deposit)).toEqual(before);
   });
 
   it("takes a grant over a running deposit and reports the deposit until it is released", async () => {
