@@ -2,6 +2,7 @@ import { addSeconds } from "date-fns";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
+import { AllowanceHoldService } from "@src/billing/services/allowance-hold/allowance-hold.service";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
 import { isUnknownTxOutcome } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
@@ -32,14 +33,27 @@ export class DeploymentAllowanceService {
     private readonly managedSignerService: ManagedSignerService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly allowanceHoldService: AllowanceHoldService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: DeploymentAllowanceService.name });
   }
 
   /** A write the chain may still land is watched by its hash before the error reaches the caller; `redo` writes it again if it never lands, for a caller that does not retry it itself. */
-  async adjust(wallet: AllowanceWallet, delta: number, { round = 0, redo = false } = {}): Promise<AllowanceAdjustment> {
-    const read = await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet);
+  async adjust(wallet: AllowanceWallet, delta: number, options: { round?: number; redo?: boolean } = {}): Promise<AllowanceAdjustment> {
+    return await this.allowanceHoldService.whileGranting(wallet.id, async settledAt => {
+      const read = await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet, { settledAt });
+
+      return await this.#grantAdjusted(wallet, read, delta, options);
+    });
+  }
+
+  async #grantAdjusted(
+    wallet: AllowanceWallet,
+    read: { limit: number; height: number },
+    delta: number,
+    { round = 0, redo = false }: { round?: number; redo?: boolean }
+  ): Promise<AllowanceAdjustment> {
     const nextLimit = Math.max(0, read.limit + delta);
     const sentAt = new Date().toISOString();
     const watchFor = (txHash: string) =>

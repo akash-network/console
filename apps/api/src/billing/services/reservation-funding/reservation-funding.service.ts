@@ -4,6 +4,7 @@ import { inject, singleton } from "tsyringe";
 
 import { ReservationRepository } from "@src/billing/repositories/reservation/reservation.repository";
 import { type ReservationFundingOutput, ReservationFundingRepository } from "@src/billing/repositories/reservation-funding/reservation-funding.repository";
+import { AllowanceHoldService } from "@src/billing/services/allowance-hold/allowance-hold.service";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { DeploymentAllowanceService } from "@src/billing/services/deployment-allowance/deployment-allowance.service";
@@ -42,6 +43,7 @@ export class ReservationFundingService {
     private readonly managedSignerService: ManagedSignerService,
     private readonly txPresenceService: TxPresenceService,
     private readonly deploymentAllowanceService: DeploymentAllowanceService,
+    private readonly allowanceHoldService: AllowanceHoldService,
     private readonly billingConfigService: BillingConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -65,20 +67,23 @@ export class ReservationFundingService {
       return earlier;
     }
 
-    const funding = await this.reservationFundingRepository.createPending({
-      reservationId: reservation.id,
-      stripeInvoiceId: request.stripeInvoiceId,
-      address: wallet.address,
-      amountCents: request.amountCents,
-      fundedBy: request.fundedBy
+    const { funding, tx } = await this.allowanceHoldService.whileGranting(wallet.id, async settledAt => {
+      const funding = await this.reservationFundingRepository.createPending({
+        reservationId: reservation.id,
+        stripeInvoiceId: request.stripeInvoiceId,
+        address: wallet.address,
+        amountCents: request.amountCents,
+        fundedBy: request.fundedBy
+      });
+
+      if (!funding) {
+        throw createError(409, "This invoice is being funded by another request");
+      }
+
+      const read = await this.#readLimit(funding, wallet, settledAt);
+
+      return { funding, tx: await this.#grant(funding, { id: wallet.id, address: wallet.address }, read) };
     });
-
-    if (!funding) {
-      throw createError(409, "This invoice is being funded by another request");
-    }
-
-    const read = await this.#readLimit(funding, wallet);
-    const tx = await this.#grant(funding, { id: wallet.id, address: wallet.address }, read);
 
     if (tx && tx.code !== COSMOS_TX_CODE_OK) {
       await this.reservationFundingRepository.deletePending(funding.id);
@@ -158,9 +163,9 @@ export class ReservationFundingService {
     }
   }
 
-  async #readLimit(funding: ReservationFundingOutput, wallet: { address: string }) {
+  async #readLimit(funding: ReservationFundingOutput, wallet: { address: string }, settledAt: Date | undefined) {
     try {
-      return await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet);
+      return await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet, { settledAt });
     } catch (error) {
       await this.reservationFundingRepository.deletePending(funding.id);
       throw error;

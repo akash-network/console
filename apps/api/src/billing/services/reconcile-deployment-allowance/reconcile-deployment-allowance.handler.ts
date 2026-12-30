@@ -108,6 +108,8 @@ export class ReconcileDeploymentAllowanceHandler implements JobHandler<Reconcile
     const shortfall = Math.max(0, -(previousLimit + adjustment));
 
     this.#logger.info({ event: "DEPLOYMENT_ALLOWANCE_RESTORED", ...this.#describe(check), adjustment, previousLimit, nextLimit, shortfall });
+
+    if (shortfall > 0) this.#logger.error({ event: "DEPLOYMENT_ALLOWANCE_SHORTFALL", ...this.#describe(check), adjustment, shortfall });
   }
 
   async #checkAgain(check: AllowanceCheck): Promise<void> {

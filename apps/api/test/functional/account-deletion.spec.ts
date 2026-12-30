@@ -371,7 +371,7 @@ describe("Account deletion", () => {
         .get(uri => uri.includes("/cosmos/authz/v1beta1/grants") && uri.includes(address))
         .reply(200, createDeploymentGrantResponseSeed({ grantee: address, amount: "50000000", grantType: "/akash.escrow.v1.DepositAuthorization" }))
         .get("/cosmos/base/tendermint/v1beta1/blocks/latest")
-        .reply(200, { block: { header: { height: "1000" } } });
+        .reply(200, () => ({ block: { header: { height: "1000", time: new Date().toISOString() } } }));
       nock(container.resolve(BILLING_CONFIG).TX_SIGNER_BASE_URL)
         .persist()
         .post("/v1/tx/funding", body => {

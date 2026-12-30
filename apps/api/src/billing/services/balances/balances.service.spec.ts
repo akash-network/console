@@ -1,10 +1,11 @@
 import type { AuthzHttpService, DeploymentHttpService } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { addMilliseconds } from "date-fns";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfig } from "@src/billing/providers";
 import type { UserWalletInput, UserWalletRepository } from "@src/billing/repositories";
-import { BalancesService } from "@src/billing/services/balances/balances.service";
+import { BalancesService, MAX_RECENT_BLOCK_WAIT_MS, RECENT_BLOCK_POLL_INTERVAL_MS } from "@src/billing/services/balances/balances.service";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import type { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
 import type { StatsService } from "@src/dashboard/services/stats/stats.service";
@@ -101,7 +102,7 @@ describe(BalancesService.name, () => {
     it("reads the deployment limit pinned to the latest height and returns both", async () => {
       const { service, txManagerService, authzHttpService, blockHttpService } = setup({ denom: "uact" });
       txManagerService.getFundingWalletAddress.mockResolvedValue("akash1funding");
-      blockHttpService.getFreshCurrentHeight.mockResolvedValue(1234);
+      blockHttpService.getLatestBlock.mockResolvedValue({ height: 1234, time: undefined });
       authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee.mockResolvedValue({
         authorization: {
           "@type": "/akash.escrow.v1.DepositAuthorization",
@@ -121,10 +122,51 @@ describe(BalancesService.name, () => {
 
     it("reads a limit of zero when the wallet holds no deposit grant at that height", async () => {
       const { service, authzHttpService, blockHttpService } = setup({ denom: "uact" });
-      blockHttpService.getFreshCurrentHeight.mockResolvedValue(1234);
+      blockHttpService.getLatestBlock.mockResolvedValue({ height: 1234, time: undefined });
       authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee.mockResolvedValue(undefined);
 
       expect(await service.retrieveDeploymentLimitAtLatestHeight({ address: "akash1grantee" })).toEqual({ limit: 0, height: 1234 });
+    });
+  });
+
+  describe("retrieveDeploymentLimitAtLatestHeight after a change that just settled", () => {
+    const settledAt = new Date("2026-12-30T12:00:00.000Z");
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reads at the first block later than the change", async () => {
+      vi.useFakeTimers();
+      const { service, authzHttpService, blockHttpService } = setup({ denom: "uact" });
+      blockHttpService.getLatestBlock
+        .mockResolvedValueOnce({ height: 10, time: undefined })
+        .mockResolvedValueOnce({ height: 11, time: settledAt })
+        .mockResolvedValueOnce({ height: 12, time: addMilliseconds(settledAt, 1) });
+
+      const result = service.retrieveDeploymentLimitAtLatestHeight({ address: "akash1grantee" }, { settledAt });
+      await vi.advanceTimersByTimeAsync(2 * RECENT_BLOCK_POLL_INTERVAL_MS);
+
+      expect(await result).toEqual({ limit: 0, height: 12 });
+      expect(authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails without reading when no such block comes in time", async () => {
+      vi.useFakeTimers();
+      const { service, authzHttpService, blockHttpService } = setup({ denom: "uact" });
+      blockHttpService.getLatestBlock.mockResolvedValue({ height: 11, time: settledAt });
+      const settled = vi.fn();
+
+      const result = service.retrieveDeploymentLimitAtLatestHeight({ address: "akash1grantee" }, { settledAt }).catch(error => {
+        settled();
+        return error;
+      });
+      await vi.advanceTimersByTimeAsync(MAX_RECENT_BLOCK_WAIT_MS - RECENT_BLOCK_POLL_INTERVAL_MS);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(RECENT_BLOCK_POLL_INTERVAL_MS);
+
+      expect(await result).toMatchObject({ status: 503, message: "The chain has not produced a recent enough block to read the allowance from" });
+      expect(authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee).not.toHaveBeenCalled();
     });
   });
 

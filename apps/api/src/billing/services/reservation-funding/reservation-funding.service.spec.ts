@@ -17,6 +17,7 @@ import type { TxPresenceService } from "@src/chain/services/tx-presence/tx-prese
 import type { CreateLogger } from "@src/core";
 import { ReservationFundingService } from "./reservation-funding.service";
 
+import { mockAllowanceHoldService } from "@test/mocks/allowance-hold-service.mock";
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 
@@ -293,6 +294,16 @@ describe(ReservationFundingService.name, () => {
       expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
     });
 
+    it("reads the allowance under the wallet's hold, past the last change that settled before it", async () => {
+      const settledAt = faker.date.recent();
+      const { service, request, wallet, balancesService, allowanceHoldService } = setup({ settledAt });
+
+      await service.fund(request);
+
+      expect(allowanceHoldService.whileGranting).toHaveBeenCalledWith(wallet.id, expect.any(Function));
+      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).toHaveBeenCalledWith(wallet, { settledAt });
+    });
+
     it("releases the invoice when the deployment limit cannot be read", async () => {
       const { service, request, balancesService, repository, managedUserWalletService } = setup();
       const error = new Error("rest unavailable");
@@ -417,7 +428,7 @@ describe(ReservationFundingService.name, () => {
     };
   }
 
-  function setup() {
+  function setup(input: { settledAt?: Date } = {}) {
     const reservationRepository = mock<ReservationRepository>();
     const repository = mock<ReservationFundingRepository>();
     const walletInitializerService = mock<WalletInitializerService>();
@@ -426,6 +437,7 @@ describe(ReservationFundingService.name, () => {
     const managedSignerService = mock<ManagedSignerService>();
     const txPresenceService = mock<TxPresenceService>();
     const deploymentAllowanceService = mock<DeploymentAllowanceService>();
+    const allowanceHoldService = mockAllowanceHoldService({ settledAt: input.settledAt });
     const billingConfigService = mockConfigService<BillingConfigService>({ TX_SIGNER_REQUEST_TIMEOUT_MS: 180_000, FEE_ALLOWANCE_REFILL_AMOUNT: 5_000 });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
@@ -463,12 +475,14 @@ describe(ReservationFundingService.name, () => {
       managedSignerService,
       txPresenceService,
       deploymentAllowanceService,
+      allowanceHoldService,
       billingConfigService,
       createLogger
     );
 
     return {
       service,
+      allowanceHoldService,
       request,
       reservation,
       wallet,

@@ -1,27 +1,38 @@
 import { faker } from "@faker-js/faker";
+import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { SyncAffiliateCommissionHandler } from "@src/affiliate/services/affiliate-commission/sync-affiliate-commission.handler";
+import type { AccountDepositMessage } from "@src/billing/lib/spending-messages/spending-messages";
 import { type StripeTransactionOutput, StripeTransactionRepository } from "@src/billing/repositories";
 import { PaymentCreditRepository } from "@src/billing/repositories/payment-credit/payment-credit.repository";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
 import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
+import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentAllowance } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.job";
+import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
+import { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc-message.service";
 import { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { TxPresenceService } from "@src/chain/services/tx-presence/tx-presence.service";
 import { JOB_NAME } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { PAYMENT_CREDIT_UNDECIDED_ERROR_CODE, PaymentCreditService } from "./payment-credit.service";
 
+import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { seedPersonalOrganizationIdOf, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { deleteQueuedJobs, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 
 const CHECK = ReconcileDeploymentAllowance[JOB_NAME];
 
-const jobWorkers = useJobWorkers(() => [container.resolve(ReconcileDeploymentAllowanceHandler), container.resolve(SyncAffiliateCommissionHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(ReconcileDeploymentAllowanceHandler),
+  container.resolve(SyncAffiliateCommissionHandler),
+  container.resolve(ReconcileDeploymentDepositHandler)
+]);
 
 describe(PaymentCreditService.name, () => {
   const paidCents = 100_00;
@@ -127,6 +138,54 @@ describe(PaymentCreditService.name, () => {
     });
   });
 
+  describe("when a deployment deposit overlaps the credit", () => {
+    const deposited = 120_000_000;
+
+    it("holds back a deposit that starts while the credit is being granted, so both count", async () => {
+      const { chain, fakes, settle, deposit } = await setup();
+      const granting = pauseOnce(fakes.grant);
+
+      const settled = settle();
+      await granting.started;
+      const landed = deposit(deposited);
+      await delay(300);
+      granting.resume();
+      await Promise.all([settled, landed]);
+
+      expect(chain.limit).toBe(initialLimit + (paidCents + bonusCents) * 10000 - deposited);
+    });
+
+    it("waits for a deposit already being signed before it reads the allowance, so both count", async () => {
+      const { chain, fakes, settle, deposit } = await setup();
+      const signing = pauseOnce(fakes.signDerived);
+      const granting = pauseOnce(fakes.grant);
+
+      const landed = deposit(deposited);
+      await signing.started;
+      const settled = settle();
+      await delay(300);
+      signing.resume();
+      await landed;
+      granting.resume();
+      await settled;
+
+      expect(chain.limit).toBe(initialLimit + (paidCents + bonusCents) * 10000 - deposited);
+    });
+  });
+
+  function pauseOnce(spy: MockInstance<(...args: any[]) => Promise<any>>) {
+    const run = spy.getMockImplementation()!;
+    const started = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
+    spy.mockImplementationOnce(async (...args) => {
+      started.resolve();
+      await resumed.promise;
+      return await run(...args);
+    });
+
+    return { started: started.promise, resume: () => resumed.resolve() };
+  }
+
   type ChainFakes = Awaited<ReturnType<typeof setup>>["fakes"];
 
   async function findTransactionStatus(transactionId: string) {
@@ -159,7 +218,20 @@ describe(PaymentCreditService.name, () => {
         chain.limit = limit;
         return { code: 0, hash: "GRANT_HASH", rawLog: "" };
       }),
+      signDerived: vi.spyOn(container.resolve(TxManagerService), "signAndBroadcastWithDerivedWallet").mockImplementation(async (_walletId, [message]) => {
+        chain.limit -= Number((message as AccountDepositMessage).value.deposit!.amount!.amount);
+        return { code: 0, hash: "DEPOSIT_HASH", rawLog: "" };
+      }),
       findTx: vi.spyOn(container.resolve(TxPresenceService), "findTx").mockResolvedValue(null)
+    };
+    vi.spyOn(container.resolve(TxManagerService), "getFundingWalletAddress").mockResolvedValue(createAkashAddress());
+
+    const deposit = (amount: number) => {
+      const owner = wallet.address!;
+      const dseq = faker.number.int({ min: 1, max: 1_000_000 });
+      const message = container.resolve(RpcMessageService).getDepositDeploymentMsg({ dseq, amount, denom: "uact", owner, signer: owner });
+
+      return container.resolve(ManagedSignerService).executeDerivedTx(wallet.id, [message]);
     };
 
     const settlePurchase = (purchase: StripeTransactionOutput) =>
@@ -179,6 +251,6 @@ describe(PaymentCreditService.name, () => {
     const settle = () => settlePurchase(transaction);
     const findCredit = () => container.resolve(PaymentCreditRepository).findByTransactionId(transaction.id);
 
-    return { chain, wallet, fakes, transaction, settle, findCredit, createPurchase, settlePurchase };
+    return { chain, wallet, fakes, transaction, settle, deposit, findCredit, createPurchase, settlePurchase };
   }
 });

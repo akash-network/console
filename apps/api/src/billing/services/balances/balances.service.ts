@@ -1,5 +1,7 @@
 import { AuthzHttpService, DeploymentHttpService, DeploymentInfo, type ExactDepositDeploymentGrant } from "@akashnetwork/http-sdk";
 import { Trace } from "@akashnetwork/instrumentation";
+import { secondsToMilliseconds } from "date-fns";
+import createError from "http-errors";
 import { singleton } from "tsyringe";
 
 import type { GetBalancesResponseOutput } from "@src/billing/http-schemas/balance.schema";
@@ -11,6 +13,11 @@ import { Memoize } from "@src/caching/helpers";
 import { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
 import { StatsService } from "@src/dashboard/services/stats/stats.service";
 import { averageBlockTime } from "@src/utils/constants";
+
+/** Several blocks long, so only a chain or node that stopped moving exceeds it. */
+export const MAX_RECENT_BLOCK_WAIT_MS = secondsToMilliseconds(60);
+
+export const RECENT_BLOCK_POLL_INTERVAL_MS = 1_000;
 
 @singleton()
 export class BalancesService {
@@ -79,13 +86,29 @@ export class BalancesService {
     return this.#deploymentLimitOf(await this.authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee(fundingWalletAddress, userWallet.address!));
   }
 
-  /** The height is where a write based on this limit starts overwriting what lands after it. */
+  /** The height is where a write based on this limit starts overwriting what lands after it; `settledAt` makes it wait for a block later than that. */
   @Trace()
-  async retrieveDeploymentLimitAtLatestHeight(userWallet: Pick<UserWalletOutput, "address">): Promise<{ limit: number; height: number }> {
-    const [fundingWalletAddress, height] = await Promise.all([this.txManagerService.getFundingWalletAddress(), this.blockHttpService.getFreshCurrentHeight()]);
+  async retrieveDeploymentLimitAtLatestHeight(
+    userWallet: Pick<UserWalletOutput, "address">,
+    { settledAt }: { settledAt?: Date } = {}
+  ): Promise<{ limit: number; height: number }> {
+    const [fundingWalletAddress, height] = await Promise.all([this.txManagerService.getFundingWalletAddress(), this.#findHeightLaterThan(settledAt)]);
     const grant = await this.authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee(fundingWalletAddress, userWallet.address!, { height });
 
     return { limit: this.#deploymentLimitOf(grant), height };
+  }
+
+  async #findHeightLaterThan(settledAt: Date | undefined): Promise<number> {
+    const deadline = Date.now() + MAX_RECENT_BLOCK_WAIT_MS;
+
+    for (;;) {
+      const { height, time } = await this.blockHttpService.getLatestBlock();
+      if (!settledAt || (time && time > settledAt)) return height;
+
+      if (Date.now() >= deadline) throw createError(503, "The chain has not produced a recent enough block to read the allowance from");
+
+      await new Promise(resolve => setTimeout(resolve, RECENT_BLOCK_POLL_INTERVAL_MS));
+    }
   }
 
   #deploymentLimitOf(grant: ExactDepositDeploymentGrant | undefined): number {

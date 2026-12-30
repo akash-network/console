@@ -19,15 +19,19 @@ export class BlockHttpService {
   }
 
   async getFreshCurrentHeight(): Promise<number> {
-    const { sdkBlock, block } = await this.#chainSdk.cosmos.base.tendermint.v1beta1.getLatestBlock();
-    const height = (sdkBlock ?? block)?.header?.height;
+    return (await this.getLatestBlock()).height;
+  }
 
-    if (!height) {
+  async getLatestBlock(): Promise<{ height: number; time: Date | undefined }> {
+    const { sdkBlock, block } = await this.#chainSdk.cosmos.base.tendermint.v1beta1.getLatestBlock();
+    const header = (sdkBlock ?? block)?.header;
+
+    if (!header?.height) {
       throw new HTTPException(502, {
         message: "Latest block response carried no usable header height"
       });
     }
 
-    return Number(height);
+    return { height: Number(header.height), time: header.time };
   }
 }

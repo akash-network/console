@@ -1247,6 +1247,13 @@
       "when": 1797971129958,
       "tag": "0177_deleted_trial_browser_id",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1798656294973,
+      "tag": "0178_allowance_holds",
+      "breakpoints": true
     }
   ]
 }
