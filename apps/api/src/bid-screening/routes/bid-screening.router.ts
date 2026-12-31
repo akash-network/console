@@ -1,5 +1,4 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
-import type { TypedResponse } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { container } from "tsyringe";
@@ -52,6 +51,9 @@ const postBidScreeningRoute = createRoute({
     },
     400: {
       description: "Invalid request body"
+    },
+    "4XX": {
+      description: "Provider inventory rejected the screening request"
     },
     503: {
       description: "Provider screening is unavailable"
@@ -126,22 +128,17 @@ export async function forwardBidScreeningRequest(
 bidScreeningRouter.openapi(postBidScreeningRoute, async function routePostBidScreening(c) {
   const { PROVIDER_INVENTORY_API_URL } = container.resolve(BID_SCREENING_CONFIG);
   const allowedAuditors = container.resolve(BillingConfigService).get("MANAGED_WALLET_LEASE_ALLOWED_AUDITORS");
-  const upstream = await forwardBidScreeningRequest(c.req.valid("json"), c.req.raw.signal, {
+  const request = c.req.valid("json");
+  const upstream = await forwardBidScreeningRequest(request, c.req.raw.signal, {
     providerInventoryApiUrl: PROVIDER_INVENTORY_API_URL,
     managedWalletAllowedAuditors: allowedAuditors,
     fetch: globalThis.fetch
   });
 
-  const request = c.req.valid("json");
-  if (!upstream.ok) return upstream as unknown as TypedResponse<BidScreeningResponse, 200, "json">;
-  const gpuAsks = findGpuAsks(request);
+  if (!upstream.ok) return upstream;
 
-  if (!gpuAsks.length) {
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" }
-    }) as unknown as TypedResponse<BidScreeningResponse, 200, "json">;
-  }
+  const gpuAsks = findGpuAsks(request);
+  if (!gpuAsks.length) return upstream;
 
   const screening = await upstream.json();
   const userId = container.resolve(AuthService).safeCurrentUser?.id;

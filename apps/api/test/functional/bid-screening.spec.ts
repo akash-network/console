@@ -33,6 +33,17 @@ describe("Bid screening API", () => {
   });
 
   describe("POST /v1/bid-screening", () => {
+    it("returns provider inventory validation errors before processing GPU demand", async () => {
+      const problem = { error: "invalid_requirements", message: "Provider requirements are invalid" };
+      nock(PROVIDER_INVENTORY_API_URL).post("/v1/bid-screening").reply(422, problem, { "Content-Type": "application/problem+json" });
+
+      const response = await screenProviders({ body: aGpuRequest("vendor/nvidia/model/a100") });
+
+      expect(response.status).toBe(422);
+      expect(response.headers.get("content-type")).toBe("application/problem+json");
+      expect(await response.json()).toEqual(problem);
+    });
+
     it("answers 503 when provider inventory cannot be reached", async () => {
       nock(PROVIDER_INVENTORY_API_URL).post("/v1/bid-screening").replyWithError("connection refused");
 
