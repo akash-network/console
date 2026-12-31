@@ -1,5 +1,6 @@
 import { DepositAuthorization, MsgAccountDeposit, MsgCreateCertificate, MsgMintACT, Scope } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCreateDeployment, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCreateDeployment, MsgPauseGroup, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { BasicAllowance, type Coin, MsgGrant, MsgGrantAllowance, MsgRevoke, MsgRevokeAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { describe, expect, it } from "vitest";
@@ -31,25 +32,31 @@ describe(TxPolicyService.name, () => {
       expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).toThrow(/may not be signed by this wallet/);
     });
 
-    it("accepts resuming a group of a deployment the signing wallet owns", () => {
-      const { service } = setup();
-      const message = encodeObject(`/${MsgStartGroup.$type}`, MsgStartGroup.fromPartial({ id: { owner: SIGNER_ADDRESS, dseq: 1, gseq: 1 } }));
+    describe.each([
+      { action: "pausing a group", type: MsgPauseGroup },
+      { action: "resuming a group", type: MsgStartGroup },
+      { action: "closing a lease", type: MsgCloseLease }
+    ])("when asked to sign $action", ({ type }) => {
+      it("accepts it for a deployment the signing wallet owns", () => {
+        const { service } = setup();
+        const message = encodeObject(`/${type.$type}`, type.fromPartial({ id: { owner: SIGNER_ADDRESS, dseq: 1, gseq: 1 } }));
 
-      expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).not.toThrow();
-    });
+        expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).not.toThrow();
+      });
 
-    it("rejects resuming a group of a deployment owned by another account", () => {
-      const { service } = setup();
-      const message = encodeObject(`/${MsgStartGroup.$type}`, MsgStartGroup.fromPartial({ id: { owner: OTHER_ADDRESS, dseq: 1, gseq: 1 } }));
+      it("rejects it for a deployment owned by another account", () => {
+        const { service } = setup();
+        const message = encodeObject(`/${type.$type}`, type.fromPartial({ id: { owner: OTHER_ADDRESS, dseq: 1, gseq: 1 } }));
 
-      expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).toThrow(/may not be signed by this wallet/);
-    });
+        expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).toThrow(/may not be signed by this wallet/);
+      });
 
-    it("rejects resuming a group that names no deployment", () => {
-      const { service } = setup();
-      const message = encodeObject(`/${MsgStartGroup.$type}`, MsgStartGroup.fromPartial({}));
+      it("rejects it when it names no deployment", () => {
+        const { service } = setup();
+        const message = encodeObject(`/${type.$type}`, type.fromPartial({}));
 
-      expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).toThrow(/may not be signed by this wallet/);
+        expect(() => service.assertActingOnBehalfOf([message], SIGNER_ADDRESS)).toThrow(/may not be signed by this wallet/);
+      });
     });
 
     it("rejects a certificate issued for another account", () => {

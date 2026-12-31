@@ -1,6 +1,12 @@
 import { DepositAuthorization, MsgAccountDeposit, MsgCreateCertificate, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import {
+  MsgCloseDeployment,
+  MsgCreateDeployment,
+  MsgPauseGroup,
+  MsgStartGroup,
+  MsgUpdateDeployment
+} from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease, MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { BasicAllowance, type Coin, MsgGrant, MsgGrantAllowance, MsgRevoke, MsgRevokeAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { Forbidden } from "http-errors";
@@ -29,8 +35,10 @@ const ACTOR_ADDRESS_READERS = {
   [`/${MsgCreateDeployment.$type}` as const]: readActorAddresses((m: MsgCreateDeployment) => [m.id?.owner]),
   [`/${MsgUpdateDeployment.$type}` as const]: readActorAddresses((m: MsgUpdateDeployment) => [m.id?.owner]),
   [`/${MsgCloseDeployment.$type}` as const]: readActorAddresses((m: MsgCloseDeployment) => [m.id?.owner]),
+  [`/${MsgPauseGroup.$type}` as const]: readActorAddresses((m: MsgPauseGroup) => [m.id?.owner]),
   [`/${MsgStartGroup.$type}` as const]: readActorAddresses((m: MsgStartGroup) => [m.id?.owner]),
   [`/${MsgCreateLease.$type}` as const]: readActorAddresses((m: MsgCreateLease) => [m.bidId?.owner]),
+  [`/${MsgCloseLease.$type}` as const]: readActorAddresses((m: MsgCloseLease) => [m.id?.owner]),
   [`/${MsgCreateCertificate.$type}` as const]: readActorAddresses((m: MsgCreateCertificate) => [m.owner]),
   [`/${MsgAccountDeposit.$type}` as const]: readActorAddresses((m: MsgAccountDeposit) => [m.signer, readEscrowAccountOwner(m.id?.xid)]),
   [`/${MsgGrantAllowance.$type}` as const]: readActorAddresses((m: MsgGrantAllowance) => [m.granter]),
