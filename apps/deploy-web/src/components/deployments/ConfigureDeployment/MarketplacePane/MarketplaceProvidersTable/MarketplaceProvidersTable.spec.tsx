@@ -51,6 +51,26 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(screen.queryByText("Auditor-attested L2")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["snapshot_not_posted", "No provider-signed inventory snapshot is posted"],
+    ["snapshot_suspended", "Provider-signed inventory snapshot is suspended"],
+    ["snapshot_stale", "Provider-signed inventory snapshot is stale"]
+  ] as const)("shows a single %s reason without an expansion control", (code, message) => {
+    const failure = { code };
+    setup({
+      providers: [verifiedOffer()],
+      verificationEnabled: true,
+      exclusions: [{ ...verificationExclusion(), firstFailure: failure, failures: [failure] }]
+    });
+    expect(screen.getByText(": " + message)).toBeInTheDocument();
+    expect(screen.queryByText(/view all .* reasons/i)).not.toBeInTheDocument();
+  });
+
+  it("hides exclusions when verification is disabled", () => {
+    setup({ providers: [verifiedOffer()], verificationEnabled: false, exclusions: [verificationExclusion()] });
+    expect(screen.queryByLabelText("Providers excluded by verification policy")).not.toBeInTheDocument();
+  });
+
   it("shows the first exclusion reason and provides the full failure set", async () => {
     setup({ providers: [verifiedOffer()], verificationEnabled: true, exclusions: [verificationExclusion()] });
 
