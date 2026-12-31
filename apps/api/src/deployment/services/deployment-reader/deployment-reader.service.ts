@@ -223,7 +223,7 @@ export class DeploymentReaderService {
   public async findConfirmedOnChain(owner: string, dseq: string): Promise<{ deployment: DeploymentInfo; leases: RpcLease["lease"][] } | null> {
     try {
       const deployment = this.#toFoundInfo(await this.deploymentHttpService.findByOwnerAndDseq(owner, dseq), { owner, dseq });
-      const { leases } = await this.leaseHttpService.list({ owner, dseq });
+      const leases = await this.#loadEveryLease({ owner, dseq });
 
       return { deployment, leases: leases.map(({ lease }) => lease) };
     } catch (error) {
@@ -576,12 +576,12 @@ export class DeploymentReaderService {
   }
 
   /** The chain answers an unpaged read with its first 100 leases and a cursor, so an owner holding more is read page by page. */
-  async #loadEveryActiveLease(owner: string): Promise<RpcLease[]> {
+  async #loadEveryLease(filter: { owner: string; dseq?: string; state?: "active" }): Promise<RpcLease[]> {
     const leases: RpcLease[] = [];
     let key: string | undefined;
 
     do {
-      const response = await this.leaseHttpService.list({ owner, state: "active", pagination: { key, limit: SWEEP_PAGE_SIZE } });
+      const response = await this.leaseHttpService.list({ ...filter, pagination: { key, limit: SWEEP_PAGE_SIZE } });
       leases.push(...response.leases);
       key = response.pagination.next_key ?? undefined;
     } while (key);
@@ -592,7 +592,7 @@ export class DeploymentReaderService {
   /** The index only records whether a lease closed, so when the chain cannot answer, the listed deployments' unclosed leases stand in for its active ones. */
   async #loadActiveLeasesOfListed(owner: string, listedDseqs: Set<string>): Promise<RpcLease[]> {
     try {
-      return (await this.#loadEveryActiveLease(owner)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+      return (await this.#loadEveryLease({ owner, state: "active" })).filter(lease => listedDseqs.has(lease.lease.id.dseq));
     } catch (error) {
       if (!this.shouldFallbackToDatabase(error)) {
         throw error;

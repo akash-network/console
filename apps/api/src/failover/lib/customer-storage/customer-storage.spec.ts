@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { hasCustomerStorage } from "./customer-storage";
 
+const LOG_COLLECTOR_IMAGE = "ghcr.io/akash-network/log-collector:2.25.0";
 const EPHEMERAL = "{ size: 1Gi }";
 const PERSISTENT = "[{ size: 1Gi }, { name: data, size: 10Gi, attributes: { persistent: true, class: beta3 } }]";
 
@@ -20,11 +21,15 @@ describe(hasCustomerStorage.name, () => {
   });
 
   it("does not count the volume Console's own log collector buffers logs in", () => {
-    expect(hasCustomerStorage(sdlOf({ web: EPHEMERAL, "web-log-collector": PERSISTENT }))).toBe(false);
+    expect(hasCustomerStorage(sdlOf({ web: EPHEMERAL, "web-log-collector": PERSISTENT }, { "web-log-collector": LOG_COLLECTOR_IMAGE }))).toBe(false);
   });
 
-  it("counts a customer's service that only looks like a log collector", () => {
-    expect(hasCustomerStorage(sdlOf({ web: EPHEMERAL, "my-log-collector": PERSISTENT }))).toBe(true);
+  it.each([
+    { reason: "reads no service of the deployment", name: "my-log-collector", image: LOG_COLLECTOR_IMAGE },
+    { reason: "runs another image", name: "web-log-collector", image: "nginx" },
+    { reason: "runs an image named like it", name: "web-log-collector", image: "ghcr.io/akash-network/log-collector-fork:1.0.0" }
+  ])("counts a customer's service that looks like a log collector but $reason", ({ name, image }) => {
+    expect(hasCustomerStorage(sdlOf({ web: EPHEMERAL, [name]: PERSISTENT }, { [name]: image }))).toBe(true);
   });
 
   it.each([
@@ -35,13 +40,13 @@ describe(hasCustomerStorage.name, () => {
     expect(hasCustomerStorage(sdl)).toBe(true);
   });
 
-  function sdlOf(storageByService: Record<string, string>) {
+  function sdlOf(storageByService: Record<string, string>, imageByService: Record<string, string> = {}) {
     const names = Object.keys(storageByService);
 
     return [
       'version: "2.0"',
       "services:",
-      ...names.map(name => `  ${name}: { image: nginx }`),
+      ...names.map(name => `  ${name}: { image: "${imageByService[name] ?? "nginx"}" }`),
       "profiles:",
       "  compute:",
       ...names.map(name => `    ${name}: { resources: { cpu: { units: 1 }, memory: { size: 1Gi }, storage: ${storageByService[name]} } }`),

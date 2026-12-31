@@ -31,9 +31,9 @@ type NewFailover = Pick<
 
 type DeploymentKey = { owner: string; dseq: string };
 
-export type EarlierMove = Pick<DeploymentFailoverOutput, "fromProvider" | "fromPrice" | "excludedProviders" | "createdAt">;
+export type EarlierMove = Pick<DeploymentFailoverOutput, "fromProvider" | "fromPrice" | "excludedProviders" | "createdAt" | "finishedAt">;
 
-export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "reason" | "status" | "outcome" | "fromOseq">;
+export type LatestFailover = Pick<DeploymentFailoverOutput, "owner" | "dseq" | "gseq" | "reason" | "status" | "outcome" | "fromProvider" | "fromOseq">;
 
 type FailoverProgress = Partial<
   Pick<DeploymentFailoverOutput, "toProvider" | "toOseq" | "toPrice" | "chosenAt" | "bidsRequestedAt" | "excludedProviders" | "outcome">
@@ -144,10 +144,10 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
   async findLatestOf(deployments: DeploymentKey[]): Promise<LatestFailover[]> {
     if (!deployments.length) return [];
 
-    const { owner, dseq, gseq, reason, status, outcome, fromOseq, createdAt } = this.table;
+    const { owner, dseq, gseq, reason, status, outcome, fromProvider, fromOseq, createdAt } = this.table;
 
     return await this.cursor
-      .selectDistinctOn([owner, dseq, gseq], { owner, dseq, gseq, reason, status, outcome, fromOseq })
+      .selectDistinctOn([owner, dseq, gseq], { owner, dseq, gseq, reason, status, outcome, fromProvider, fromOseq })
       .from(this.table)
       .where(
         inArray(
@@ -169,10 +169,10 @@ export class DeploymentFailoverRepository extends OrgScopedRepository<Table, Dep
 
   /** What each move of the placement started from, oldest first. */
   async findEarlierMovesOf({ owner, dseq, gseq }: DeploymentKey & { gseq: number }): Promise<EarlierMove[]> {
-    const { fromProvider, fromPrice, excludedProviders, createdAt } = this.table;
+    const { fromProvider, fromPrice, excludedProviders, createdAt, finishedAt } = this.table;
 
     return await this.cursor
-      .select({ fromProvider, fromPrice, excludedProviders, createdAt })
+      .select({ fromProvider, fromPrice, excludedProviders, createdAt, finishedAt })
       .from(this.table)
       .where(and(eq(this.table.owner, owner), eq(this.table.dseq, dseq), eq(this.table.gseq, gseq)))
       .orderBy(createdAt);

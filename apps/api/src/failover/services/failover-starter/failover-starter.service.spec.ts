@@ -89,6 +89,16 @@ describe(FailoverStarterService.name, () => {
     expect(repository.start).toHaveBeenCalledWith(expect.objectContaining({ excludedProviders: ["akash1tried", "akash1second"] }));
   });
 
+  it("counts the day of a provider tried on the way from the end of that move", async () => {
+    const { service, repository, subject, lease } = setup({
+      earlierMoves: [earlierMove({ hoursAgo: 30, finishedHoursAgo: 23, fromProvider: "akash1first", excludedProviders: ["akash1tried"] })]
+    });
+
+    await service.start(subject, lease, "lease_lost");
+
+    expect(repository.start).toHaveBeenCalledWith(expect.objectContaining({ excludedProviders: ["akash1tried"] }));
+  });
+
   it("counts the day again for a provider that was tried anew after its first one was over", async () => {
     const { service, repository, subject, lease } = setup({
       earlierMoves: [
@@ -174,10 +184,17 @@ describe(FailoverStarterService.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
-  function earlierMove(input: { hoursAgo: number; amount?: string; denom?: string; fromProvider?: string; excludedProviders?: string[] }): EarlierMove {
-    const { hoursAgo, amount = "10", denom = "uact", fromProvider = "akash1earlier", excludedProviders = [] } = input;
+  function earlierMove(input: {
+    hoursAgo: number;
+    finishedHoursAgo?: number;
+    amount?: string;
+    denom?: string;
+    fromProvider?: string;
+    excludedProviders?: string[];
+  }): EarlierMove {
+    const { hoursAgo, finishedHoursAgo = hoursAgo, amount = "10", denom = "uact", fromProvider = "akash1earlier", excludedProviders = [] } = input;
 
-    return { fromProvider, fromPrice: { denom, amount }, excludedProviders, createdAt: subHours(NOW, hoursAgo) };
+    return { fromProvider, fromPrice: { denom, amount }, excludedProviders, createdAt: subHours(NOW, hoursAgo), finishedAt: subHours(NOW, finishedHoursAgo) };
   }
 
   function setup(input: { earlierMoves?: EarlierMove[]; movesToday?: number; isAlreadyMoving?: boolean; failover?: Partial<DeploymentFailoverOutput> } = {}) {

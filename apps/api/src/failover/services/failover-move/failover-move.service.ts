@@ -74,7 +74,7 @@ export class FailoverMoveService {
     if (!(await this.#isStillWanted(move))) return await this.#stop(move);
 
     const placement = await this.#readPlacement(move);
-    if (!placement) return failover.outcome === "no_provider" ? await this.#finishGivenUp(move, "no_provider") : await this.#callOff(move, "deployment_closed");
+    if (!placement) return await this.#finishClosed(move, "deployment_closed");
     if (placement.liveLease) return await this.#advanceLeased(move, placement.liveLease);
     if (new Date() >= addHours(failover.createdAt, GIVE_UP_AFTER_HOURS)) return await this.#giveUp(move, placement);
     if (placement.groupState === "paused") return await this.#reopenPaused(move);
@@ -112,7 +112,7 @@ export class FailoverMoveService {
     const { failover } = move;
 
     if (isLeaseWith(lease, failover.toProvider, failover.toOseq)) {
-      return this.#hasRunOutOfTries(failover) ? await this.#leaveLease(move, lease) : await this.#deliverTo(move, lease.id);
+      return failover.excludedProviders.includes(lease.id.provider) ? await this.#leaveLease(move, lease) : await this.#deliverOrLeave(move, lease);
     }
 
     if (!isLeaseWith(lease, failover.fromProvider, failover.fromOseq)) return await this.#callOff(move, "leased_elsewhere");
@@ -122,8 +122,13 @@ export class FailoverMoveService {
     return await this.#leaveLease(move, lease);
   }
 
-  #hasRunOutOfTries({ chosenAt, toProvider, excludedProviders }: DeploymentFailoverOutput): boolean {
-    return !chosenAt || new Date() >= addMinutes(chosenAt, MANIFEST_DEADLINE_MINUTES) || excludedProviders.includes(toProvider!);
+  /** Tried once more even past the deadline, so an app that already runs there isn't taken down because an earlier step couldn't record it. */
+  async #deliverOrLeave(move: Move, lease: Lease): Promise<number | undefined> {
+    const nextLookSeconds = await this.#deliverTo(move, lease.id);
+    const { chosenAt } = move.failover;
+    const isPastDeadline = !chosenAt || new Date() >= addMinutes(chosenAt, MANIFEST_DEADLINE_MINUTES);
+
+    return nextLookSeconds !== undefined && isPastDeadline ? await this.#leaveLease(move, lease) : nextLookSeconds;
   }
 
   /** A provider pauses the placement by closing its lease, so one Console chose has just failed it and must not win the next bids too. */
@@ -222,6 +227,10 @@ export class FailoverMoveService {
     return await this.failoverRepository.saveProgress(failover.id, { excludedProviders: [...new Set([...failover.excludedProviders, provider])] });
   }
 
+  async #finishClosed(move: Move, outcome: FailoverOutcome): Promise<undefined> {
+    return move.failover.outcome === "no_provider" ? await this.#finishGivenUp(move, "no_provider") : await this.#callOff(move, outcome);
+  }
+
   /** The outcome is written before the close, so a retry that finds the deployment closed knows Console did it and still tells the owner. */
   async #giveUp(move: Move, { hasOtherLiveLeases }: Placement): Promise<undefined> {
     const { wallet, failover } = move;
@@ -245,10 +254,12 @@ export class FailoverMoveService {
 
   /** Its owner hears about it only when the move already cost the deployment its provider, and a lease the app was never sent to doesn't count as one. */
   async #stop(move: Move): Promise<undefined> {
+    if (move.wallet.abuseLockedAt) return await this.#callOff(move, "turned_off");
+
     const { toProvider, toOseq } = move.failover;
-    const placement = move.wallet.abuseLockedAt ? undefined : await this.#readPlacement(move);
-    const isStillRunning = !!placement?.liveLease && !isLeaseWith(placement.liveLease, toProvider, toOseq);
-    if (!placement || isStillRunning) return await this.#callOff(move, "turned_off");
+    const placement = await this.#readPlacement(move);
+    if (!placement) return await this.#finishClosed(move, "turned_off");
+    if (placement.liveLease && !isLeaseWith(placement.liveLease, toProvider, toOseq)) return await this.#callOff(move, "turned_off");
 
     await this.txService.transaction(async () => {
       const finished = await this.#finish(move, "cancelled", "turned_off");

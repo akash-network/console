@@ -70,14 +70,14 @@ describe(DeploymentFailoverRepository.name, () => {
     const { repository, seed, owner } = await setup();
     const [dseq, otherDseq] = [createDseq(), createDseq()];
     await seed({ dseq, status: "moved", createdAt: subHours(new Date(), 2) });
-    await seed({ dseq, status: "failed", outcome: "no_provider", fromOseq: 3, createdAt: subHours(new Date(), 1) });
-    await seed({ dseq, gseq: 2, status: "cancelled", outcome: "turned_off" });
+    await seed({ dseq, status: "failed", outcome: "no_provider", fromProvider: "akash1first", fromOseq: 3, createdAt: subHours(new Date(), 1) });
+    await seed({ dseq, gseq: 2, status: "cancelled", outcome: "turned_off", fromProvider: "akash1second" });
     await seed({ dseq: otherDseq });
     await seed({ dseq, owner: createAkashAddress() });
 
     expect(await repository.findLatestOf([{ owner, dseq }])).toEqual([
-      { owner, dseq, gseq: 1, reason: "lease_lost", status: "failed", outcome: "no_provider", fromOseq: 3 },
-      { owner, dseq, gseq: 2, reason: "lease_lost", status: "cancelled", outcome: "turned_off", fromOseq: 1 }
+      { owner, dseq, gseq: 1, reason: "lease_lost", status: "failed", outcome: "no_provider", fromProvider: "akash1first", fromOseq: 3 },
+      { owner, dseq, gseq: 2, reason: "lease_lost", status: "cancelled", outcome: "turned_off", fromProvider: "akash1second", fromOseq: 1 }
     ]);
     expect(await repository.findLatestOf([])).toEqual([]);
   });
@@ -154,7 +154,13 @@ describe(DeploymentFailoverRepository.name, () => {
     await seed({ dseq, owner: createAkashAddress() });
 
     expect(await repository.findEarlierMovesOf({ owner, dseq, gseq: 1 })).toEqual(
-      [older, newer].map(({ fromProvider, fromPrice, excludedProviders, createdAt }) => ({ fromProvider, fromPrice, excludedProviders, createdAt }))
+      [older, newer].map(({ fromProvider, fromPrice, excludedProviders, createdAt, finishedAt }) => ({
+        fromProvider,
+        fromPrice,
+        excludedProviders,
+        createdAt,
+        finishedAt
+      }))
     );
   });
 

@@ -37,9 +37,10 @@ export class FailoverWatchlistService {
     });
   }
 
-  /** Those of the deployments that failover is moving or is about to, which have no lease in the meantime. */
+  /** Those of the deployments that failover is moving or is about to; the leases are read first, so a move that starts in between is seen by one of the reads. */
   async findBetweenProviders(deployments: DeploymentKey[]): Promise<Set<string>> {
-    const [moving, watched] = await Promise.all([this.failoverRepository.findAllMoving(), this.findLeases()]);
+    const watched = await this.findLeases();
+    const moving = await this.failoverRepository.findAllMoving();
     const candidates = new Set(deployments.map(keyOf));
 
     return new Set([...moving, ...watched.map(({ lease }) => lease)].map(keyOf).filter(key => candidates.has(key)));

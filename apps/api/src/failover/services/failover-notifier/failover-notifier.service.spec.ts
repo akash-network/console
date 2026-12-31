@@ -35,7 +35,7 @@ describe(FailoverNotifierService.name, () => {
             deploymentName: "my app",
             reason: "provider_offline",
             dnsChanges: [{ domain: "a.example.com", toHost: "x.new.net", state: "manual" }],
-            deploymentUrl: `https://console.example.com/deployments/${failover.dseq}`
+            deploymentUrl: `https://console.example.com/deployments/${failover.dseq}?org=${failover.organizationId}`
           }
         },
         { singletonKey: `notification.deploymentFailover.${failover.id}.${userId}` }

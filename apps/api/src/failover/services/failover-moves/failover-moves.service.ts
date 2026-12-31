@@ -6,7 +6,11 @@ import { inject, singleton } from "tsyringe";
 import { AuthService } from "@src/auth/services/auth.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { DeploymentFailoverMovesResponse } from "@src/failover/http-schemas/deployment-failover.schema";
-import { type DeploymentFailoverOutput, DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
+import {
+  type DeploymentFailoverOutput,
+  DeploymentFailoverRepository,
+  type LatestFailover
+} from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import {
   assertEligible,
   DeploymentFailoverService,
@@ -56,7 +60,7 @@ export class FailoverMovesService {
     assertEligible(wallet, setting);
     assert(wallet.organizationId, 404, "Deployment not found");
 
-    const held = await this.#findHeldByData(deployment, await this.#findHistory(deployment));
+    const held = await this.#findHeldByData(deployment);
     if (!held.length) {
       throw createError(409, "This deployment isn't waiting on an offline provider for its data", { errorCode: FAILOVER_NOT_HELD_BY_DATA_ERROR_CODE });
     }
@@ -76,29 +80,27 @@ export class FailoverMovesService {
     return await this.#describe(deployment);
   }
 
-  async #findHistory({ wallet, setting }: OwnedDeployment): Promise<DeploymentFailoverOutput[]> {
-    return await this.failoverRepository.findHistoryOf({ owner: wallet.address, dseq: setting.dseq }, LISTED_MOVES);
-  }
-
   async #describe(deployment: OwnedDeployment): Promise<FailoverMoves> {
-    const history = await this.#findHistory(deployment);
-    const isEligible = failoverEligibilityOf(deployment.wallet, deployment.setting) === "eligible";
+    const { wallet, setting } = deployment;
+    const history = await this.failoverRepository.findHistoryOf({ owner: wallet.address, dseq: setting.dseq }, LISTED_MOVES);
+    const isEligible = failoverEligibilityOf(wallet, setting) === "eligible";
 
-    const canMoveWithoutData = isEligible && (await this.#findHeldByData(deployment, history)).length > 0;
+    const canMoveWithoutData = isEligible && (await this.#findHeldByData(deployment)).length > 0;
 
     return { canMoveWithoutData, moves: history.map(toMove) };
   }
 
-  async #findHeldByData({ leases }: OwnedDeployment, history: DeploymentFailoverOutput[]): Promise<Lease[]> {
-    const leftBehind = leases.filter(lease => isLeftBehindForData(lease, history));
+  async #findHeldByData({ wallet, setting, leases }: OwnedDeployment): Promise<Lease[]> {
+    const latestMoves = await this.failoverRepository.findLatestOf([{ owner: wallet.address, dseq: setting.dseq }]);
+    const leftBehind = leases.filter(lease => isLeftBehindForData(lease, latestMoves));
     const isStillGone = await Promise.all(leftBehind.map(async ({ id }) => await this.providerService.isUnreachable(id.provider)));
 
     return leftBehind.filter((_, index) => isStillGone[index]);
   }
 }
 
-function isLeftBehindForData({ id, state }: Lease, history: DeploymentFailoverOutput[]): boolean {
-  const latest = history.find(({ gseq }) => gseq === id.gseq);
+function isLeftBehindForData({ id, state }: Lease, latestMoves: LatestFailover[]): boolean {
+  const latest = latestMoves.find(({ gseq }) => gseq === id.gseq);
 
   return (
     latest?.outcome === "stores_data" && latest.fromOseq === id.oseq && latest.fromProvider === id.provider && LIVE_LEASE_STATES.some(live => live === state)

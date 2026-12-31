@@ -445,19 +445,44 @@ describe(FailoverMoveService.name, () => {
       expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "moved", outcome: undefined });
     });
 
+    it("keeps the lease while the provider still has time to take the app", async () => {
+      const { advance, leaseService, signerService } = setup({
+        failover: chosen({ secondsAgo: 3 * 60 + 59 }),
+        leases: [{ provider: "akash1chosen", oseq: 2 }]
+      });
+      leaseService.createQueuedLeases.mockRejectedValue(new Error("unreachable"));
+
+      expect(await advance()).toBe(15);
+
+      expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
+    });
+
+    it("keeps an app that runs there although an earlier step could not record it in time", async () => {
+      const { advance, repository, signerService, failover } = setup({
+        failover: chosen({ secondsAgo: 10 * 60 }),
+        leases: [{ provider: "akash1chosen", oseq: 2 }]
+      });
+
+      expect(await advance()).toBeUndefined();
+
+      expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
+      expect(repository.finish).toHaveBeenCalledWith(failover.id, { status: "moved", outcome: undefined });
+    });
+
     it.each([
-      { because: "it has not taken the app for four minutes", failover: chosen({ secondsAgo: 4 * 60 }) },
-      { because: "it was ruled out", failover: { ...chosen({ secondsAgo: 1 }), excludedProviders: ["akash1chosen"] } },
-      { because: "nothing says when it was chosen", failover: { ...chosen({ secondsAgo: 1 }), chosenAt: null } }
-    ])("gives its lease up because $because", async ({ failover }) => {
+      { because: "it has not taken the app for four minutes", failover: chosen({ secondsAgo: 4 * 60 }), tries: 1 },
+      { because: "it was ruled out", failover: { ...chosen({ secondsAgo: 1 }), excludedProviders: ["akash1chosen"] }, tries: 0 },
+      { because: "nothing says when it was chosen", failover: { ...chosen({ secondsAgo: 1 }), chosenAt: null }, tries: 1 }
+    ])("gives its lease up because $because", async ({ failover, tries }) => {
       const { advance, leaseService, repository, rpcMessageService, signerService } = setup({
         failover,
         leases: [{ provider: "akash1chosen", oseq: 2 }]
       });
+      leaseService.createQueuedLeases.mockRejectedValue(new Error("unreachable"));
 
       expect(await advance()).toBe(BID_COLLECTION_SECONDS);
 
-      expect(leaseService.createQueuedLeases).not.toHaveBeenCalled();
+      expect(leaseService.createQueuedLeases).toHaveBeenCalledTimes(tries);
       expect(repository.saveProgress).toHaveBeenNthCalledWith(1, expect.any(String), { excludedProviders: ["akash1chosen"] });
       expect(rpcMessageService.getCloseLeaseMsg).toHaveBeenCalledWith(expect.objectContaining({ provider: "akash1chosen", oseq: 2 }));
       expect(signerService.executeDecodedTxByUserWallet).toHaveBeenCalledWith(expect.anything(), [CLOSE_LEASE], expect.anything());
@@ -505,10 +530,14 @@ describe(FailoverMoveService.name, () => {
       expect(repository.saveProgress.mock.invocationCallOrder[0]).toBeLessThan(writer.close.mock.invocationCallOrder[0]);
     });
 
-    it("still tells the owner when an earlier run closed the deployment and failed before recording it", async () => {
+    it.each([
+      { step: "before marking it closed", isMarkedClosed: false },
+      { step: "after marking it closed", isMarkedClosed: true }
+    ])("still tells the owner when an earlier run closed the deployment and failed $step", async ({ isMarkedClosed }) => {
       const { advance, repository, writer, failoverNotifier, failover } = setup({
         failover: { createdAt: subHours(NOW, 24), outcome: "no_provider" },
-        deploymentState: "closed"
+        deploymentState: "closed",
+        setting: { closed: isMarkedClosed }
       });
 
       await advance();

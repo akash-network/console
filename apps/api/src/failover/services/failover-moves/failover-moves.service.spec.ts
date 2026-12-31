@@ -104,6 +104,19 @@ describe(FailoverMovesService.name, () => {
       ]);
     });
 
+    it("finds a placement held back by its data however many moves another placement made since", async () => {
+      const { service, starter, repository, wallet } = setup({
+        history: [createDeploymentFailover({ gseq: 2, status: "moved" })],
+        latest: [createDeploymentFailover(HELD), createDeploymentFailover({ gseq: 2, status: "moved" })],
+        leases: [{ gseq: 1 }]
+      });
+
+      expect(await service.moveWithoutData(DSEQ)).toMatchObject({ canMoveWithoutData: true });
+
+      expect(repository.findLatestOf).toHaveBeenCalledWith([{ owner: wallet.address, dseq: DSEQ }]);
+      expect(starter.start).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gseq: 1 }), "requested");
+    });
+
     it("refuses a deployment that isn't held back by its data", async () => {
       const { service, starter } = setup({ history: [createDeploymentFailover({ status: "moved" })], leases: [{}] });
 
@@ -161,6 +174,7 @@ describe(FailoverMovesService.name, () => {
 
   function setup(input: {
     history: DeploymentFailoverOutput[];
+    latest?: DeploymentFailoverOutput[];
     leases?: { gseq?: number; oseq?: number; provider?: string; state?: string }[];
     wallet?: { isTrialing?: boolean };
     filerId?: string | null;
@@ -192,6 +206,7 @@ describe(FailoverMovesService.name, () => {
     deploymentFailoverService.findOwned.mockResolvedValue({ wallet, setting, leases });
     const repository = mock<DeploymentFailoverRepository>();
     repository.findHistoryOf.mockResolvedValue(input.history);
+    repository.findLatestOf.mockResolvedValue(input.latest ?? input.history);
     const starter = mock<FailoverStarterService>();
     const offlineLeases = mock<OfflineProviderLeasesService>();
     offlineLeases.hasOtherHost.mockImplementation(async (_sdl, { gseq }) => gseq !== input.stuckGseq);

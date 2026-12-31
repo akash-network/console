@@ -9,8 +9,10 @@ import type {
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import type { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
+import type { TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import type { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 import type { UserOutput } from "@src/user/repositories";
 import { CloudflareConnectionService } from "./cloudflare-connection.service";
@@ -41,6 +43,20 @@ describe(CloudflareConnectionService.name, () => {
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "create");
       expect(repository.save).toHaveBeenCalledWith({ organizationId, connectedByUserId: user.id, sealedToken: "sealed", zones, tokenExpiresAt: expiresAt });
       expect(JSON.stringify(repository.save.mock.calls)).not.toContain(TOKEN);
+    });
+
+    it("stores nothing for an organization deleted while Cloudflare answered, holding it until the token is stored", async () => {
+      const { service, repository, cipher, organizationRepository, wasInTransaction, organizationId } = setup();
+      await service.connect(TOKEN);
+      expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organizationId, deletedAt: null }, { strength: "no key update" });
+      expect(wasInTransaction).toEqual({ lock: true, encrypt: true, save: true });
+      [repository.save, cipher.encrypt].forEach(call => call.mockClear());
+      organizationRepository.findOneByAndLock.mockResolvedValue(undefined);
+
+      await expect(service.connect(TOKEN)).rejects.toMatchObject({ status: 404 });
+
+      expect(cipher.encrypt).not.toHaveBeenCalled();
+      expect(repository.save).not.toHaveBeenCalled();
     });
 
     it("keeps only the zones whose DNS records the token reaches", async () => {
@@ -122,18 +138,59 @@ describe(CloudflareConnectionService.name, () => {
     const repository = mock<CloudflareConnectionRepository>();
     repository.accessibleBy.mockReturnValue(repository);
     repository.findOneBy.mockResolvedValue(connection);
-    repository.save.mockResolvedValue(connection);
+    let isInTransaction = false;
+    const wasInTransaction: Record<string, boolean> = {};
+    const txService = mock<TxService>({
+      transaction: async <T>(run: () => Promise<T>) => {
+        isInTransaction = true;
+        return await run().finally(() => (isInTransaction = false));
+      }
+    });
+    repository.save.mockImplementation(async () => {
+      wasInTransaction.save = isInTransaction;
+      return connection;
+    });
+    const organizationRepository = mock<OrganizationRepository>();
+    organizationRepository.findOneByAndLock.mockImplementation(async () => {
+      wasInTransaction.lock = isInTransaction;
+      return mock<OrganizationOutput>();
+    });
     const client = mock<CloudflareClientService>();
     client.readAccess.mockResolvedValue({ expiresAt: input.expiresAt ?? null, zones });
     client.canReadDnsRecords.mockResolvedValue(true);
     const cipher = mock<SecretCipherService>();
-    cipher.encrypt.mockResolvedValue("sealed");
+    cipher.encrypt.mockImplementation(async () => {
+      wasInTransaction.encrypt = isInTransaction;
+      return "sealed";
+    });
     const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.get.mockReturnValue(input.isOutsideOrganization ? undefined : context);
     const logger = mock<ReturnType<CreateLogger>>();
-    const service = new CloudflareConnectionService(repository, client, cipher, authService, executionContextService, () => logger);
+    const service = new CloudflareConnectionService(
+      repository,
+      client,
+      cipher,
+      organizationRepository,
+      txService,
+      authService,
+      executionContextService,
+      () => logger
+    );
 
-    return { service, repository, client, cipher, authService, logger, connection, zones, user, organizationId: context.organizationId };
+    return {
+      service,
+      repository,
+      client,
+      cipher,
+      organizationRepository,
+      wasInTransaction,
+      authService,
+      logger,
+      connection,
+      zones,
+      user,
+      organizationId: context.organizationId
+    };
   }
 });

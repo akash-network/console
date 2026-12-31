@@ -20,7 +20,7 @@ export class AdvanceFailover implements Job {
   ) {}
 
   get group(): string {
-    return this.data.owner;
+    return `${this.data.owner}.${this.data.dseq}`;
   }
 }
 

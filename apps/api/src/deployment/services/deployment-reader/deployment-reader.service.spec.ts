@@ -333,7 +333,21 @@ describe(DeploymentReaderService.name, () => {
       expect(await service.findConfirmedOnChain(owner, dseq)).toEqual({ deployment: deploymentInfo, leases: [lease.lease] });
 
       expect(deploymentHttpService.findByOwnerAndDseq).toHaveBeenCalledWith(owner, dseq);
-      expect(leaseHttpService.list).toHaveBeenCalledWith({ owner, dseq });
+      expect(leaseHttpService.list).toHaveBeenCalledWith(expect.objectContaining({ owner, dseq }));
+    });
+
+    it("reads every page of a deployment's leases", async () => {
+      const [owner, dseq] = [createAkashAddress(), "12345"];
+      const [first, second] = [createLeaseApiResponse({ owner, dseq, oseq: 1 }), createLeaseApiResponse({ owner, dseq, oseq: 2 })];
+      const { service, deploymentHttpService, leaseHttpService } = setup();
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(createDeploymentInfoSeed({ owner, dseq }));
+      leaseHttpService.list.mockImplementation(async ({ pagination }) =>
+        pagination?.key === "page-2"
+          ? { leases: [second], pagination: { next_key: null, total: "1" } }
+          : { leases: [first], pagination: { next_key: "page-2", total: "1" } }
+      );
+
+      expect(await service.findConfirmedOnChain(owner, dseq)).toMatchObject({ leases: [first.lease, second.lease] });
     });
 
     it("answers null for a deployment the chain does not hold", async () => {

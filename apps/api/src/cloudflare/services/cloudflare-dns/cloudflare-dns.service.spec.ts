@@ -1,3 +1,4 @@
+import { faker } from "@faker-js/faker";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -12,7 +13,7 @@ import type { SecretCipherService } from "@src/secret/services/secret-cipher/sec
 import { CloudflareDnsService } from "./cloudflare-dns.service";
 
 const ORGANIZATION_ID = "org-1";
-const TOKEN = "cfut_secret";
+const TOKEN = `cfut_${faker.string.alphanumeric(48)}`;
 const REPOINT = { domain: "app.example.com", fromLabels: ["oldlabel", "olderlabel"], toHost: "newlabel.new.net" };
 
 describe(CloudflareDnsService.name, () => {

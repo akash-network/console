@@ -100,6 +100,17 @@ describe(FailoverWatchlistService.name, () => {
       expect(found).toEqual(new Set([`${OWNER}/1`, `${OWNER}/2`]));
     });
 
+    it("looks for moves only after the leases, so a move that starts in between is not missed", async () => {
+      const { service, failoverRepository } = setup({ dseqs: ["1"], leases: [{ dseq: "1", isClosed: true }] });
+      failoverRepository.findLatestOf.mockImplementation(async () => {
+        const started = createDeploymentFailover({ owner: OWNER, dseq: "1", status: "moving" });
+        failoverRepository.findAllMoving.mockResolvedValue([started]);
+        return [started];
+      });
+
+      expect(await service.findBetweenProviders([{ owner: OWNER, dseq: "1" }])).toEqual(new Set([`${OWNER}/1`]));
+    });
+
     it("leaves out a deployment no provider could be found for", async () => {
       const { service } = setup({
         dseqs: ["1"],
@@ -142,6 +153,7 @@ describe(FailoverWatchlistService.name, () => {
     return {
       service: new FailoverWatchlistService(settingRepository, leaseRepository, failoverRepository, featureFlagsService),
       leaseRepository,
+      failoverRepository,
       featureFlagsService
     };
   }

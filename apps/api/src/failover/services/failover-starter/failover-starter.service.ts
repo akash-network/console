@@ -90,14 +90,14 @@ function acceptedPriceOf({ price }: LostLease, [first]: EarlierMove[]): Failover
   return first?.fromPrice.denom === price.denom ? first.fromPrice : price;
 }
 
-/** A move also lists the providers it took over from earlier moves, whose day doesn't start again with it. */
+/** A move doesn't say when it ruled a provider out, so that counts from its end, except for those it took over from earlier moves. */
 function recentlyLeftProvidersOf(earlierMoves: EarlierMove[]): string[] {
   const leftAt = new Map<string, Date>();
   const isExcludedAt = (provider: string, time: Date) => (leftAt.get(provider) ?? 0) > subHours(time, LEFT_PROVIDERS_EXCLUDED_FOR_HOURS);
 
-  for (const { fromProvider, excludedProviders, createdAt } of earlierMoves) {
+  for (const { fromProvider, excludedProviders, createdAt, finishedAt } of earlierMoves) {
     for (const provider of excludedProviders) {
-      if (!isExcludedAt(provider, createdAt)) leftAt.set(provider, createdAt);
+      if (!isExcludedAt(provider, createdAt)) leftAt.set(provider, finishedAt ?? createdAt);
     }
     leftAt.set(fromProvider, createdAt);
   }

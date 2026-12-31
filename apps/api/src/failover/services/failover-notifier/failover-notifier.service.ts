@@ -42,7 +42,7 @@ export class FailoverNotifierService {
             deploymentName: setting?.name || dseq,
             reason,
             dnsChanges: dnsChanges.map(({ domain, toHost, state }) => ({ domain, toHost, state })),
-            deploymentUrl: `${this.config.get("DEPLOY_WEB_BASE_URL")}/deployments/${dseq}`
+            deploymentUrl: `${this.config.get("DEPLOY_WEB_BASE_URL")}/deployments/${dseq}?org=${encodeURIComponent(organizationId)}`
           }
         }),
         { singletonKey: `notification.deploymentFailover.${failoverId}.${userId}` }

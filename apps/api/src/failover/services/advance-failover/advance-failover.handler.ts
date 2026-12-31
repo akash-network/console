@@ -12,6 +12,9 @@ export class AdvanceFailoverHandler implements JobHandler<AdvanceFailover> {
   /** One job per state per placement, so the step's own re-enqueue is accepted while it runs. */
   public readonly policy = "stately";
 
+  /** Giving up on one placement closes the whole deployment, so no other placement of it may be leased at the same time. */
+  public readonly groupConcurrency = 1;
+
   constructor(
     private readonly failoverMoveService: FailoverMoveService,
     private readonly jobQueueService: JobQueueService

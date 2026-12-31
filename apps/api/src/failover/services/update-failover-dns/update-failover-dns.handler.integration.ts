@@ -15,7 +15,7 @@ import { DeploymentReaderService } from "@src/deployment/services/deployment-rea
 import { ingressLabelOf } from "@src/failover/lib/ingress-label/ingress-label";
 import { DeploymentFailoverRepository } from "@src/failover/repositories/deployment-failover/deployment-failover.repository";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
-import { NotificationHandler } from "@src/notifications/services/notification-handler/notification.handler";
+import { NotificationHandler, NotificationJob } from "@src/notifications/services/notification-handler/notification.handler";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 import { UpdateFailoverDnsHandler } from "./update-failover-dns.handler";
@@ -46,7 +46,8 @@ describe(UpdateFailoverDnsHandler.name, () => {
   });
 
   it("points the customer's record at the new provider with the stored token, run the way a worker runs it", async () => {
-    const { run, readDnsChanges, interceptRecord, oldHost, newHost, singletonKey, token, createNotification, userId, toProviderAuth } = await setup();
+    const { run, readDnsChanges, interceptRecord, oldHost, newHost, singletonKey, token, createNotification, notificationSent, userId, toProviderAuth } =
+      await setup();
     const update = interceptRecord(oldHost);
 
     await run();
@@ -56,8 +57,8 @@ describe(UpdateFailoverDnsHandler.name, () => {
     expect(await readDnsChanges()).toEqual([{ domain: DOMAIN, service: "web", toHost: newHost, state: "updated" }]);
     const [job] = await findJobRows(UpdateFailoverDns[JOB_NAME], { singletonKey });
     expect(JSON.stringify(job)).not.toContain(token);
-    await vi.waitFor(() => expect(createNotification).toHaveBeenCalledTimes(1), { timeout: 20_000 });
-    expect(createNotification).toHaveBeenCalledWith(
+    await notificationSent();
+    expect(createNotification).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         user: expect.objectContaining({ id: userId }),
         payload: expect.objectContaining({ description: expect.stringContaining(`We pointed <strong>${DOMAIN}</strong> at the new provider`) })
@@ -66,10 +67,11 @@ describe(UpdateFailoverDnsHandler.name, () => {
   });
 
   it("leaves a record the customer pointed elsewhere as it is and says so", async () => {
-    const { run, readDnsChanges, interceptRecord, newHost } = await setup();
+    const { run, readDnsChanges, interceptRecord, newHost, notificationSent } = await setup();
     const update = interceptRecord("shop.example.net");
 
     await run();
+    await notificationSent();
 
     expect(update.isDone()).toBe(false);
     expect(await readDnsChanges()).toEqual([{ domain: DOMAIN, service: "web", toHost: newHost, state: "manual", reason: "points_elsewhere" }]);
@@ -145,6 +147,8 @@ describe(UpdateFailoverDnsHandler.name, () => {
     return {
       toProviderAuth,
       createNotification,
+      notificationSent: async () =>
+        await expectJobCompleted(NotificationJob[JOB_NAME], { singletonKey: `notification.deploymentFailover.${failover.id}.${user.id}`, state: "completed" }),
       userId: user.id,
       token,
       newHost,
