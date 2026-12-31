@@ -1,0 +1,185 @@
+import { ApiError } from "@akashnetwork/openapi-sdk";
+import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { DEPENDENCIES } from "./CloudflareDomainsForm";
+import { CloudflareDomainsForm } from "./CloudflareDomainsForm";
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const DOMAINS = ["example.com", "example.org", "shop.net"];
+
+describe(CloudflareDomainsForm.name, () => {
+  it("saves exactly the domains that are ticked", async () => {
+    const { user, chooseDomains } = setup({ chosenDomains: ["example.com"] });
+    expect(screen.getByRole("checkbox", { name: "example.com" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "example.org" })).not.toBeChecked();
+
+    await user.click(screen.getByText("example.org"));
+    await user.click(screen.getByText("shop.net"));
+    await user.click(screen.getByText("example.com"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(chooseDomains).toHaveBeenCalledWith({ data: { domains: ["example.org", "shop.net"] } }, expect.anything());
+  });
+
+  it("leaves out a chosen domain that is no longer in the account", async () => {
+    const { user, chooseDomains } = setup({ chosenDomains: ["gone.com", "shop.net"] });
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(chooseDomains).toHaveBeenCalledWith({ data: { domains: ["shop.net"] } }, expect.anything());
+  });
+
+  it("can't be saved or left without a domain on the first visit", () => {
+    setup({ isFirstVisit: true });
+
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("closes once saved", async () => {
+    const { user, chooseDomains, onClose, enqueueSnackbar } = setup({ chosenDomains: ["shop.net"] });
+    chooseDomains.mockImplementation((input, options) => options?.onSuccess?.(mock(), input, undefined));
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(enqueueSnackbar.mock.lastCall?.[0].props.title).toBe("Domains saved");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("says why the domains weren't saved until the choice changes", async () => {
+    const { user, chooseDomains, onClose } = setup({ chosenDomains: ["shop.net"] });
+    chooseDomains.mockImplementation((input, options) => options?.onError?.(apiError("Cloudflare doesn't let Console update shop.net."), input, undefined));
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Cloudflare doesn't let Console update shop.net.")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByText("example.com"));
+    expect(screen.queryByText("Cloudflare doesn't let Console update shop.net.")).not.toBeInTheDocument();
+  });
+
+  it("falls back to its own words when the refusal has none", async () => {
+    const { user, chooseDomains } = setup({ chosenDomains: ["shop.net"] });
+    chooseDomains.mockImplementation((input, options) => options?.onError?.(new Error("Network Error"), input, undefined));
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByText("Couldn't save the domains. Try again in a moment.")).toBeInTheDocument();
+  });
+
+  it("goes back without saving on Cancel", async () => {
+    const { user, chooseDomains, onClose } = setup({ chosenDomains: ["shop.net"] });
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(chooseDomains).not.toHaveBeenCalled();
+  });
+
+  it("can't be changed while saving", () => {
+    setup({ chosenDomains: ["shop.net"], isPending: true });
+
+    expect(screen.getByRole("checkbox", { name: "shop.net" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("offers no search for a short list", () => {
+    setup({ domains: numberedDomains(8) });
+
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("finds a domain in a long list and keeps what was ticked before", async () => {
+    const { user, chooseDomains } = setup({ domains: [...numberedDomains(8), "shop.net"], chosenDomains: ["domain-1.com"] });
+
+    await user.type(screen.getByRole("searchbox", { name: "Search domains" }), " SHOP");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await user.click(screen.getByRole("checkbox", { name: "shop.net" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(chooseDomains).toHaveBeenCalledWith({ data: { domains: ["domain-1.com", "shop.net"] } }, expect.anything());
+  });
+
+  it("says when no domain matches the search", async () => {
+    const { user } = setup({ domains: numberedDomains(9) });
+
+    await user.type(screen.getByRole("searchbox"), "zzz");
+
+    expect(screen.getByText("No domain matches.")).toBeInTheDocument();
+  });
+
+  it("allows 50 domains and no more", async () => {
+    const domains = numberedDomains(51);
+    const { user } = setup({ domains, chosenDomains: domains.slice(0, 50) });
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    await user.click(screen.getByRole("checkbox", { name: domains[50] }));
+
+    expect(screen.getByText("Choose up to 50 domains.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows that the domains are loading", () => {
+    setup({ domains: null });
+
+    expect(screen.getByRole("status", { name: "Loading your domains" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers another try when the domains can't be loaded", async () => {
+    const { user, refetch } = setup({ domains: null, error: apiError("Cloudflare no longer gives Console access. Connect it again.") });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Cloudflare no longer gives Console access. Connect it again.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("shows it is loading again during another try", () => {
+    setup({ domains: null, error: new Error("Network Error"), isFetching: true });
+
+    expect(screen.getByRole("status", { name: "Loading your domains" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  function numberedDomains(count: number) {
+    return Array.from({ length: count }, (_, index) => `domain-${index + 1}.com`);
+  }
+
+  function apiError(message: string) {
+    return new ApiError(422, { message }, "PUT /v1/cloudflare-connection/domains → 422");
+  }
+
+  function setup(input: {
+    domains?: string[] | null;
+    chosenDomains?: string[];
+    isFirstVisit?: boolean;
+    isPending?: boolean;
+    isFetching?: boolean;
+    error?: Error;
+  }) {
+    const refetch = vi.fn();
+    const onClose = vi.fn();
+    const enqueueSnackbar = vi.fn();
+    const chooseDomains = vi.fn<ReturnType<typeof DEPENDENCIES.useChooseCloudflareDomainsMutation>["mutate"]>();
+    const dependencies: typeof DEPENDENCIES = {
+      useCloudflareDomainsQuery: () =>
+        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useCloudflareDomainsQuery>>(), {
+          data: input.domains === null ? undefined : input.domains ?? DOMAINS,
+          error: input.error ?? null,
+          isError: !!input.error,
+          isFetching: input.isFetching ?? false,
+          refetch
+        }),
+      useChooseCloudflareDomainsMutation: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useChooseCloudflareDomainsMutation>>({ mutate: chooseDomains, isPending: input.isPending ?? false }),
+      useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar })
+    };
+    render(<CloudflareDomainsForm chosenDomains={input.chosenDomains ?? []} onClose={input.isFirstVisit ? undefined : onClose} dependencies={dependencies} />);
+
+    return { user: userEvent.setup(), chooseDomains, enqueueSnackbar, onClose, refetch };
+  }
+});

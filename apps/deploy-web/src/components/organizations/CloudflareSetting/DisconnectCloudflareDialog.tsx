@@ -14,16 +14,18 @@ import {
 import { useSnackbar } from "notistack";
 
 import { useDisconnectCloudflareMutation } from "@src/queries/useCloudflareConnectionQueries";
+import type { CloudflareConnection } from "@src/types/cloudflare-connection";
 import { CLOUDFLARE_TOKENS_URL } from "./cloudflareTokenUrl";
 
 export const DEPENDENCIES = { useDisconnectCloudflareMutation, useSnackbar };
 
 type Props = {
+  method: CloudflareConnection["method"];
   onClose: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const DisconnectCloudflareDialog: FC<Props> = ({ onClose, dependencies: d = DEPENDENCIES }) => {
+export const DisconnectCloudflareDialog: FC<Props> = ({ method, onClose, dependencies: d = DEPENDENCIES }) => {
   const { mutate: disconnect, isPending } = d.useDisconnectCloudflareMutation();
   const { enqueueSnackbar } = d.useSnackbar();
 
@@ -41,11 +43,17 @@ export const DisconnectCloudflareDialog: FC<Props> = ({ onClose, dependencies: d
         <DialogV2Header>
           <DialogV2Title>Disconnect Cloudflare?</DialogV2Title>
           <DialogV2Description>
-            Console deletes its copy of the token and stops updating your domains. The token keeps working until you also{" "}
-            <a href={CLOUDFLARE_TOKENS_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-2">
-              delete it on Cloudflare
-            </a>
-            .
+            {method === "authorization" ? (
+              "Console deletes its access to your Cloudflare account and stops updating your domains."
+            ) : (
+              <>
+                Console deletes its copy of the token and stops updating your domains. The token keeps working until you also{" "}
+                <a href={CLOUDFLARE_TOKENS_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-2">
+                  delete it on Cloudflare
+                </a>
+                .
+              </>
+            )}
           </DialogV2Description>
         </DialogV2Header>
 

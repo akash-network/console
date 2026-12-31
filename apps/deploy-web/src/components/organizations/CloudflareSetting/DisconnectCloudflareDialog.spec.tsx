@@ -15,6 +15,13 @@ describe(DisconnectCloudflareDialog.name, () => {
     expect(screen.getByRole("link", { name: "delete it on Cloudflare" })).toHaveAttribute("href", "https://dash.cloudflare.com/profile/api-tokens");
   });
 
+  it("has nothing left to delete on Cloudflare for an authorization", () => {
+    setup({ method: "authorization" });
+
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Console deletes its access to your Cloudflare account and stops updating your domains.");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("disconnects once confirmed", async () => {
     const { user, disconnect, onClose, enqueueSnackbar } = setup({});
     disconnect.mockImplementation((input, options) => {
@@ -58,7 +65,7 @@ describe(DisconnectCloudflareDialog.name, () => {
     return enqueueSnackbar.mock.lastCall?.[0].props.title;
   }
 
-  function setup(input: { isPending?: boolean }) {
+  function setup(input: { method?: "authorization" | "api_token"; isPending?: boolean }) {
     const disconnect = vi.fn<ReturnType<typeof DEPENDENCIES.useDisconnectCloudflareMutation>["mutate"]>();
     const enqueueSnackbar = vi.fn();
     const onClose = vi.fn();
@@ -67,7 +74,7 @@ describe(DisconnectCloudflareDialog.name, () => {
         mock<ReturnType<typeof DEPENDENCIES.useDisconnectCloudflareMutation>>({ mutate: disconnect, isPending: input.isPending ?? false }),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar })
     };
-    render(<DisconnectCloudflareDialog onClose={onClose} dependencies={dependencies} />);
+    render(<DisconnectCloudflareDialog method={input.method ?? "api_token"} onClose={onClose} dependencies={dependencies} />);
 
     return { user: userEvent.setup(), disconnect, enqueueSnackbar, onClose };
   }

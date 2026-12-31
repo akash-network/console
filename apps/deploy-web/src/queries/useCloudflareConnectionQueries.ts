@@ -17,6 +17,19 @@ export function useCloudflareConnectionQuery({ enabled = true }: QueryOptions = 
   return api.v1.getCloudflareConnection.useQuery(undefined, { enabled, select: (response): CloudflareConnection | null => response.data });
 }
 
+export function useCloudflareDomainsQuery() {
+  const { api } = useServices();
+
+  return api.v1.listCloudflareDomains.useQuery(undefined, { select: (response): string[] => response.data.domains });
+}
+
+export function useChooseCloudflareDomainsMutation() {
+  const { api } = useServices();
+  const refreshConnection = useRefreshConnection();
+
+  return api.v1.updateCloudflareDomains.useMutation({ meta: SKIP_REPORTING_REFUSED_INPUT, onSuccess: refreshConnection });
+}
+
 /** Kept out of the mutation cache once it settles, because its variables hold the token. */
 export function useConnectCloudflareMutation() {
   const { api } = useServices();
@@ -39,6 +52,7 @@ function useRefreshConnection() {
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: api.v1.getCloudflareConnection.getKey() }),
+      queryClient.invalidateQueries({ queryKey: api.v1.listCloudflareDomains.getKey() }),
       queryClient.invalidateQueries({ queryKey: DEPLOYMENT_FAILOVER_QUERY_KEY })
     ]);
   };

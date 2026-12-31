@@ -11,10 +11,11 @@ import { useFlag } from "@src/hooks/useFlag";
 import { useCloudflareConnectionQuery } from "@src/queries/useCloudflareConnectionQueries";
 import type { CloudflareConnection } from "@src/types/cloudflare-connection";
 import type { OrganizationOutput } from "@src/types/organization";
+import { CloudflareDomainsForm } from "./CloudflareDomainsForm";
 import { CloudflareTokenForm } from "./CloudflareTokenForm";
 import { DisconnectCloudflareDialog } from "./DisconnectCloudflareDialog";
 
-export const DEPENDENCIES = { useFlag, useCloudflareConnectionQuery, CloudflareTokenForm, DisconnectCloudflareDialog };
+export const DEPENDENCIES = { useFlag, useCloudflareConnectionQuery, CloudflareDomainsForm, CloudflareTokenForm, DisconnectCloudflareDialog };
 
 type Props = {
   organization: Pick<OrganizationOutput, "role">;
@@ -24,12 +25,15 @@ type Props = {
 export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = DEPENDENCIES }) => {
   const isAvailable = d.useFlag("deployment_failover") && canManageCloudflare(organization.role);
   const { data: connection, isError, refetch } = d.useCloudflareConnectionQuery({ enabled: isAvailable });
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [openForm, setOpenForm] = useState<"token" | "domains">();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   if (!isAvailable) return null;
 
-  const openForm = () => setIsFormOpen(true);
+  const closeForm = () => setOpenForm(undefined);
+  const canChooseDomains = connection?.method === "authorization" && !connection.needsReconnecting;
+  const hasNoDomains = connection?.domains.length === 0;
+  const isChoosingDomains = canChooseDomains && (openForm === "domains" || hasNoDomains);
 
   return (
     <SettingsSection title="Domains">
@@ -41,25 +45,31 @@ export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = D
             </Button>
           )}
           {connection === undefined && !isError && <Skeleton className="h-9 w-24" />}
-          {connection === null && !isFormOpen && (
-            <Button type="button" variant="outline" size="md" onClick={openForm}>
+          {connection === null && !openForm && (
+            <Button type="button" variant="outline" size="md" onClick={() => setOpenForm("token")}>
               Connect
             </Button>
           )}
-          {connection && !isFormOpen && (
-            <>
-              <Button type="button" variant="outline" size="md" onClick={openForm}>
-                Replace token
-              </Button>
-              <Button type="button" variant="outline" size="md" onClick={() => setIsDialogOpen(true)}>
-                Disconnect
-              </Button>
-            </>
+          {canChooseDomains && !isChoosingDomains && (
+            <Button type="button" variant="outline" size="md" onClick={() => setOpenForm("domains")}>
+              Change domains
+            </Button>
+          )}
+          {connection?.method === "api_token" && !openForm && (
+            <Button type="button" variant="outline" size="md" onClick={() => setOpenForm("token")}>
+              Replace token
+            </Button>
+          )}
+          {connection && (connection.method === "authorization" || !openForm) && (
+            <Button type="button" variant="outline" size="md" onClick={() => setIsDialogOpen(true)}>
+              Disconnect
+            </Button>
           )}
         </SettingsRow>
-        {isFormOpen && <d.CloudflareTokenForm onClose={() => setIsFormOpen(false)} />}
+        {isChoosingDomains && <d.CloudflareDomainsForm chosenDomains={connection.domains} onClose={hasNoDomains ? undefined : closeForm} />}
+        {openForm === "token" && <d.CloudflareTokenForm onClose={closeForm} />}
       </SettingsCard>
-      {isDialogOpen && <d.DisconnectCloudflareDialog onClose={() => setIsDialogOpen(false)} />}
+      {isDialogOpen && connection && <d.DisconnectCloudflareDialog method={connection.method} onClose={() => setIsDialogOpen(false)} />}
     </SettingsSection>
   );
 };
@@ -67,6 +77,8 @@ export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = D
 const ConnectionDescription: FC<{ connection: CloudflareConnection | null | undefined; isError: boolean }> = ({ connection, isError }) => {
   if (!connection && isError) return "Couldn't load the connection.";
   if (!connection) return "Lets Console point your domains at the new provider when failover moves a deployment.";
+  if (connection.needsReconnecting) return <span className="text-destructive">Cloudflare no longer gives Console access. Connect it again.</span>;
+  if (!connection.domains.length) return "Choose the domains Console can update.";
 
   const expiresAt = connection.tokenExpiresAt ? new Date(connection.tokenExpiresAt) : undefined;
   const hasExpired = !!expiresAt && expiresAt <= new Date();

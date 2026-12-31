@@ -75,18 +75,55 @@ describe(CloudflareSection.name, () => {
     expect(screen.getByRole("button", { name: "Replace token" })).toBeInTheDocument();
   });
 
-  it("asks before disconnecting", async () => {
-    const { user, dependencies } = setup({ connection: {} });
+  it("asks which domains to update right after authorizing, with no way to skip it", () => {
+    const { dependencies } = setup({ connection: { method: "authorization", domains: [] } });
+
+    expect(screen.getByText("Choose the domains Console can update.")).toBeInTheDocument();
+    expect(dependencies.CloudflareDomainsForm).toHaveBeenCalledWith(expect.objectContaining({ chosenDomains: [], onClose: undefined }), expect.anything());
+    expect(screen.queryByRole("button", { name: "Change domains" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("lets the domains of an authorization be changed", async () => {
+    const { user, dependencies } = setup({ connection: { method: "authorization", domains: ["example.com"] } });
+    expect(screen.queryByRole("button", { name: "Replace token" })).not.toBeInTheDocument();
+    expect(dependencies.CloudflareDomainsForm).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Change domains" }));
+    expect(screen.queryByRole("button", { name: "Change domains" })).not.toBeInTheDocument();
+    expect(dependencies.CloudflareDomainsForm).toHaveBeenCalledWith(expect.objectContaining({ chosenDomains: ["example.com"] }), expect.anything());
+
+    act(() => vi.mocked(dependencies.CloudflareDomainsForm).mock.lastCall?.[0].onClose?.());
+    expect(screen.getByRole("button", { name: "Change domains" })).toBeInTheDocument();
+  });
+
+  it("says when Cloudflare withdrew the access, offering no domains to choose", () => {
+    const { dependencies } = setup({ connection: { method: "authorization", domains: [], needsReconnecting: true } });
+
+    expect(screen.getByText("Cloudflare no longer gives Console access. Connect it again.")).toBeInTheDocument();
+    expect(dependencies.CloudflareDomainsForm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Change domains" })).not.toBeInTheDocument();
+  });
+
+  it.each(["authorization", "api_token"] as const)("asks before disconnecting an %s", async method => {
+    const { user, dependencies } = setup({ connection: { method } });
     expect(dependencies.DisconnectCloudflareDialog).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
 
-    expect(dependencies.DisconnectCloudflareDialog).toHaveBeenCalled();
+    expect(dependencies.DisconnectCloudflareDialog).toHaveBeenCalledWith(expect.objectContaining({ method }), expect.anything());
   });
 
   function setup(input: { isFlagOn?: boolean; role?: OrganizationRole; connection?: Partial<CloudflareConnection> | null; isError?: boolean }) {
     const refetch = vi.fn();
-    const connection = input.connection && { domains: ["example.com"], connectedAt: "2027-01-01T00:00:00.000Z", tokenExpiresAt: null, ...input.connection };
+    const connection = input.connection && {
+      method: "api_token" as const,
+      domains: ["example.com"],
+      needsReconnecting: false,
+      connectedAt: "2027-01-01T00:00:00.000Z",
+      tokenExpiresAt: null,
+      ...input.connection
+    };
     const useCloudflareConnectionQuery = vi.fn<typeof DEPENDENCIES.useCloudflareConnectionQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useCloudflareConnectionQuery>>(), { data: connection, isError: input.isError ?? false, refetch })
     );
