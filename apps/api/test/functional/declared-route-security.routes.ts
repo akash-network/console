@@ -141,7 +141,12 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "POST /v1/user/me/confirm-deletion"
 ];
 
-export const ROUTES_REQUIRING_PRIVATE_TOKEN = ["GET /dashboard/stats", "GET /internal/financial", "GET /status/caches"];
+export const ROUTES_REQUIRING_PRIVATE_TOKEN = [
+  "GET /dashboard/stats",
+  "GET /internal/financial",
+  "GET /internal/v1/provider-verification/tier-demotions",
+  "GET /status/caches"
+];
 
 export const ROUTES_REQUIRING_INTERNAL_TOKEN = [
   "GET /internal/deployment-names/:owner/:dseq",
@@ -188,5 +193,6 @@ export const MIDDLEWARE_ONLY_REGISTRATIONS = [
   "ALL /dashboard/*",
   "ALL /internal/financial",
   "ALL /internal/v1/gpu-waitlist/*",
+  "ALL /internal/v1/provider-verification/tier-demotions",
   "ALL /v1/gpu-waitlist/*"
 ];

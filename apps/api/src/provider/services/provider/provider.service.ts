@@ -8,8 +8,12 @@ import { inject, singleton } from "tsyringe";
 
 import { Memoize } from "@src/caching/helpers";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { LeaseStatusResponse } from "@src/deployment/http-schemas/lease.schema";
+import type { ProviderVerificationListView, ProviderVerificationView } from "@src/provider/provider-verification/provider-verification.schema";
+import { ProviderVerificationService } from "@src/provider/provider-verification/provider-verification.service";
+import { ProviderVerificationReadinessService } from "@src/provider/provider-verification/provider-verification-readiness.service";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { ProviderAuth, ProviderIdentity, ProviderProxyService } from "@src/provider/services/provider/provider-proxy.service";
 import { ProviderGpuDriverService } from "@src/provider/services/provider-gpu-driver/provider-gpu-driver.service";
@@ -31,6 +35,8 @@ const PROVIDER_LIST_ROUTE = "/v1/providers";
 const PROVIDER_BATCH_SIZE = 200;
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+type ProviderListWithVerificationSummary = Omit<ProviderList, "verification"> & { verification: ProviderVerificationListView | null };
+type WithVerificationView<T extends ProviderList> = Omit<T, "verification"> & { verification: ProviderVerificationView | null };
 
 /** provider-proxy's verdicts on a dial it could not complete or trust, which a manifest sent to the same host would meet too. */
 const UNREACHABLE_DIAL_STATUSES = new Set([400, 495, 502, 503, 504]);
@@ -85,6 +91,9 @@ export class ProviderService {
     private readonly providerAttributesSchemaService: ProviderAttributesSchemaService,
     private readonly auditorsService: AuditorService,
     private readonly jwtTokenService: ProviderJwtTokenService,
+    private readonly providerVerificationService: ProviderVerificationService,
+    private readonly providerVerificationReadiness: ProviderVerificationReadinessService,
+    private readonly coreConfig: CoreConfigService,
     private readonly providerGpuDriverService: ProviderGpuDriverService,
     private readonly providerInventoryHttpService: ProviderInventoryHttpService,
     private readonly providerInventoryStatusService: ProviderInventoryStatusService,
@@ -237,13 +246,14 @@ export class ProviderService {
     }
   }
 
-  async getProviderList(trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderList[]> {
-    return await this.providerInventoryDelegationService.read({
+  async getProviderList(trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderListWithVerificationSummary[]> {
+    const providers = await this.providerInventoryDelegationService.read({
       flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
       route,
       fromProviderInventory: () => this.getProviderListFromInventory(trial),
       fromLegacy: () => this.getLegacyProviderList(trial)
     });
+    return this.attachVerificationSummaries(providers);
   }
 
   @Memoize({ ttlInSeconds: 60 })
@@ -326,13 +336,14 @@ export class ProviderService {
     return finalProviders;
   }
 
-  async getProviderListByAddresses(addresses: string[], trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderList[]> {
-    return await this.providerInventoryDelegationService.read({
+  async getProviderListByAddresses(addresses: string[], trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderListWithVerificationSummary[]> {
+    const providers = await this.providerInventoryDelegationService.read({
       flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
       route,
       fromProviderInventory: () => this.#getProviderListByAddressesFromInventory(addresses, trial),
       fromLegacy: () => this.#getLegacyProviderListByAddresses(addresses, trial)
     });
+    return this.attachVerificationSummaries(providers);
   }
 
   async #getProviderListByAddressesFromInventory(addresses: string[], trial: boolean): Promise<ProviderList[]> {
@@ -363,13 +374,18 @@ export class ProviderService {
     );
   }
 
-  async getProvider(address: string): Promise<ProviderDetail | null> {
-    return await this.providerInventoryDelegationService.read({
+  async getProvider(address: string) {
+    const provider = await this.providerInventoryDelegationService.read({
       flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
       route: "/v1/providers/{address}",
       fromProviderInventory: () => this.getProviderFromInventory(address),
       fromLegacy: () => this.getLegacyProvider(address)
     });
+
+    if (!provider) return null;
+
+    const [withVerification] = await this.attachVerificationView([provider]);
+    return withVerification;
   }
 
   @Memoize({ ttlInSeconds: 30, maxEntries: 500 })
@@ -440,7 +456,7 @@ export class ProviderService {
     const providerList = mapProviderToList(provider, providerAttributeSchema, auditors, status);
     const reportedCpuArchs = getReportedCpuArchs(status.nodes);
 
-    return {
+    const mappedProvider = {
       ...providerList,
       reportedCpuArchs,
       cpuArchAgreement: getCpuArchAgreement(providerList.hardwareCpuArch, reportedCpuArchs),
@@ -448,6 +464,30 @@ export class ProviderService {
       ...(reclamationWindow !== undefined && { reclamationWindow }),
       uptime
     };
+
+    return mappedProvider;
+  }
+
+  private async attachVerificationSummaries(providers: ProviderList[]): Promise<ProviderListWithVerificationSummary[]> {
+    if (!this.coreConfig.get("AEP86_PROVIDER_VERIFICATION_ENABLED") || !(await this.providerVerificationReadiness.isReady())) {
+      return providers.map(provider => ({ ...provider, verification: null }));
+    }
+
+    const verificationByProvider = await this.providerVerificationService.getSummaries(providers.map(provider => provider.owner));
+
+    return providers.map(provider => ({ ...provider, verification: verificationByProvider.get(provider.owner) ?? null }));
+  }
+
+  private async attachVerificationView<T extends ProviderList>(providers: T[]): Promise<WithVerificationView<T>[]> {
+    if (!this.coreConfig.get("AEP86_PROVIDER_VERIFICATION_ENABLED") || !(await this.providerVerificationReadiness.isReady())) {
+      return providers.map(provider => ({ ...provider, verification: null }));
+    }
+
+    const verificationByProvider = await this.providerVerificationService.getViews(
+      providers.map(provider => ({ provider: provider.owner, providerDeclaredTier: provider.tier }))
+    );
+
+    return providers.map(provider => ({ ...provider, verification: verificationByProvider.get(provider.owner) ?? null }));
   }
 
   async #findReclamationWindowIfReadable(owner: string): Promise<number | null | undefined> {
