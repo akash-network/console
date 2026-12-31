@@ -47,11 +47,13 @@ describe(CloudflareConnectionService.name, () => {
     });
 
     it("gives up the authorization the token replaces, once the token is stored", async () => {
-      const { service, repository, access, connection } = setup();
+      const { service, repository, access, replaced, wasInTransaction, organizationId } = setup();
 
       await service.connect(TOKEN);
 
-      expect(access.giveUp).toHaveBeenCalledWith(connection);
+      expect(repository.lockByOrganization).toHaveBeenCalledWith(organizationId);
+      expect(wasInTransaction.lockConnection).toBe(true);
+      expect(access.giveUp).toHaveBeenCalledWith(replaced);
       expect(access.giveUp.mock.invocationCallOrder[0]).toBeGreaterThan(repository.save.mock.invocationCallOrder[0]);
     });
 
@@ -59,7 +61,7 @@ describe(CloudflareConnectionService.name, () => {
       const { service, repository, cipher, access, organizationRepository, wasInTransaction, organizationId } = setup();
       await service.connect(TOKEN);
       expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organizationId, deletedAt: null }, { strength: "no key update" });
-      expect(wasInTransaction).toEqual({ lock: true, encrypt: true, save: true });
+      expect(wasInTransaction).toEqual({ lock: true, lockConnection: true, encrypt: true, save: true });
       [repository.save, cipher.encrypt, access.giveUp].forEach(call => call.mockClear());
       organizationRepository.findOneByAndLock.mockResolvedValue(undefined);
 
@@ -72,7 +74,7 @@ describe(CloudflareConnectionService.name, () => {
 
     it("has nothing to give up on a first connection", async () => {
       const { service, repository, access } = setup();
-      repository.findOneBy.mockResolvedValue(undefined);
+      repository.lockByOrganization.mockResolvedValue(undefined);
 
       await service.connect(TOKEN);
 
@@ -180,6 +182,11 @@ describe(CloudflareConnectionService.name, () => {
       wasInTransaction.save = isInTransaction;
       return connection;
     });
+    const replaced = mock<CloudflareConnectionOutput>();
+    repository.lockByOrganization.mockImplementation(async () => {
+      wasInTransaction.lockConnection = isInTransaction;
+      return replaced;
+    });
     const organizationRepository = mock<OrganizationRepository>();
     organizationRepository.findOneByAndLock.mockImplementation(async () => {
       wasInTransaction.lock = isInTransaction;
@@ -222,6 +229,7 @@ describe(CloudflareConnectionService.name, () => {
       authService,
       logger,
       connection,
+      replaced,
       zones,
       user,
       organizationId: context.organizationId

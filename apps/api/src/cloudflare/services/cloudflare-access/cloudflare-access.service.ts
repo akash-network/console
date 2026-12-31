@@ -31,12 +31,12 @@ export class CloudflareAccessService {
     this.#logger = createLogger({ context: CloudflareAccessService.name });
   }
 
-  /** Undefined once Cloudflare no longer honors the authorization. */
+  /** Undefined once Cloudflare no longer honors the connection, or another has replaced it, whose token isn't for the domains of this one. */
   async openToken(connection: CloudflareConnectionOutput): Promise<string | undefined> {
-    if (connection.refusedAt) return undefined;
+    if (connection.refusedAt || hasExpired(connection)) return undefined;
     if (isUsable(connection)) return await this.#open(connection.organizationId, connection.sealedToken);
 
-    return await this.#renew(connection.organizationId);
+    return await this.#renew(connection);
   }
 
   async sealGrant(organizationId: string, { accessToken, refreshToken, expiresAt }: CloudflareGrant): Promise<SealedCloudflareGrant> {
@@ -60,14 +60,14 @@ export class CloudflareAccessService {
   }
 
   /** A refresh token may work only once, so renewals take turns on the row, and in a transaction of their own that no caller's rollback can undo. */
-  async #renew(organizationId: string): Promise<string | undefined> {
+  async #renew({ id, organizationId }: CloudflareConnectionOutput): Promise<string | undefined> {
     return await this.txService.outsideTransaction(
       async () =>
         await this.txService.transaction(async () => {
           const connection = await this.connectionRepository.lockByOrganization(organizationId);
-          if (!connection || connection.refusedAt) return undefined;
+          if (connection?.id !== id || connection.refusedAt) return undefined;
 
-          const { id, sealedToken, sealedRefreshToken } = connection;
+          const { sealedToken, sealedRefreshToken } = connection;
           if (isUsable(connection) || !sealedRefreshToken) return await this.#open(organizationId, sealedToken);
 
           const refreshToken = await this.secretCipherService.decrypt({ organizationId }, sealedRefreshToken, cloudflareRefreshTokenBindingOf(organizationId));
@@ -94,6 +94,11 @@ export class CloudflareAccessService {
 
 function isUsable({ accessTokenExpiresAt }: CloudflareConnectionOutput): boolean {
   return !accessTokenExpiresAt || accessTokenExpiresAt > addMinutes(new Date(), MIN_TOKEN_LIFETIME_MINUTES);
+}
+
+/** Only a pasted API token has an end that can't be renewed. */
+export function hasExpired({ tokenExpiresAt }: CloudflareConnectionOutput): boolean {
+  return !!tokenExpiresAt && tokenExpiresAt <= new Date();
 }
 
 /** Ties the sealed token to its organization and to this one use, so it opens nowhere else. */

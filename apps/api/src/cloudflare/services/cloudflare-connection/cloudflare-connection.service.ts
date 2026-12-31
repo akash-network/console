@@ -49,18 +49,20 @@ export class CloudflareConnectionService {
     const { expiresAt, zones: reachableZones } = await this.cloudflareClient.readAccess(token);
     const zones = await this.#keepZonesWithDnsAccess(token, reachableZones);
     const { id: userId } = this.authService.currentUser;
-    const replaced = await this.connectionRepository.findOneBy({ organizationId });
-    const connection = await this.txService.transaction(async () => {
+    const { connection, replaced } = await this.txService.transaction(async () => {
       const organization = await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" });
       assert(organization, 404, "Organization not found");
 
-      return await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
+      const replaced = await this.connectionRepository.lockByOrganization(organizationId);
+      const connection = await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
         organizationId,
         connectedByUserId: userId,
         sealedToken: await this.secretCipherService.encrypt({ organizationId }, token, cloudflareTokenBindingOf(organizationId)),
         zones,
         tokenExpiresAt: expiresAt
       });
+
+      return { connection, replaced };
     });
     if (replaced) await this.cloudflareAccess.giveUp(replaced);
 

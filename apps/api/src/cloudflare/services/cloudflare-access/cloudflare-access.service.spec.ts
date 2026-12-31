@@ -65,21 +65,25 @@ describe(CloudflareAccessService.name, () => {
 
   it.each([
     { change: "was removed", locked: null },
-    { change: "was refused", locked: { refusedAt: new Date() } }
+    { change: "was refused", locked: { refusedAt: new Date() } },
+    { change: "was replaced by an API token", locked: { id: "connection-2", sealedRefreshToken: null, accessTokenExpiresAt: null } },
+    { change: "was replaced by another authorization", locked: { id: "connection-2" } }
   ])("opens nothing when the connection $change while it waited", async ({ locked }) => {
-    const { service, oauth, connection } = setup({ locked });
+    const { service, oauth, cipher, connection } = setup({ locked });
 
     expect(await service.openToken(connection)).toBeUndefined();
 
     expect(oauth.renew).not.toHaveBeenCalled();
+    expect(cipher.decrypt).not.toHaveBeenCalled();
   });
 
-  it("opens the API token that replaced the authorization while it waited", async () => {
-    const { service, oauth, connection } = setup({ locked: { sealedToken: "sealed-api-token", sealedRefreshToken: null, accessTokenExpiresAt: null } });
+  it("opens an API token until it expires", async () => {
+    const lasting = setup({ stored: { sealedRefreshToken: null, accessTokenExpiresAt: null, tokenExpiresAt: addMinutes(new Date(), 1) } });
+    expect(await lasting.service.openToken(lasting.connection)).toBe("opened:sealed-token");
 
-    expect(await service.openToken(connection)).toBe("opened:sealed-api-token");
-
-    expect(oauth.renew).not.toHaveBeenCalled();
+    const expired = setup({ stored: { sealedRefreshToken: null, accessTokenExpiresAt: null, tokenExpiresAt: addMinutes(new Date(), -1) } });
+    expect(await expired.service.openToken(expired.connection)).toBeUndefined();
+    expect(expired.cipher.decrypt).not.toHaveBeenCalled();
   });
 
   it("records that Cloudflare withdrew the authorization and tells its owners", async () => {

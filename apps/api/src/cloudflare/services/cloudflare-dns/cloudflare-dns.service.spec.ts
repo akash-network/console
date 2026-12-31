@@ -57,11 +57,8 @@ describe(CloudflareDnsService.name, () => {
     expect(client.pointCnameRecord).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { state: "the organization has no connection", input: { isConnected: false } },
-    { state: "the token has expired", input: { tokenExpiresAt: new Date(Date.now() - 1000) } }
-  ])("opens no token when $state", async ({ input }) => {
-    const { service, access, client } = setup(input);
+  it("opens no token when the organization has no connection", async () => {
+    const { service, access, client } = setup({ isConnected: false });
 
     expect(await service.repoint(ORGANIZATION_ID, REPOINT)).toBe("not_connected");
 

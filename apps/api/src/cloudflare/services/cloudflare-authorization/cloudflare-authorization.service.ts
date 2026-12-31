@@ -87,18 +87,19 @@ export class CloudflareAuthorizationService {
     }
 
     const { id: userId } = this.authService.currentUser;
-    const replaced = await this.connectionRepository.findOneBy({ organizationId });
-    const zones = replaced ? reachable.filter(zone => isAmong(replaced.zones, zone)) : [];
     const connection = await this.txService.transaction(async () => {
       const organization = await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" });
       assert(organization, 404, "Organization not found");
+
+      const replaced = await this.connectionRepository.lockByOrganization(organizationId);
+      const zones = replaced ? reachable.filter(zone => isAmong(replaced.zones, zone)) : [];
 
       return await this.connectionRepository
         .accessibleBy(this.authService.ability, "create")
         .save({ organizationId, connectedByUserId: userId, zones, ...(await this.cloudflareAccess.sealGrant(organizationId, grant)) });
     });
 
-    this.#logger.info({ event: "CLOUDFLARE_AUTHORIZED", organizationId, userId, zoneCount: zones.length });
+    this.#logger.info({ event: "CLOUDFLARE_AUTHORIZED", organizationId, userId, zoneCount: connection.zones.length });
 
     return connection;
   }

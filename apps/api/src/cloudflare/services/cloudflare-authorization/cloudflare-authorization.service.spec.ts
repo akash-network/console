@@ -175,7 +175,7 @@ describe(CloudflareAuthorizationService.name, () => {
       await complete();
 
       expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organizationId, deletedAt: null }, { strength: "no key update" });
-      expect(wasInTransaction).toEqual({ lock: true, seal: true, save: true });
+      expect(wasInTransaction).toEqual({ lock: true, lockConnection: true, seal: true, save: true });
     });
 
     it("stores nothing for an organization deleted meanwhile and gives the authorization up", async () => {
@@ -230,7 +230,10 @@ describe(CloudflareAuthorizationService.name, () => {
     const connection = mock<CloudflareConnectionOutput>();
     const repository = mock<CloudflareConnectionRepository>();
     repository.accessibleBy.mockReturnValue(repository);
-    repository.findOneBy.mockResolvedValue(input.earlierZones && mock<CloudflareConnectionOutput>({ zones: input.earlierZones }));
+    repository.lockByOrganization.mockImplementation(async () => {
+      wasInTransaction.lockConnection = isInTransaction;
+      return input.earlierZones && mock<CloudflareConnectionOutput>({ zones: input.earlierZones });
+    });
     let isInTransaction = false;
     const wasInTransaction: Record<string, boolean> = {};
     const txService = mock<TxService>({

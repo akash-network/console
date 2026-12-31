@@ -1,11 +1,8 @@
 import { inject, singleton } from "tsyringe";
 
 import type { CloudflareZone } from "@src/cloudflare/model-schemas";
-import {
-  type CloudflareConnectionOutput,
-  CloudflareConnectionRepository
-} from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
-import { CloudflareAccessService } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
+import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import { CloudflareAccessService, hasExpired } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 
@@ -40,7 +37,7 @@ export class CloudflareDnsService {
   /** Points a domain at a new host only while it still points at one of the given earlier hosts, so a record the owner changed is never touched. */
   async repoint(organizationId: string, { domain, fromLabels, toHost }: Repoint): Promise<RepointResult> {
     const connection = await this.connectionRepository.findOneBy({ organizationId });
-    if (!connection || hasExpired(connection)) return "not_connected";
+    if (!connection) return "not_connected";
 
     const zone = findZoneOf(domain, connection.zones);
     if (!zone) return "domain_not_connected";
@@ -60,10 +57,6 @@ export class CloudflareDnsService {
 
     return "updated";
   }
-}
-
-function hasExpired({ tokenExpiresAt }: CloudflareConnectionOutput): boolean {
-  return !!tokenExpiresAt && tokenExpiresAt <= new Date();
 }
 
 /** The most specific of the zones connected at the time, so a zone the token gained later is never written to. */
