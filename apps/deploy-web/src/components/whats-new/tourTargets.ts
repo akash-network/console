@@ -5,7 +5,9 @@ export const TOUR_TARGET = {
   organizationSwitcher: "organization-switcher",
   createOrganization: "create-organization",
   assistantLauncher: "assistant-launcher",
-  assistantPanel: "assistant-panel"
+  assistantPanel: "assistant-panel",
+  templateSources: "template-sources",
+  myTemplates: "my-templates"
 } as const;
 
 export type TourTargetName = (typeof TOUR_TARGET)[keyof typeof TOUR_TARGET];

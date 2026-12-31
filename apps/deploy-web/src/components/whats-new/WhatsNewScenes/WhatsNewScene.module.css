@@ -4,6 +4,10 @@
   --scene-folder-sheet-line: hsl(var(--border));
   --scene-folder-front: color-mix(in oklab, hsl(var(--foreground)) 2.5%, hsl(var(--card)));
   --scene-folder-front-line: color-mix(in oklab, hsl(var(--foreground)) 11%, transparent);
+  --scene-amber: #b45309;
+  --scene-blue: #2563eb;
+  --scene-green: #059669;
+  --scene-orange: #c2410c;
   position: relative;
   overflow: hidden;
   background: hsl(var(--background));
@@ -21,6 +25,10 @@
   --scene-folder-sheet-line: color-mix(in oklab, hsl(var(--foreground)) 16%, transparent);
   --scene-folder-front: color-mix(in oklab, hsl(var(--foreground)) 7%, hsl(var(--card)));
   --scene-folder-front-line: color-mix(in oklab, hsl(var(--foreground)) 13%, transparent);
+  --scene-amber: #fbbf24;
+  --scene-blue: #60a5fa;
+  --scene-green: #34d399;
+  --scene-orange: #fb923c;
 }
 
 .scene * {

@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "./organizationsRelease";
 import { SIDEKICK_RELEASE_ID, SIDEKICK_RELEASED_AT } from "./sidekickRelease";
+import { TEMPLATE_SHARING_RELEASE_ID, TEMPLATE_SHARING_RELEASED_AT } from "./templateSharingRelease";
 import type { DEPENDENCIES } from "./useWhatsNewAudience";
 import { useWhatsNewAudience } from "./useWhatsNewAudience";
 
@@ -113,6 +114,49 @@ describe(useWhatsNewAudience.name, () => {
     });
   });
 
+  describe("when template_marketplace is on", () => {
+    it("offers Template Sharing first for replay", () => {
+      const { result } = setup({ consent: AGREED, hasTemplateSharing: true });
+
+      expect(result.current.available).toEqual([TEMPLATE_SHARING_RELEASE_ID, SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID]);
+    });
+
+    it("announces Template Sharing ahead of the older releases", () => {
+      const { result } = setup({ accountCreatedAt: BEFORE_ORGANIZATIONS, consent: null, hasTemplateSharing: true });
+
+      expect(result.current.news).toEqual([TEMPLATE_SHARING_RELEASE_ID, SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID]);
+    });
+
+    it("announces Template Sharing to an account created just before it shipped", () => {
+      const { result } = setup({
+        accountCreatedAt: new Date(TEMPLATE_SHARING_RELEASED_AT.getTime() - 1).toISOString(),
+        consent: null,
+        hasTemplateSharing: true
+      });
+
+      expect(result.current.news).toEqual([TEMPLATE_SHARING_RELEASE_ID]);
+    });
+
+    it("keeps Template Sharing from an account created the moment it shipped", () => {
+      const { result } = setup({ accountCreatedAt: TEMPLATE_SHARING_RELEASED_AT.toISOString(), consent: null, hasTemplateSharing: true });
+
+      expect(result.current.news).toEqual([]);
+    });
+
+    it("asks for the template_marketplace flag", () => {
+      const { useFlag } = setup({ consent: null, hasTemplateSharing: true });
+
+      expect(useFlag).toHaveBeenCalledWith("template_marketplace");
+    });
+  });
+
+  it("neither offers nor announces Template Sharing while template_marketplace is off", () => {
+    const { result } = setup({ accountCreatedAt: BEFORE_ORGANIZATIONS, consent: null, hasTemplateSharing: false });
+
+    expect(result.current.available).not.toContain(TEMPLATE_SHARING_RELEASE_ID);
+    expect(result.current.news).not.toContain(TEMPLATE_SHARING_RELEASE_ID);
+  });
+
   it("keeps the same answer across renders, so effects that depend on it do not restart", () => {
     const { result, rerender } = setup({ consent: null });
     const first = result.current;
@@ -122,7 +166,13 @@ describe(useWhatsNewAudience.name, () => {
     expect(result.current).toBe(first);
   });
 
-  function setup(input: { accountCreatedAt?: string | null; consent: Consent | undefined; hasConsentFailed?: boolean; isSignedIn?: boolean }) {
+  function setup(input: {
+    accountCreatedAt?: string | null;
+    consent: Consent | undefined;
+    hasConsentFailed?: boolean;
+    isSignedIn?: boolean;
+    hasTemplateSharing?: boolean;
+  }) {
     const accountCreatedAt = "accountCreatedAt" in input ? input.accountCreatedAt : BEFORE_ORGANIZATIONS;
     const user = accountCreatedAt === undefined ? undefined : { userId: input.isSignedIn === false ? undefined : "user-1", createdAt: accountCreatedAt };
     const privacy = mock<ReturnType<typeof DEPENDENCIES.useAssistantPrivacyQuery>>({
@@ -130,13 +180,15 @@ describe(useWhatsNewAudience.name, () => {
       isError: !!input.hasConsentFailed
     });
     const useAssistantPrivacyQuery = vi.fn<typeof DEPENDENCIES.useAssistantPrivacyQuery>(() => privacy);
+    const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(() => !!input.hasTemplateSharing);
     const dependencies: typeof DEPENDENCIES = {
       useUser: () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user }),
-      useAssistantPrivacyQuery
+      useAssistantPrivacyQuery,
+      useFlag
     };
 
     const { result, rerender } = renderHook(() => useWhatsNewAudience(dependencies));
 
-    return { result, rerender, useAssistantPrivacyQuery };
+    return { result, rerender, useAssistantPrivacyQuery, useFlag };
   }
 });

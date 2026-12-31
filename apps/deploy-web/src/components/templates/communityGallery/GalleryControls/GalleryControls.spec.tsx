@@ -2,6 +2,7 @@ import React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { GallerySort, GallerySource } from "@src/components/templates/communityGallery/galleryView";
+import { findTourTarget, TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { GallerySortControl, GallerySourceFilter } from "./GalleryControls";
 
 import { render, screen, within } from "@testing-library/react";
@@ -24,6 +25,12 @@ describe("GalleryControls", () => {
       expect(screen.getByRole("button", { name: /Community/ })).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByRole("button", { name: /All/ })).toHaveAttribute("aria-pressed", "false");
       expect(screen.getByRole("button", { name: /Official/ })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("is the control the what's new tour points at", () => {
+      setupSources({ selected: "all" });
+
+      expect(findTourTarget([TOUR_TARGET.templateSources])).toBe(screen.getByRole("group", { name: "Show templates from" }));
     });
 
     it("reports the picked source", async () => {

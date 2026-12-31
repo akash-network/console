@@ -23,6 +23,7 @@ import {
 import { caretOpacity, EASE, folderSlot, folderState, keyframes, mix, pressAmount, SHUT_FOLDER, tween, typedText, veilOpacity } from "./sceneMath";
 import { ACME, ACME_PROJECTS, HARBORLINE, PERSONAL, PROJECT, TEAMS } from "./sceneSamples";
 import { SIDEKICK_SCENE_SECONDS, SidekickAskScene, SidekickConfirmScene, SidekickDiagnoseScene } from "./sidekickScenes";
+import { TEMPLATE_SHARING_SCENE_SECONDS, TemplateGalleryScene, TemplateSaveScene, TemplateShareScene } from "./templateSharingScenes";
 
 type SceneProps = { time: number };
 
@@ -358,7 +359,17 @@ function typedEmailAt(time: number, firstEmail: string, secondEmail: string) {
   return "";
 }
 
-export type SceneId = "projects" | "newProject" | "switcher" | "createOrganization" | "sidekickAsk" | "sidekickDiagnose" | "sidekickConfirm";
+export type SceneId =
+  | "projects"
+  | "newProject"
+  | "switcher"
+  | "createOrganization"
+  | "sidekickAsk"
+  | "sidekickDiagnose"
+  | "sidekickConfirm"
+  | "templateGallery"
+  | "templateSave"
+  | "templateShare";
 
 /** `posterAt` is the frame shown instead of the animation when motion is reduced. */
 export const SCENES: Record<SceneId, { Scene: ComponentType<SceneProps>; durationSeconds: number; posterAt: number }> = {
@@ -368,5 +379,8 @@ export const SCENES: Record<SceneId, { Scene: ComponentType<SceneProps>; duratio
   createOrganization: { Scene: CreateOrganizationScene, durationSeconds: 10, posterAt: 5.9 },
   sidekickAsk: { Scene: SidekickAskScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 7 },
   sidekickDiagnose: { Scene: SidekickDiagnoseScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 6.2 },
-  sidekickConfirm: { Scene: SidekickConfirmScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 5.4 }
+  sidekickConfirm: { Scene: SidekickConfirmScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 5.4 },
+  templateGallery: { Scene: TemplateGalleryScene, durationSeconds: TEMPLATE_SHARING_SCENE_SECONDS, posterAt: 6 },
+  templateSave: { Scene: TemplateSaveScene, durationSeconds: TEMPLATE_SHARING_SCENE_SECONDS, posterAt: 4.7 },
+  templateShare: { Scene: TemplateShareScene, durationSeconds: TEMPLATE_SHARING_SCENE_SECONDS, posterAt: 5.3 }
 };

@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 import type { GalleryEntryListProps } from "@src/components/templates/communityGallery/GalleryEntryList/GalleryEntryList";
 import type { GalleryFirstPage } from "@src/components/templates/communityGallery/galleryFirstPage";
 import type { CommunityGallery, CommunityGalleryInput } from "@src/components/templates/communityGallery/useCommunityGallery";
+import { findTourTarget, TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import type { EnhancedTemplateCategory, TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import { UrlService } from "@src/utils/urlUtils";
 import type { TemplateCardProps } from "./TemplateCard/TemplateCard";
@@ -231,6 +232,12 @@ describe(TemplateGallery.name, () => {
     rerenderWithTemplates(categories);
 
     expect(screen.queryByRole("link", { name: "My templates" })).not.toBeInTheDocument();
+  });
+
+  it("lets the what's new tour point at My templates", () => {
+    setup({ categories: [makeCategory("Games", ["Minecraft"])], dependencies: { useFlag: flag => flag === "template_marketplace" } });
+
+    expect(findTourTarget([TOUR_TARGET.myTemplates])).toBe(screen.getByRole("link", { name: "My templates" }));
   });
 
   it("offers a visitor no link to My templates", () => {

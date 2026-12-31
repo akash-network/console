@@ -16,6 +16,7 @@ import { SIDEKICK_RELEASE_ID, sidekickRelease } from "../sidekickRelease";
 import type { Box } from "../SpotlightTour/placeCoachCard";
 import type { TourOutcome } from "../SpotlightTour/SpotlightTour";
 import { SpotlightTour } from "../SpotlightTour/SpotlightTour";
+import { TEMPLATE_SHARING_RELEASE_ID, templateSharingRelease } from "../templateSharingRelease";
 import { WhatsNewModal } from "../WhatsNewModal/WhatsNewModal";
 
 export const DEPENDENCIES = { useActiveOrganization, useRouter, usePathname, useMediaQuery, useAssistantPanel, WhatsNewModal, SpotlightTour };
@@ -39,14 +40,17 @@ function useRelease(releaseId: WhatsNewReleaseId | null, d: typeof DEPENDENCIES)
   const { open: openPanel } = d.useAssistantPanel();
 
   return useMemo(() => {
+    if (releaseId === TEMPLATE_SHARING_RELEASE_ID) return templateSharingRelease({ showTemplates: () => pushUnlessOn(UrlService.templates()) });
     if (releaseId === SIDEKICK_RELEASE_ID) return sidekickRelease({ isPanelBesidePage, openPanel: () => openPanel() });
     if (releaseId !== ORGANIZATIONS_RELEASE_ID) return null;
     return organizationsRelease({
       canManageProjects: !!role && canManageProjects(role),
-      showProjects: () => {
-        if (pathname !== UrlService.projects()) router.push(UrlService.projects());
-      }
+      showProjects: () => pushUnlessOn(UrlService.projects())
     });
+
+    function pushUnlessOn(url: string) {
+      if (pathname !== url) router.push(url);
+    }
   }, [releaseId, role, pathname, router, isPanelBesidePage, openPanel]);
 }
 

@@ -114,7 +114,7 @@ function PersonalAccountTag() {
   );
 }
 
-function OrganizationBadge({ organization, size = 22 }: { organization: SceneOrganization; size?: number }) {
+export function OrganizationBadge({ organization, size = 22 }: { organization: SceneOrganization; size?: number }) {
   if (organization.isPersonal) return <PersonalOrganizationBadge size={size} />;
   const hue = organization.hue ?? hueOf(organization.name);
   return (
