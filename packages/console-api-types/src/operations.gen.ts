@@ -1144,6 +1144,38 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    createCloudflareAuthorization: {
+      path: "/v1/cloudflare-connection/authorization",
+      method: "post",
+      operationId: "createCloudflareAuthorization",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    updateCloudflareAuthorization: {
+      path: "/v1/cloudflare-connection/authorization",
+      method: "put",
+      operationId: "updateCloudflareAuthorization",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    listCloudflareDomains: {
+      path: "/v1/cloudflare-connection/domains",
+      method: "get",
+      operationId: "listCloudflareDomains",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    updateCloudflareDomains: {
+      path: "/v1/cloudflare-connection/domains",
+      method: "put",
+      operationId: "updateCloudflareDomains",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
     listReservations: { path: "/v1/reservations", method: "get", operationId: "listReservations", pathParams: [], queryParams: [], hasBody: false },
     listReservationInvoices: {
       path: "/v1/reservations/invoices",

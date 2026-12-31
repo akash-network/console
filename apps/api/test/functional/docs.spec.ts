@@ -74,10 +74,14 @@ const UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES = [
 const UNRELEASED_DEPLOYMENT_FAILOVER_ROUTES = [
   "DELETE /v1/cloudflare-connection",
   "GET /v1/cloudflare-connection",
+  "GET /v1/cloudflare-connection/domains",
   "GET /v1/deployments/{dseq}/failover",
   "GET /v1/deployments/{dseq}/failover/moves",
+  "POST /v1/cloudflare-connection/authorization",
   "POST /v1/deployments/{dseq}/failover/moves",
   "PUT /v1/cloudflare-connection",
+  "PUT /v1/cloudflare-connection/authorization",
+  "PUT /v1/cloudflare-connection/domains",
   "PUT /v1/deployments/{dseq}/failover"
 ];
 
