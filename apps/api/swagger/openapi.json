@@ -47189,12 +47189,23 @@
                       "type": "object",
                       "nullable": true,
                       "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "authorization",
+                            "api_token"
+                          ]
+                        },
                         "domains": {
                           "type": "array",
                           "items": {
                             "type": "string"
                           },
                           "description": "The domains whose DNS records Console may update"
+                        },
+                        "needsReconnecting": {
+                          "type": "boolean",
+                          "description": "Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again"
                         },
                         "connectedAt": {
                           "type": "string",
@@ -47207,14 +47218,29 @@
                         }
                       },
                       "required": [
+                        "method",
                         "domains",
+                        "needsReconnecting",
                         "connectedAt",
                         "tokenExpiresAt"
+                      ]
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "canAuthorize": {
+                          "type": "boolean",
+                          "description": "Whether Cloudflare can be connected here by authorizing Console, besides with an API token"
+                        }
+                      },
+                      "required": [
+                        "canAuthorize"
                       ]
                     }
                   },
                   "required": [
-                    "data"
+                    "data",
+                    "meta"
                   ]
                 }
               }
@@ -47287,12 +47313,23 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "authorization",
+                            "api_token"
+                          ]
+                        },
                         "domains": {
                           "type": "array",
                           "items": {
                             "type": "string"
                           },
                           "description": "The domains whose DNS records Console may update"
+                        },
+                        "needsReconnecting": {
+                          "type": "boolean",
+                          "description": "Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again"
                         },
                         "connectedAt": {
                           "type": "string",
@@ -47305,7 +47342,9 @@
                         }
                       },
                       "required": [
+                        "method",
                         "domains",
+                        "needsReconnecting",
                         "connectedAt",
                         "tokenExpiresAt"
                       ]
@@ -47346,7 +47385,7 @@
       "delete": {
         "operationId": "deleteCloudflareConnection",
         "summary": "Disconnect Cloudflare from the organization",
-        "description": "Deletes the stored token. Delete it on Cloudflare as well, since it keeps working there until you do.",
+        "description": "Deletes the stored access. An authorization is given up on Cloudflare too; an API token keeps working there until you delete it on Cloudflare.",
         "tags": [
           "Cloudflare"
         ],
@@ -47364,6 +47403,394 @@
           },
           "403": {
             "description": "Not an owner or admin of the organization, or not a signed-in session"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/cloudflare-connection/authorization": {
+      "post": {
+        "operationId": "createCloudflareAuthorization",
+        "summary": "Start connecting Cloudflare by authorizing Console",
+        "description": "Returns the page on Cloudflare where the owner authorizes Console. Only the user who started it can complete it, for the same organization.",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Where to authorize Console",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "Where on Cloudflare the owner authorizes Console. It works for half an hour."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          },
+          "503": {
+            "description": "This Console can't be authorized on Cloudflare"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateCloudflareAuthorization",
+        "summary": "Complete connecting Cloudflare with what it sent back",
+        "description": "Stores the access encrypted, replacing any earlier connection. Domains chosen before stay chosen if the authorization reaches them; no others are updated.",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "state"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "authorization",
+                            "api_token"
+                          ]
+                        },
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The domains whose DNS records Console may update"
+                        },
+                        "needsReconnecting": {
+                          "type": "boolean",
+                          "description": "Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again"
+                        },
+                        "connectedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "tokenExpiresAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "domains",
+                        "needsReconnecting",
+                        "connectedAt",
+                        "tokenExpiresAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Started by someone else, for another organization or too long ago"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          },
+          "422": {
+            "description": "The authorization reaches no domain or too many"
+          },
+          "503": {
+            "description": "Cloudflare could not be reached"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/cloudflare-connection/domains": {
+      "get": {
+        "operationId": "listCloudflareDomains",
+        "summary": "List the domains Console could be allowed to update",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The domains",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The active domains the connection reaches on Cloudflare, chosen or not"
+                        }
+                      },
+                      "required": [
+                        "domains"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          },
+          "404": {
+            "description": "Cloudflare isn't connected"
+          },
+          "422": {
+            "description": "Cloudflare no longer accepts the connection, or it reaches too many domains"
+          },
+          "503": {
+            "description": "Cloudflare could not be reached"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateCloudflareDomains",
+        "summary": "Choose the domains Console may update",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "domains": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 253
+                        },
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "description": "Every domain Console may update from now on. Domains left out are no longer updated."
+                      }
+                    },
+                    "required": [
+                      "domains"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "authorization",
+                            "api_token"
+                          ]
+                        },
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The domains whose DNS records Console may update"
+                        },
+                        "needsReconnecting": {
+                          "type": "boolean",
+                          "description": "Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again"
+                        },
+                        "connectedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "tokenExpiresAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "domains",
+                        "needsReconnecting",
+                        "connectedAt",
+                        "tokenExpiresAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No domain, or too many"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          },
+          "404": {
+            "description": "Cloudflare isn't connected"
+          },
+          "409": {
+            "description": "Cloudflare was connected again meanwhile"
+          },
+          "422": {
+            "description": "Cloudflare no longer accepts the connection, or doesn't let Console read a chosen domain's DNS records"
+          },
+          "503": {
+            "description": "Cloudflare could not be reached"
           }
         },
         "parameters": [
