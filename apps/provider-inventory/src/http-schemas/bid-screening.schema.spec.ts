@@ -1,4 +1,5 @@
 import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk";
+import { AuditorSelectionMode, CapabilityFlag, VerificationTier } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { describe, expect, it } from "vitest";
 
@@ -8,8 +9,8 @@ import {
   MAX_REPLICA_COUNT,
   MAX_RESOURCE_UNITS,
   MAX_SIGNED_BY_AUDITORS,
-  MAX_STORAGE_VOLUMES
-} from "./bid-screening.schema";
+  MAX_STORAGE_VOLUMES,
+  VerificationRequirementSchema } from "./bid-screening.schema";
 
 const CONSOLE_AUDITOR = "akash1365yvmc4s7awdyj3n2sav7xfx76adc6dnmlx63";
 
@@ -388,4 +389,52 @@ describe("BidScreeningRequestSchema", () => {
       ]
     };
   }
+});
+
+describe("VerificationRequirementSchema", () => {
+  it("accepts the generated GroupSpec verification shape", () => {
+    const result = VerificationRequirementSchema.parse({
+      minTier: VerificationTier.verification_tier_verified,
+      requiredCapabilities: [CapabilityFlag.capability_persistent_storage],
+      requiredAuditors: ["akash1auditor"],
+      auditorMode: AuditorSelectionMode.auditor_selection_mode_all,
+      minAuditorCount: 2
+    });
+
+    expect(result).toEqual({
+      minTier: VerificationTier.verification_tier_verified,
+      requiredCapabilities: [CapabilityFlag.capability_persistent_storage],
+      requiredAuditors: ["akash1auditor"],
+      auditorMode: AuditorSelectionMode.auditor_selection_mode_all,
+      minAuditorCount: 2
+    });
+  });
+
+  it("defaults generated repeated and scalar fields", () => {
+    expect(VerificationRequirementSchema.parse({ minTier: VerificationTier.verification_tier_identified })).toEqual({
+      minTier: VerificationTier.verification_tier_identified,
+      requiredCapabilities: [],
+      requiredAuditors: [],
+      auditorMode: AuditorSelectionMode.auditor_selection_mode_unspecified,
+      minAuditorCount: 0
+    });
+  });
+
+  it("rejects capabilities that are not defined by AEP-86", () => {
+    const result = VerificationRequirementSchema.safeParse({
+      minTier: VerificationTier.verification_tier_identified,
+      requiredCapabilities: [999]
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects filters on a tier-zero requirement", () => {
+    const result = VerificationRequirementSchema.safeParse({
+      minTier: VerificationTier.verification_tier_unspecified,
+      requiredAuditors: ["akash1auditor"]
+    });
+
+    expect(result.success).toBe(false);
+  });
 });

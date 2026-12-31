@@ -57,6 +57,13 @@
       "when": 1797795832694,
       "tag": "0007_add_provider_daily_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798682915945,
+      "tag": "0008_add_provider_verification",
+      "breakpoints": true
     }
   ]
 }
