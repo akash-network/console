@@ -20,7 +20,7 @@ const FIX_LINKS: PublishFixLinks = {
   "edit-summary": "/template/tpl-1?tab=settings"
 };
 const READY: TemplatePublishReadiness = {
-  termsVersion: "2026-11",
+  termsVersion: "2026-12",
   requirements: [
     { key: "email_verified", met: true },
     { key: "organization_payment", met: true },
@@ -200,11 +200,11 @@ describe(PublishReadinessPanel.name, () => {
   it("asks for the community template terms and reports the answer", async () => {
     const { onAcceptedTermsChange } = setup({});
     const checkbox = screen.getByRole("checkbox", {
-      name: "I agree to the community template terms: anyone can deploy and fork this template, and Akash can hide or remove it."
+      name: "I agree to the community template terms: anyone can deploy and fork this template, you have the right to publish it and are responsible for it, and Akash can show, promote, hide or remove it."
     });
 
     expect(checkbox).not.toBeChecked();
-    expect(screen.getByText("Terms version 2026-11")).toBeInTheDocument();
+    expect(screen.getByText("Terms version 2026-12")).toBeInTheDocument();
     await userEvent.click(checkbox);
 
     expect(onAcceptedTermsChange).toHaveBeenCalledWith(true);
