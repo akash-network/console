@@ -31,6 +31,37 @@ describe(CloudflareSection.name, () => {
     expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
   });
 
+  it("connects by authorizing where it can, with an API token as the second option", async () => {
+    const { user, dependencies } = setup({ connection: null, canAuthorize: true });
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
+    expect(dependencies.CloudflareTokenForm).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Use an API token" }));
+
+    expect(dependencies.CloudflareTokenForm).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+  });
+
+  it("offers only the API token where Console can't be authorized", () => {
+    const { dependencies } = setup({ connection: null });
+
+    expect(dependencies.AuthorizeCloudflareButton).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Use an API token" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("offers to connect again after Cloudflare withdrew the access only where it can: %s", canAuthorize => {
+    setup({ connection: { method: "authorization", needsReconnecting: true }, canAuthorize });
+
+    expect(screen.queryAllByRole("button", { name: "Connect again" })).toHaveLength(canAuthorize ? 1 : 0);
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("doesn't offer to connect again while the access works", () => {
+    const { dependencies } = setup({ connection: { method: "authorization" }, canAuthorize: true });
+
+    expect(dependencies.AuthorizeCloudflareButton).not.toHaveBeenCalled();
+  });
+
   it("offers nothing to press while the connection loads", () => {
     setup({});
 
@@ -114,7 +145,13 @@ describe(CloudflareSection.name, () => {
     expect(dependencies.DisconnectCloudflareDialog).toHaveBeenCalledWith(expect.objectContaining({ method }), expect.anything());
   });
 
-  function setup(input: { isFlagOn?: boolean; role?: OrganizationRole; connection?: Partial<CloudflareConnection> | null; isError?: boolean }) {
+  function setup(input: {
+    isFlagOn?: boolean;
+    role?: OrganizationRole;
+    connection?: Partial<CloudflareConnection> | null;
+    canAuthorize?: boolean;
+    isError?: boolean;
+  }) {
     const refetch = vi.fn();
     const connection = input.connection && {
       method: "api_token" as const,
@@ -124,12 +161,14 @@ describe(CloudflareSection.name, () => {
       tokenExpiresAt: null,
       ...input.connection
     };
+    const data = connection === undefined ? undefined : { connection, canAuthorize: input.canAuthorize ?? false };
     const useCloudflareConnectionQuery = vi.fn<typeof DEPENDENCIES.useCloudflareConnectionQuery>(() =>
-      Object.assign(mock<ReturnType<typeof DEPENDENCIES.useCloudflareConnectionQuery>>(), { data: connection, isError: input.isError ?? false, refetch })
+      Object.assign(mock<ReturnType<typeof DEPENDENCIES.useCloudflareConnectionQuery>>(), { data, isError: input.isError ?? false, refetch })
     );
     const dependencies = MockComponents(DEPENDENCIES, {
       useFlag: flag => flag === "deployment_failover" && (input.isFlagOn ?? true),
-      useCloudflareConnectionQuery
+      useCloudflareConnectionQuery,
+      AuthorizeCloudflareButton: vi.fn(({ children }) => <button type="button">{children}</button>)
     });
     const { container } = render(<CloudflareSection organization={{ role: input.role ?? "owner" }} dependencies={dependencies} />);
 

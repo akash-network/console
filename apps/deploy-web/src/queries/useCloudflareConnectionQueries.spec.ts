@@ -8,8 +8,10 @@ import {
   useChooseCloudflareDomainsMutation,
   useCloudflareConnectionQuery,
   useCloudflareDomainsQuery,
+  useCompleteCloudflareAuthorizationMutation,
   useConnectCloudflareMutation,
-  useDisconnectCloudflareMutation
+  useDisconnectCloudflareMutation,
+  useStartCloudflareAuthorizationMutation
 } from "./useCloudflareConnectionQueries";
 
 import { act, waitFor } from "@testing-library/react";
@@ -26,12 +28,15 @@ const CONNECTION: CloudflareConnection = {
 };
 
 describe("Cloudflare connection queries", () => {
-  it.each([CONNECTION, null])("reads the connection: %j", async connection => {
-    const { result } = setup(() => useCloudflareConnectionQuery(), { connection });
+  it.each([
+    { connection: CONNECTION, canAuthorize: true },
+    { connection: null, canAuthorize: false }
+  ])("reads the connection and whether Console can be authorized: %j", async state => {
+    const { result } = setup(() => useCloudflareConnectionQuery(), state);
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(result.current.data).toEqual(connection);
+    expect(result.current.data).toEqual(state);
   });
 
   it("asks for nothing while disabled", () => {
@@ -46,6 +51,27 @@ describe("Cloudflare connection queries", () => {
     await act(() => result.current.mutateAsync({ data: { token: "placeholder" } }));
 
     expect(updateCloudflareConnection).toHaveBeenCalledWith({ data: { token: "placeholder" } });
+    expect(refreshedKeys()).toEqual([connectionKey, domainsKey, DEPLOYMENT_FAILOVER_QUERY_KEY]);
+
+    unmount();
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toEqual([]));
+  });
+
+  it("asks where to authorize Console", async () => {
+    const { result, createCloudflareAuthorization } = setup(() => useStartCloudflareAuthorizationMutation());
+
+    expect(await act(() => result.current.mutateAsync(undefined))).toEqual({ data: { url: "https://dash.cloudflare.com/oauth2/auth" } });
+    expect(createCloudflareAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes an authorization, refreshes what depends on it and forgets what Cloudflare sent", async () => {
+    const { result, updateCloudflareAuthorization, refreshedKeys, connectionKey, domainsKey, queryClient, unmount } = setup(() =>
+      useCompleteCloudflareAuthorizationMutation()
+    );
+
+    await act(() => result.current.mutateAsync({ data: { code: "code", state: "state" } }));
+
+    expect(updateCloudflareAuthorization).toHaveBeenCalledWith({ data: { code: "code", state: "state" } });
     expect(refreshedKeys()).toEqual([connectionKey, domainsKey, DEPLOYMENT_FAILOVER_QUERY_KEY]);
 
     unmount();
@@ -82,12 +108,17 @@ describe("Cloudflare connection queries", () => {
     expect(api.v1.getDeploymentFailover.getKey({ dseq: "123" }).slice(0, 2)).toEqual([...DEPLOYMENT_FAILOVER_QUERY_KEY]);
   });
 
-  function setup<T>(useHook: () => T, input: { connection?: CloudflareConnection | null } = {}) {
-    const getCloudflareConnection = vi.fn(async (_params: unknown) => ({ data: input.connection ?? null }));
+  function setup<T>(useHook: () => T, input: { connection?: CloudflareConnection | null; canAuthorize?: boolean } = {}) {
+    const getCloudflareConnection = vi.fn(async (_params: unknown) => ({
+      data: input.connection ?? null,
+      meta: { canAuthorize: input.canAuthorize ?? false }
+    }));
     const updateCloudflareConnection = vi.fn(async (_params: unknown) => ({ data: CONNECTION }));
     const deleteCloudflareConnection = vi.fn(async (_params: unknown) => undefined);
     const listCloudflareDomains = vi.fn(async (_params: unknown) => ({ data: { domains: ["example.com", "example.org"] } }));
     const updateCloudflareDomains = vi.fn(async (_params: unknown) => ({ data: CONNECTION }));
+    const createCloudflareAuthorization = vi.fn(async (_params: unknown) => ({ data: { url: "https://dash.cloudflare.com/oauth2/auth" } }));
+    const updateCloudflareAuthorization = vi.fn(async (_params: unknown) => ({ data: CONNECTION }));
     const getDeploymentFailover = vi.fn();
     const api = createProxy({
       v1: {
@@ -96,6 +127,8 @@ describe("Cloudflare connection queries", () => {
         deleteCloudflareConnection,
         listCloudflareDomains,
         updateCloudflareDomains,
+        createCloudflareAuthorization,
+        updateCloudflareAuthorization,
         getDeploymentFailover
       }
     }) as unknown as ApiService;
@@ -104,6 +137,8 @@ describe("Cloudflare connection queries", () => {
     const hook = setupQuery(useHook, { services: { api: () => api, queryClient: () => queryClient } });
 
     return {
+      createCloudflareAuthorization,
+      updateCloudflareAuthorization,
       ...hook,
       api,
       queryClient,

@@ -7,6 +7,12 @@ import type { CloudflareConnection } from "@src/types/cloudflare-connection";
 /** Equals `api.v1.getDeploymentFailover.getKey()`, the prefix of the reads that say which domains Console can update. */
 export const DEPLOYMENT_FAILOVER_QUERY_KEY = ["v1", "getDeploymentFailover"] as const;
 
+export type CloudflareConnectionState = {
+  connection: CloudflareConnection | null;
+  /** False where Console isn't registered as an app on Cloudflare, which leaves the API token. */
+  canAuthorize: boolean;
+};
+
 interface QueryOptions {
   enabled?: boolean;
 }
@@ -14,7 +20,24 @@ interface QueryOptions {
 export function useCloudflareConnectionQuery({ enabled = true }: QueryOptions = {}) {
   const { api } = useServices();
 
-  return api.v1.getCloudflareConnection.useQuery(undefined, { enabled, select: (response): CloudflareConnection | null => response.data });
+  return api.v1.getCloudflareConnection.useQuery(undefined, {
+    enabled,
+    select: ({ data, meta }): CloudflareConnectionState => ({ connection: data, canAuthorize: meta.canAuthorize })
+  });
+}
+
+export function useStartCloudflareAuthorizationMutation() {
+  const { api } = useServices();
+
+  return api.v1.createCloudflareAuthorization.useMutation();
+}
+
+/** Kept out of the mutation cache once it settles, because its variables hold what Cloudflare sent back. */
+export function useCompleteCloudflareAuthorizationMutation() {
+  const { api } = useServices();
+  const refreshConnection = useRefreshConnection();
+
+  return api.v1.updateCloudflareAuthorization.useMutation({ gcTime: 0, meta: SKIP_REPORTING_REFUSED_INPUT, onSuccess: refreshConnection });
 }
 
 export function useCloudflareDomainsQuery() {

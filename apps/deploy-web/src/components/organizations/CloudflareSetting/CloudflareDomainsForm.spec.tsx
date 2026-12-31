@@ -130,12 +130,27 @@ describe(CloudflareDomainsForm.name, () => {
   });
 
   it("offers another try when the domains can't be loaded", async () => {
-    const { user, refetch } = setup({ domains: null, error: apiError("Cloudflare no longer gives Console access. Connect it again.") });
+    const { user, refetch } = setup({ domains: null, error: apiError("Cloudflare is unavailable.") });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Cloudflare no longer gives Console access. Connect it again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Cloudflare is unavailable.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("offers to connect again once Cloudflare withdrew the access", () => {
+    setup({ domains: null, error: apiError("Connect it again.", "cloudflare_needs_reconnecting") });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Connect it again.");
+    expect(screen.getByRole("button", { name: "Connect again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("offers to connect again when that shows only while saving", () => {
+    setup({ chosenDomains: ["shop.net"], savingError: apiError("Connect it again.", "cloudflare_needs_reconnecting") });
+
+    expect(screen.getByRole("button", { name: "Connect again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
   it("shows it is loading again during another try", () => {
@@ -149,8 +164,8 @@ describe(CloudflareDomainsForm.name, () => {
     return Array.from({ length: count }, (_, index) => `domain-${index + 1}.com`);
   }
 
-  function apiError(message: string) {
-    return new ApiError(422, { message }, "PUT /v1/cloudflare-connection/domains → 422");
+  function apiError(message: string, code?: string) {
+    return new ApiError(422, { message, code }, "PUT /v1/cloudflare-connection/domains → 422");
   }
 
   function setup(input: {
@@ -160,6 +175,7 @@ describe(CloudflareDomainsForm.name, () => {
     isPending?: boolean;
     isFetching?: boolean;
     error?: Error;
+    savingError?: Error;
   }) {
     const refetch = vi.fn();
     const onClose = vi.fn();
@@ -175,7 +191,12 @@ describe(CloudflareDomainsForm.name, () => {
           refetch
         }),
       useChooseCloudflareDomainsMutation: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useChooseCloudflareDomainsMutation>>({ mutate: chooseDomains, isPending: input.isPending ?? false }),
+        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useChooseCloudflareDomainsMutation>>(), {
+          mutate: chooseDomains,
+          isPending: input.isPending ?? false,
+          error: input.savingError ?? null
+        }),
+      AuthorizeCloudflareButton: ({ children }) => <button type="button">{children}</button>,
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar })
     };
     render(<CloudflareDomainsForm chosenDomains={input.chosenDomains ?? []} onClose={input.isFirstVisit ? undefined : onClose} dependencies={dependencies} />);

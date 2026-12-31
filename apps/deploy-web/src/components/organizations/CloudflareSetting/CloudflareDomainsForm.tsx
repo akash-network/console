@@ -1,13 +1,16 @@
 "use client";
 import type { FC, FormEvent } from "react";
 import { useState } from "react";
-import { extractApiErrorMessage } from "@akashnetwork/openapi-sdk";
+import { extractApiErrorCode, extractApiErrorMessage } from "@akashnetwork/openapi-sdk";
 import { Button, Checkbox, Input, LoadingButton, Skeleton, Snackbar } from "@akashnetwork/ui/components";
 import { useSnackbar } from "notistack";
 
 import { useChooseCloudflareDomainsMutation, useCloudflareDomainsQuery } from "@src/queries/useCloudflareConnectionQueries";
+import { AuthorizeCloudflareButton } from "./AuthorizeCloudflareButton";
 
-export const DEPENDENCIES = { useCloudflareDomainsQuery, useChooseCloudflareDomainsMutation, useSnackbar };
+export const DEPENDENCIES = { useCloudflareDomainsQuery, useChooseCloudflareDomainsMutation, useSnackbar, AuthorizeCloudflareButton };
+
+const NEEDS_RECONNECTING_ERROR_CODE = "cloudflare_needs_reconnecting";
 
 const MAX_CHOSEN_DOMAINS = 50;
 const MIN_DOMAINS_TO_SEARCH = 9;
@@ -21,21 +24,27 @@ type Props = {
 
 export const CloudflareDomainsForm: FC<Props> = ({ chosenDomains, onClose, dependencies: d = DEPENDENCIES }) => {
   const { data: domains, error, isError, isFetching, refetch } = d.useCloudflareDomainsQuery();
-  const { mutate: chooseDomains, isPending } = d.useChooseCloudflareDomainsMutation();
+  const { mutate: chooseDomains, isPending, error: savingError } = d.useChooseCloudflareDomainsMutation();
   const { enqueueSnackbar } = d.useSnackbar();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set(chosenDomains));
   const [search, setSearch] = useState("");
   const [refusal, setRefusal] = useState<string>();
 
-  if (!domains && isError && !isFetching) {
+  const withdrawal = [error, savingError].find(cause => extractApiErrorCode(cause) === NEEDS_RECONNECTING_ERROR_CODE);
+
+  if (withdrawal || (!domains && isError && !isFetching)) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 border-t px-[18px] py-4">
         <p role="alert" className="text-[13px] text-destructive">
-          {extractApiErrorMessage(error) ?? "Couldn't load your domains."}
+          {extractApiErrorMessage(withdrawal ?? error) ?? "Couldn't load your domains."}
         </p>
-        <Button type="button" variant="outline" size="md" onClick={() => refetch()}>
-          Try again
-        </Button>
+        {withdrawal ? (
+          <d.AuthorizeCloudflareButton>Connect again</d.AuthorizeCloudflareButton>
+        ) : (
+          <Button type="button" variant="outline" size="md" onClick={() => refetch()}>
+            Try again
+          </Button>
+        )}
       </div>
     );
   }

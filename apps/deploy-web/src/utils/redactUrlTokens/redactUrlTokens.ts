@@ -1,4 +1,4 @@
-const TOKEN_PARAMETER = /(^|[#&?;])(token=)[^&#;\s]*/gi;
+const TOKEN_PARAMETER = /(^|[#&?;])((?:token|code|state)=)[^&#;\s]*/gi;
 
 const REDACTED = "[redacted]";
 

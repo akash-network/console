@@ -11,11 +11,19 @@ import { useFlag } from "@src/hooks/useFlag";
 import { useCloudflareConnectionQuery } from "@src/queries/useCloudflareConnectionQueries";
 import type { CloudflareConnection } from "@src/types/cloudflare-connection";
 import type { OrganizationOutput } from "@src/types/organization";
+import { AuthorizeCloudflareButton } from "./AuthorizeCloudflareButton";
 import { CloudflareDomainsForm } from "./CloudflareDomainsForm";
 import { CloudflareTokenForm } from "./CloudflareTokenForm";
 import { DisconnectCloudflareDialog } from "./DisconnectCloudflareDialog";
 
-export const DEPENDENCIES = { useFlag, useCloudflareConnectionQuery, CloudflareDomainsForm, CloudflareTokenForm, DisconnectCloudflareDialog };
+export const DEPENDENCIES = {
+  useFlag,
+  useCloudflareConnectionQuery,
+  AuthorizeCloudflareButton,
+  CloudflareDomainsForm,
+  CloudflareTokenForm,
+  DisconnectCloudflareDialog
+};
 
 type Props = {
   organization: Pick<OrganizationOutput, "role">;
@@ -24,12 +32,14 @@ type Props = {
 
 export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = DEPENDENCIES }) => {
   const isAvailable = d.useFlag("deployment_failover") && canManageCloudflare(organization.role);
-  const { data: connection, isError, refetch } = d.useCloudflareConnectionQuery({ enabled: isAvailable });
+  const { data, isError, refetch } = d.useCloudflareConnectionQuery({ enabled: isAvailable });
   const [openForm, setOpenForm] = useState<"token" | "domains">();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   if (!isAvailable) return null;
 
+  const connection = data?.connection;
+  const canAuthorize = !!data?.canAuthorize;
   const closeForm = () => setOpenForm(undefined);
   const canChooseDomains = connection?.method === "authorization" && !connection.needsReconnecting;
   const hasNoDomains = connection?.domains.length === 0;
@@ -46,10 +56,14 @@ export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = D
           )}
           {connection === undefined && !isError && <Skeleton className="h-9 w-24" />}
           {connection === null && !openForm && (
-            <Button type="button" variant="outline" size="md" onClick={() => setOpenForm("token")}>
-              Connect
-            </Button>
+            <>
+              {canAuthorize && <d.AuthorizeCloudflareButton>Connect</d.AuthorizeCloudflareButton>}
+              <Button type="button" variant={canAuthorize ? "ghost" : "outline"} size="md" onClick={() => setOpenForm("token")}>
+                {canAuthorize ? "Use an API token" : "Connect"}
+              </Button>
+            </>
           )}
+          {connection?.needsReconnecting && canAuthorize && <d.AuthorizeCloudflareButton>Connect again</d.AuthorizeCloudflareButton>}
           {canChooseDomains && !isChoosingDomains && (
             <Button type="button" variant="outline" size="md" onClick={() => setOpenForm("domains")}>
               Change domains
