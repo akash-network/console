@@ -18,7 +18,7 @@ import {
   SelectValue,
   Switch
 } from "@akashnetwork/ui/components";
-import { Info as InfoCircle, Plus,Trash2 as Bin } from "lucide-react";
+import { Info as InfoCircle, Plus, Trash2 as Bin } from "lucide-react";
 import { nanoid } from "nanoid";
 
 import type { PlacementVerificationType, SdlBuilderFormValuesType } from "@src/types";
@@ -105,7 +105,7 @@ export const PlacementVerificationFormControl = forwardRef<PlacementVerification
           render={({ field }) => (
             <Switch
               aria-label="Require provider verification"
-              checked={field.value !== undefined}
+              checked={verification !== undefined}
               onCheckedChange={checked => field.onChange(checked ? defaultVerification() : undefined)}
             />
           )}
@@ -146,7 +146,7 @@ export const PlacementVerificationFormControl = forwardRef<PlacementVerification
                 <FormInput
                   type="number"
                   label="Minimum auditors"
-                  value={field.value ?? ""}
+                  value={verification.minAuditorCount ?? ""}
                   min={0}
                   max={4_294_967_295}
                   step={1}

@@ -57,9 +57,10 @@ export const PlacementVerificationEditor: React.FC<Props> = ({ placementIndex, p
     if (requirement?.auditors) {
       requirement.auditors = requirement.auditors.filter(auditor => auditor.value.trim());
       if (requirement.auditors.length === 0) requirement.auditorMode = undefined;
+
+      reset(values, { keepDirty: true, keepErrors: true, keepIsSubmitted: true });
     }
 
-    reset(values, { keepDirty: true, keepErrors: true, keepIsSubmitted: true });
     revalidate();
     setIsOpen(false);
   }, [getValues, placementIndex, reset, revalidate]);

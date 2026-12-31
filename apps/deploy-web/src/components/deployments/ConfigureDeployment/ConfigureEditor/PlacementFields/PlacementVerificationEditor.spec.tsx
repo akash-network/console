@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { act } from "react";
-import type { UseFormReturn } from "react-hook-form";
+import type { Resolver, UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
 import { TooltipProvider } from "@akashnetwork/ui/components";
 import { describe, expect, it, vi } from "vitest";
@@ -23,6 +23,63 @@ describe(PlacementVerificationEditor.name, () => {
         auditorMode: "all"
       })
     ).toBe("L3 minimum · 2 auditors · 1 capability · 1 named auditor");
+  });
+
+  it("summarizes one auditor, multiple named auditors and multiple capabilities", () => {
+    expect(
+      getPlacementVerificationSummary({
+        minTier: 4,
+        minAuditorCount: 1,
+        capabilities: ["bare_metal", "persistent_storage"],
+        auditors: [
+          { id: "1", value: "a" },
+          { id: "2", value: "b" }
+        ]
+      })
+    ).toBe("L4 minimum · 1 auditor · 2 capabilities · 2 named auditors");
+    expect(getPlacementVerificationSummary({ minTier: 2, minAuditorCount: 0, auditors: [], capabilities: [] })).toBe("L2 minimum");
+  });
+
+  it("clears the named auditor mode when the final row is whitespace", async () => {
+    const user = userEvent.setup();
+    const onPlacementClick = vi.fn();
+    const { form } = setup({ onPlacementClick, verification: { minTier: 2, auditors: [{ id: "blank", value: "  " }], capabilities: [], auditorMode: "all" } });
+    await user.click(screen.getByRole("button", { name: /Edit provider verification/ }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/provider verification requirements for/i);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(form().getValues("placements.0.verification.auditors")).toEqual([]);
+    expect(form().getValues("placements.0.verification.auditorMode")).toBeUndefined();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onPlacementClick).not.toHaveBeenCalled();
+  });
+
+  it("removes a requirement by saving the disabled switch", async () => {
+    const user = userEvent.setup();
+    const { form } = setup({ verification: { minTier: 2, auditors: [], capabilities: [] } });
+    await user.click(screen.getByRole("button", { name: /Edit provider verification/ }));
+    await user.click(screen.getByRole("switch", { name: "Require provider verification" }));
+    expect(form().getValues("placements.0.verification")).toBeUndefined();
+    expect(screen.getByRole("switch", { name: "Require provider verification" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(form().getValues("placements.0.verification")).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Edit provider verification: Not required" })).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it.each(["Save", "Cancel"])("revalidates just the edited placement on %s after a submission", async action => {
+    const user = userEvent.setup();
+    const resolver = vi.fn<Resolver<SdlBuilderFormValuesType>>(values => ({ values, errors: {} }));
+    const { form } = setup({ resolver, placementIndex: 1, verification: { minTier: 2, auditors: [], capabilities: [] } });
+    await act(async () => {
+      await form().handleSubmit(() => undefined)();
+    });
+    const editor = screen.getByRole("button", { name: /Edit provider verification/ });
+    expect(editor).toHaveAttribute("aria-invalid", "false");
+    await user.click(editor);
+    resolver.mockClear();
+    await user.click(screen.getByRole("button", { name: action }));
+    expect(resolver).toHaveBeenCalledWith(expect.anything(), undefined, expect.objectContaining({ names: ["placements.1.verification"] }));
+    expect(form().formState.isSubmitted).toBe(true);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows the unrestricted state before a requirement is configured", () => {
@@ -142,12 +199,14 @@ describe(PlacementVerificationEditor.name, () => {
 });
 
 function setup({
+  resolver,
   verification,
   locked = false,
   onPlacementClick,
   placementIndex = 0,
   firstPlacementVerification
 }: {
+  resolver?: Resolver<SdlBuilderFormValuesType>;
   verification?: PlacementVerificationType;
   locked?: boolean;
   onPlacementClick?: () => void;
@@ -163,7 +222,7 @@ function setup({
   let form: UseFormReturn<SdlBuilderFormValuesType> | undefined;
 
   const Wrapper = ({ children }: PropsWithChildren) => {
-    const methods = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
+    const methods = useForm<SdlBuilderFormValuesType>({ defaultValues: values, resolver });
     form = methods;
 
     return (

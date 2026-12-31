@@ -99,6 +99,68 @@ describe(PlacementVerificationFormControl.name, () => {
     expect(screen.queryByRole("combobox", { name: "Named auditor policy" })).not.toBeInTheDocument();
   });
 
+  it("preserves named auditor policy until the last removal", async () => {
+    const user = userEvent.setup();
+    const { form } = setup({
+      verification: buildVerification({
+        auditorMode: "all",
+        auditors: [
+          { id: "a", value: "akash1first" },
+          { id: "b", value: "akash1second" }
+        ]
+      })
+    });
+    expect(screen.getByRole("region", { name: "Require verified providers" })).toBeInTheDocument();
+    expect(screen.getByText("Only providers meeting every requirement may bid")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove auditor 1" }));
+    expect(screen.getByRole("textbox", { name: "Auditor 1" })).toHaveValue("akash1second");
+    expect(form().getValues("placements.0.verification.auditorMode")).toBe("all");
+    await user.click(screen.getByRole("button", { name: "Remove auditor 1" }));
+    expect(form().getValues("placements.0.verification.auditorMode")).toBeUndefined();
+  });
+
+  it("clears every named auditor when pruning several rows together", () => {
+    const ref = createRef<PlacementVerificationRefType>();
+    const { form } = setup({
+      verificationRef: ref,
+      verification: buildVerification({
+        auditorMode: "all",
+        auditors: [
+          { id: "a", value: "" },
+          { id: "b", value: "" }
+        ]
+      })
+    });
+    act(() => ref.current?.removeAuditors([0, 1]));
+    expect(form().getValues("placements.0.verification.auditors")).toEqual([]);
+    expect(form().getValues("placements.0.verification.auditorMode")).toBeUndefined();
+  });
+
+  it("allows a cleared count and preserves the zero value", async () => {
+    const user = userEvent.setup();
+    const { form } = setup({ verification: buildVerification({ minAuditorCount: 1 }) });
+    const field = screen.getByRole("spinbutton", { name: "Minimum auditors" });
+    await user.clear(field);
+    expect(form().getValues("placements.0.verification.minAuditorCount")).toBeUndefined();
+    expect(field).toHaveValue(null);
+    await user.type(field, "0");
+    expect(form().getValues("placements.0.verification.minAuditorCount")).toBe(0);
+    expect(field).toHaveValue(0);
+  });
+
+  it("defaults to any named auditor and lets the user return from all to any", async () => {
+    const user = userEvent.setup();
+    const { form } = setup({ verification: buildVerification({ auditorMode: undefined, auditors: [{ id: "one", value: "akash1one" }] }) });
+    const mode = screen.getByRole("combobox", { name: "Named auditor policy" });
+    expect(mode).toHaveTextContent("Any listed auditor");
+    await user.click(mode);
+    await user.click(screen.getByRole("option", { name: "All listed auditors" }));
+    expect(mode).toHaveTextContent("All listed auditors");
+    await user.click(mode);
+    await user.click(screen.getByRole("option", { name: "Any listed auditor" }));
+    expect(form().getValues("placements.0.verification.auditorMode")).toBe("any");
+  });
+
   it("renders imported requirements without changing them on mount", () => {
     const verification = buildVerification({
       minTier: 4,
