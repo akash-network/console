@@ -102,9 +102,9 @@ describe("TrackingScripts", () => {
     onTestFinished(() => {
       vi.restoreAllMocks();
       window.history.replaceState(null, "", "/");
+      document.querySelectorAll("#gtm, #growth-channel-script-retargeting, #growth-channel-script-console, noscript").forEach(element => element.remove());
+      delete window.dataLayer;
     });
-    document.querySelectorAll("#gtm, #growth-channel-script-retargeting, #growth-channel-script-console, noscript").forEach(element => element.remove());
-    delete window.dataLayer;
 
     const useServices: typeof DEPENDENCIES.useServices = () =>
       mock<ReturnType<typeof DEPENDENCIES.useServices>>({
