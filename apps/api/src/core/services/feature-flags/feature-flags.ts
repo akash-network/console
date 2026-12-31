@@ -21,6 +21,7 @@ export const FeatureFlags = {
   CHAIN_INDEXER_PROVIDER_LEASE_REVENUES: "chain_indexer_provider_lease_revenues",
   CHAIN_INDEXER_OWNER_WALLET_FREEZES: "chain_indexer_owner_wallet_freezes",
   RESERVATIONS: "reservations",
+  DEPLOYMENT_FAILOVER: "deployment_failover",
   PROVIDER_INVENTORY_GRAPH_DATA: "provider_inventory_graph_data",
   PROVIDER_INVENTORY_GPU_BREAKDOWN: "provider_inventory_gpu_breakdown",
   PROVIDER_INVENTORY_NETWORK_CAPACITY: "provider_inventory_network_capacity",

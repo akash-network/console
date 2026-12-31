@@ -49,6 +49,53 @@ function markerFor(runtimeEndsAt: Date) {
 }
 
 describe(DeploymentSettingRepository.name, () => {
+  describe("findWithFailoverAcrossOrganizations", () => {
+    it("names a paid deployment with failover on by its wallet, organization and member", async () => {
+      const repository = container.resolve(DeploymentSettingRepository);
+      const { wallet, user, address } = await seedUserWithWallet();
+      const setting = await seedDeploymentSetting({ userId: user.id, sdl: SDL, failoverEnabled: true });
+
+      expect(await repository.findWithFailoverAcrossOrganizations()).toContainEqual({
+        owner: address,
+        dseq: setting.dseq,
+        walletId: wallet.id,
+        organizationId: wallet.organizationId,
+        userId: user.id
+      });
+    });
+
+    it("names the member a team deployment is filed under, since the team's wallet belongs to no one", async () => {
+      const repository = container.resolve(DeploymentSettingRepository);
+      const { organization, user } = await seedOrganizationWithOwner();
+      const wallet = await seedOrganizationWallet({ organizationId: organization.id });
+      const setting = await seedDeploymentSetting({ userId: user.id, organizationId: organization.id, sdl: SDL, failoverEnabled: true });
+
+      expect(await repository.findWithFailoverAcrossOrganizations()).toContainEqual({
+        owner: wallet.address,
+        dseq: setting.dseq,
+        walletId: wallet.id,
+        organizationId: organization.id,
+        userId: user.id
+      });
+    });
+
+    it.each([
+      { state: "has failover off", setting: { failoverEnabled: false } },
+      { state: "is closed", setting: { closed: true } },
+      { state: "has no stored definition", setting: { sdl: null } },
+      { state: "belongs to a trial", wallet: { isTrialing: true } },
+      { state: "belongs to a wallet locked for abuse", wallet: { abuseLockedAt: new Date() } }
+    ])("leaves out a deployment that $state", async ({ setting, wallet }: { setting?: object; wallet?: object }) => {
+      const repository = container.resolve(DeploymentSettingRepository);
+      const { user, address } = await seedUserWithWallet(wallet);
+      await seedDeploymentSetting({ userId: user.id, sdl: SDL, failoverEnabled: true, ...setting });
+
+      const owners = (await repository.findWithFailoverAcrossOrganizations()).map(({ owner }) => owner);
+
+      expect(owners).not.toContain(address);
+    });
+  });
+
   describe("claimForFunding", () => {
     it("awards a claim to exactly one caller across concurrent attempts", async () => {
       const { deploymentSettingRepository, settingId } = await setup();

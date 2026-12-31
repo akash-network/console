@@ -1,6 +1,6 @@
 import { MsgAccountDeposit, MsgCreateCertificate, Scope } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgPauseGroup, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease, MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import type { DeploymentHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
 import type { MongoAbility } from "@casl/ability";
 import { createMongoAbility } from "@casl/ability";
@@ -1890,14 +1890,15 @@ describe(ManagedSignerService.name, () => {
       expect(deploymentSettingRepository.findFiledRowsOfWallet).toHaveBeenCalledWith(wallet, ["456"]);
     });
 
-    it("checks the deployment whose group is resumed", async () => {
+    it.each([
+      { change: "group is resumed", type: MsgStartGroup },
+      { change: "group is paused", type: MsgPauseGroup },
+      { change: "lease is closed", type: MsgCloseLease }
+    ])("checks the deployment whose $change", async ({ type }) => {
       const { service, deploymentSettingRepository, txManagerService, wallet } = setupForTeam({ organizationContext: projectScoped });
-      const resume: EncodeObject = {
-        typeUrl: MsgStartGroup.$type,
-        value: MsgStartGroup.fromPartial({ id: { owner: wallet.address, dseq: 789, gseq: 1 } })
-      };
+      const message: EncodeObject = { typeUrl: type.$type, value: type.fromPartial({ id: { owner: wallet.address, dseq: 789, gseq: 1 } }) };
 
-      await expect(service.executeDerivedDecodedTxByUserId("member-1", [resume])).rejects.toMatchObject({ status: 403 });
+      await expect(service.executeDerivedDecodedTxByUserId("member-1", [message])).rejects.toMatchObject({ status: 403 });
 
       expect(deploymentSettingRepository.findFiledRowsOfWallet).toHaveBeenCalledWith(wallet, ["789"]);
       expect(txManagerService.signAndBroadcastWithDerivedWallet).not.toHaveBeenCalled();

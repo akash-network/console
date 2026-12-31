@@ -42,6 +42,7 @@ type DeploymentSettingWithEstimatedTopUpAmount = Omit<
   | "closeReasonDetails"
   | "organizationId"
   | "projectId"
+  | "failoverEnabled"
 > & {
   estimatedTopUpAmount: number;
   topUpFrequencyMs: number;
@@ -397,6 +398,7 @@ export class DeploymentSettingService {
       closeReasonDetails,
       organizationId,
       projectId,
+      failoverEnabled,
       ...rest
     } = params;
     const setting = { ...rest, runtimeEndsAt: runtimeEndsAt?.toISOString() ?? null };

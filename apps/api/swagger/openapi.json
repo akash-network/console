@@ -46530,6 +46530,852 @@
         }
       }
     },
+    "/v1/deployments/{dseq}/failover": {
+      "get": {
+        "operationId": "getDeploymentFailover",
+        "summary": "Read whether Console moves a deployment when its provider is lost",
+        "tags": [
+          "Deployment Failover"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^0*[1-9]\\d*$",
+              "description": "Deployment sequence number"
+            },
+            "required": true,
+            "description": "Deployment sequence number",
+            "name": "dseq",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's failover",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "isEnabled": {
+                          "type": "boolean"
+                        },
+                        "storesData": {
+                          "type": "boolean",
+                          "description": "Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks."
+                        },
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "domain": {
+                                "type": "string"
+                              },
+                              "isUpdatedByConsole": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "domain",
+                              "isUpdatedByConsole"
+                            ]
+                          },
+                          "description": "The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left."
+                        },
+                        "eligibility": {
+                          "type": "string",
+                          "enum": [
+                            "eligible",
+                            "trial",
+                            "reservation",
+                            "closed",
+                            "no_definition"
+                          ],
+                          "description": "Whether failover can be turned on: `eligible`, or why not. `trial` needs credits first, `reservation` is tied to one provider, `closed` is no longer running, and `no_definition` was not recorded by Console, which then has nothing to send another provider."
+                        }
+                      },
+                      "required": [
+                        "isEnabled",
+                        "storesData",
+                        "domains",
+                        "eligibility"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Deployment not found"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateDeploymentFailover",
+        "summary": "Turn a deployment's failover on or off",
+        "description": "When it is on and the provider closes the lease or stays offline, Console moves the deployment to the nearest suitable provider for up to 25% more than its current price. The app restarts and stored data does not move.",
+        "tags": [
+          "Deployment Failover"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^0*[1-9]\\d*$",
+              "description": "Deployment sequence number"
+            },
+            "required": true,
+            "description": "Deployment sequence number",
+            "name": "dseq",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "isEnabled": {
+                        "type": "boolean",
+                        "description": "Whether Console may move the deployment to another provider when its provider closes the lease or stays offline"
+                      }
+                    },
+                    "required": [
+                      "isEnabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The deployment's failover",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "isEnabled": {
+                          "type": "boolean"
+                        },
+                        "storesData": {
+                          "type": "boolean",
+                          "description": "Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks."
+                        },
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "domain": {
+                                "type": "string"
+                              },
+                              "isUpdatedByConsole": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "domain",
+                              "isUpdatedByConsole"
+                            ]
+                          },
+                          "description": "The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left."
+                        },
+                        "eligibility": {
+                          "type": "string",
+                          "enum": [
+                            "eligible",
+                            "trial",
+                            "reservation",
+                            "closed",
+                            "no_definition"
+                          ],
+                          "description": "Whether failover can be turned on: `eligible`, or why not. `trial` needs credits first, `reservation` is tied to one provider, `closed` is no longer running, and `no_definition` was not recorded by Console, which then has nothing to send another provider."
+                        }
+                      },
+                      "required": [
+                        "isEnabled",
+                        "storesData",
+                        "domains",
+                        "eligibility"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "402": {
+            "description": "The account is still on its trial"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The deployment can't be moved to another provider"
+          }
+        }
+      }
+    },
+    "/v1/deployments/{dseq}/failover/moves": {
+      "get": {
+        "operationId": "listDeploymentFailoverMoves",
+        "summary": "List a deployment's moves between providers",
+        "tags": [
+          "Deployment Failover"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^0*[1-9]\\d*$",
+              "description": "Deployment sequence number"
+            },
+            "required": true,
+            "description": "Deployment sequence number",
+            "name": "dseq",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "canMoveWithoutData": {
+                          "type": "boolean",
+                          "description": "Whether the deployment stays on an offline provider only because its data is stored there, so its owner may move it without the data"
+                        },
+                        "moves": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "gseq": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "lease_lost",
+                                  "provider_offline",
+                                  "requested"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "moving",
+                                  "moved",
+                                  "cancelled",
+                                  "failed"
+                                ]
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                  "provider_back",
+                                  "leased_elsewhere",
+                                  "turned_off",
+                                  "deployment_closed",
+                                  "no_provider",
+                                  "too_many_moves",
+                                  "stores_data",
+                                  null
+                                ],
+                                "description": "Why the move was called off or failed"
+                              },
+                              "fromProvider": {
+                                "type": "string"
+                              },
+                              "toProvider": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "startedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "finishedAt": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date-time"
+                              },
+                              "domains": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "domain": {
+                                      "type": "string"
+                                    },
+                                    "toHost": {
+                                      "type": "string",
+                                      "nullable": true,
+                                      "description": "The deployment's new host, once known"
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pending",
+                                        "updated",
+                                        "manual"
+                                      ],
+                                      "description": "`updated` was pointed at the new host by Console, `manual` is left to its owner, and `pending` waits for the app to run"
+                                    }
+                                  },
+                                  "required": [
+                                    "domain",
+                                    "toHost",
+                                    "state"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "gseq",
+                              "reason",
+                              "status",
+                              "outcome",
+                              "fromProvider",
+                              "toProvider",
+                              "startedAt",
+                              "finishedAt",
+                              "domains"
+                            ]
+                          },
+                          "description": "The latest moves, newest first"
+                        }
+                      },
+                      "required": [
+                        "canMoveWithoutData",
+                        "moves"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Deployment not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDeploymentFailoverMove",
+        "summary": "Move a deployment off its offline provider without its data",
+        "description": "For a deployment left on an offline provider because it stores data there. What it stored is left behind for good.",
+        "tags": [
+          "Deployment Failover"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^0*[1-9]\\d*$",
+              "description": "Deployment sequence number"
+            },
+            "required": true,
+            "description": "Deployment sequence number",
+            "name": "dseq",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "acceptsDataLoss": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ],
+                        "description": "Confirms that what the app stored on its current provider is left behind for good"
+                      }
+                    },
+                    "required": [
+                      "acceptsDataLoss"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The move has started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "canMoveWithoutData": {
+                          "type": "boolean",
+                          "description": "Whether the deployment stays on an offline provider only because its data is stored there, so its owner may move it without the data"
+                        },
+                        "moves": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "gseq": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "lease_lost",
+                                  "provider_offline",
+                                  "requested"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "moving",
+                                  "moved",
+                                  "cancelled",
+                                  "failed"
+                                ]
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                  "provider_back",
+                                  "leased_elsewhere",
+                                  "turned_off",
+                                  "deployment_closed",
+                                  "no_provider",
+                                  "too_many_moves",
+                                  "stores_data",
+                                  null
+                                ],
+                                "description": "Why the move was called off or failed"
+                              },
+                              "fromProvider": {
+                                "type": "string"
+                              },
+                              "toProvider": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "startedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "finishedAt": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date-time"
+                              },
+                              "domains": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "domain": {
+                                      "type": "string"
+                                    },
+                                    "toHost": {
+                                      "type": "string",
+                                      "nullable": true,
+                                      "description": "The deployment's new host, once known"
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pending",
+                                        "updated",
+                                        "manual"
+                                      ],
+                                      "description": "`updated` was pointed at the new host by Console, `manual` is left to its owner, and `pending` waits for the app to run"
+                                    }
+                                  },
+                                  "required": [
+                                    "domain",
+                                    "toHost",
+                                    "state"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "gseq",
+                              "reason",
+                              "status",
+                              "outcome",
+                              "fromProvider",
+                              "toProvider",
+                              "startedAt",
+                              "finishedAt",
+                              "domains"
+                            ]
+                          },
+                          "description": "The latest moves, newest first"
+                        }
+                      },
+                      "required": [
+                        "canMoveWithoutData",
+                        "moves"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "402": {
+            "description": "The account is still on its trial"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The deployment isn't held back by its data, or no other provider could run it"
+          }
+        }
+      }
+    },
+    "/v1/cloudflare-connection": {
+      "get": {
+        "operationId": "getCloudflareConnection",
+        "summary": "Read the organization's Cloudflare connection",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connection, or null when there is none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The domains whose DNS records Console may update"
+                        },
+                        "connectedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "tokenExpiresAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "domains",
+                        "connectedAt",
+                        "tokenExpiresAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateCloudflareConnection",
+        "summary": "Connect Cloudflare to the organization",
+        "description": "Checks the token with Cloudflare, then stores it encrypted, replacing any earlier one. Console uses it only to point a deployment's own domains at its new provider after a move.",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "token": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{20,255}$",
+                        "description": "A Cloudflare API token with Zone Read and DNS Edit on the domains Console may update. It is stored encrypted and never returned."
+                      }
+                    },
+                    "required": [
+                      "token"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "domains": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The domains whose DNS records Console may update"
+                        },
+                        "connectedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "tokenExpiresAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "domains",
+                        "connectedAt",
+                        "tokenExpiresAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a Cloudflare API token"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          },
+          "422": {
+            "description": "Cloudflare refused the token, or it reaches no domain or too many"
+          },
+          "503": {
+            "description": "Cloudflare could not be reached"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteCloudflareConnection",
+        "summary": "Disconnect Cloudflare from the organization",
+        "description": "Deletes the stored token. Delete it on Cloudflare as well, since it keeps working there until you do.",
+        "tags": [
+          "Cloudflare"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cloudflare is disconnected"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Not an owner or admin of the organization, or not a signed-in session"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
     "/v1/reservations": {
       "get": {
         "operationId": "listReservations",

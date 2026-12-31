@@ -21,6 +21,7 @@ import { CreateLease, createLeaseKeyFor } from "@src/deployment/services/create-
 import { DeploymentOrganizationActivityService } from "@src/deployment/services/deployment-organization-activity/deployment-organization-activity.service";
 import { SystemCloseActivityService } from "@src/deployment/services/system-close-activity/system-close-activity.service";
 import { CleanUpStaleDeploymentsParams } from "@src/deployment/types/state-deployments";
+import { FailoverWatchlistService, keyOf } from "@src/failover/services/failover-watchlist/failover-watchlist.service";
 import { averageBlockTime, COSMOS_TX_CODE_OK } from "@src/utils/constants";
 
 /** Bounds how many already-closed deployments one owner's pass drops; the batch left after the last drop is still broadcast once. */
@@ -67,6 +68,7 @@ export class StaleManagedDeploymentsCleanerService {
     private readonly deploymentOrganizationActivityService: DeploymentOrganizationActivityService,
     private readonly systemCloseActivityService: SystemCloseActivityService,
     private readonly jobQueueService: JobQueueService,
+    private readonly failoverWatchlistService: FailoverWatchlistService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: StaleManagedDeploymentsCleanerService.name });
@@ -167,17 +169,21 @@ export class StaleManagedDeploymentsCleanerService {
     return { owners: orphansByOwner.size, failedOwners, screenErrors };
   }
 
-  /** A deployment whose lease is still being matched, queued, retried or created is on its way rather than abandoned, however long ago it was created. */
+  /** A deployment whose lease is still being matched, queued, retried or created, or that is moving to another provider, is on its way rather than abandoned, however long ago it was created. */
   async #findAbandoned(query: { owners: string[]; staleBeforeHeight: number }): Promise<StaleDeployment[]> {
     const deployments = await this.deploymentRepository.findStaleDeployments(query);
     if (!deployments.length) return deployments;
 
-    const [leasesUnderway, matchesUnderway] = await Promise.all([
+    const [leasesUnderway, matchesUnderway, betweenProviders] = await Promise.all([
       this.jobQueueService.findPendingSingletonKeys(CreateLease[JOB_NAME]),
-      this.jobQueueService.findPendingSingletonKeys(AutoLease[JOB_NAME])
+      this.jobQueueService.findPendingSingletonKeys(AutoLease[JOB_NAME]),
+      this.failoverWatchlistService.findBetweenProviders(deployments)
     ]);
 
-    return deployments.filter(deployment => !leasesUnderway.has(createLeaseKeyFor(deployment)) && !matchesUnderway.has(autoLeaseKeyFor(deployment)));
+    return deployments.filter(
+      deployment =>
+        !leasesUnderway.has(createLeaseKeyFor(deployment)) && !matchesUnderway.has(autoLeaseKeyFor(deployment)) && !betweenProviders.has(keyOf(deployment))
+    );
   }
 
   /** Undefined when the indexer cannot see enough of the chain for this sweep's cutoff to mean anything. */

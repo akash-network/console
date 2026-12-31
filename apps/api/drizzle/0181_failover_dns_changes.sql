@@ -1,0 +1,1 @@
+ALTER TABLE "deployment_failovers" ADD COLUMN "dns_changes" jsonb;

@@ -1,0 +1,54 @@
+import assert from "http-assert";
+import { singleton } from "tsyringe";
+
+import { Protected } from "@src/auth/services/auth.service";
+import type {
+  CloudflareConnectionResponse,
+  ConnectCloudflareRequest,
+  FindCloudflareConnectionResponse
+} from "@src/cloudflare/http-schemas/cloudflare-connection.schema";
+import type { CloudflareConnectionOutput } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import { CloudflareConnectionService } from "@src/cloudflare/services/cloudflare-connection/cloudflare-connection.service";
+import type { AuthMethod } from "@src/core/types/app-context";
+
+type RequestOrigin = { authMethod?: AuthMethod };
+
+/** A leaked API key must not be able to swap the token that edits an organization's DNS, so every action needs a signed-in session. */
+@singleton()
+export class CloudflareConnectionController {
+  constructor(private readonly cloudflareConnectionService: CloudflareConnectionService) {}
+
+  @Protected([{ action: "read", subject: "CloudflareConnection" }])
+  async find(origin: RequestOrigin): Promise<FindCloudflareConnectionResponse> {
+    assertSession(origin);
+    const connection = await this.cloudflareConnectionService.find();
+
+    return { data: connection ? toConnectionResponse(connection) : null };
+  }
+
+  @Protected([{ action: "create", subject: "CloudflareConnection" }])
+  async connect({ token }: ConnectCloudflareRequest["data"], origin: RequestOrigin): Promise<CloudflareConnectionResponse> {
+    assertSession(origin);
+
+    return { data: toConnectionResponse(await this.cloudflareConnectionService.connect(token)) };
+  }
+
+  @Protected([{ action: "delete", subject: "CloudflareConnection" }])
+  async disconnect(origin: RequestOrigin): Promise<void> {
+    assertSession(origin);
+
+    await this.cloudflareConnectionService.disconnect();
+  }
+}
+
+function assertSession({ authMethod }: RequestOrigin) {
+  assert(authMethod === "bearer", 403, "Cloudflare can only be managed from a signed-in Console session.", { errorCode: "session_required" });
+}
+
+function toConnectionResponse({ zones, createdAt, tokenExpiresAt }: CloudflareConnectionOutput): CloudflareConnectionResponse["data"] {
+  return {
+    domains: zones.map(({ name }) => name).sort(),
+    connectedAt: createdAt.toISOString(),
+    tokenExpiresAt: tokenExpiresAt?.toISOString() ?? null
+  };
+}

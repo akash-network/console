@@ -219,6 +219,20 @@ export class DeploymentReaderService {
     }
   }
 
+  /** Fails when the chain doesn't answer, since the database the other reads fall back to may not hold the newest lease yet. */
+  public async findConfirmedOnChain(owner: string, dseq: string): Promise<{ deployment: DeploymentInfo; leases: RpcLease["lease"][] } | null> {
+    try {
+      const deployment = this.#toFoundInfo(await this.deploymentHttpService.findByOwnerAndDseq(owner, dseq), { owner, dseq });
+      const leases = await this.#loadEveryLease({ owner, dseq });
+
+      return { deployment, leases: leases.map(({ lease }) => lease) };
+    } catch (error) {
+      if (isHttpError(error) && error.status === 404) return null;
+
+      throw error;
+    }
+  }
+
   /** The caller's deployment as the chain holds it, without its leases, so the read costs one chain request. */
   public async findInfoByUserIdAndDseq(userId: string, dseq: string): Promise<DeploymentInfo> {
     const wallet = await this.walletReaderService.getReadableWalletByUserId(userId);
@@ -257,7 +271,10 @@ export class DeploymentReaderService {
   }
 
   async #findInfoOnChain(owner: string, dseq: string): Promise<DeploymentInfo> {
-    const deploymentResponse = await this.getDeployment(owner, dseq);
+    return this.#toFoundInfo(await this.getDeployment(owner, dseq), { owner, dseq });
+  }
+
+  #toFoundInfo(deploymentResponse: RestAkashDeploymentInfoResponse | null, { owner, dseq }: { owner: string; dseq: string }): DeploymentInfo {
     assert(deploymentResponse, 404, "Deployment not found");
 
     if ("code" in deploymentResponse) {
@@ -559,12 +576,12 @@ export class DeploymentReaderService {
   }
 
   /** The chain answers an unpaged read with its first 100 leases and a cursor, so an owner holding more is read page by page. */
-  async #loadEveryActiveLease(owner: string): Promise<RpcLease[]> {
+  async #loadEveryLease(filter: { owner: string; dseq?: string; state?: "active" }): Promise<RpcLease[]> {
     const leases: RpcLease[] = [];
     let key: string | undefined;
 
     do {
-      const response = await this.leaseHttpService.list({ owner, state: "active", pagination: { key, limit: SWEEP_PAGE_SIZE } });
+      const response = await this.leaseHttpService.list({ ...filter, pagination: { key, limit: SWEEP_PAGE_SIZE } });
       leases.push(...response.leases);
       key = response.pagination.next_key ?? undefined;
     } while (key);
@@ -575,7 +592,7 @@ export class DeploymentReaderService {
   /** The index only records whether a lease closed, so when the chain cannot answer, the listed deployments' unclosed leases stand in for its active ones. */
   async #loadActiveLeasesOfListed(owner: string, listedDseqs: Set<string>): Promise<RpcLease[]> {
     try {
-      return (await this.#loadEveryActiveLease(owner)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+      return (await this.#loadEveryLease({ owner, state: "active" })).filter(lease => listedDseqs.has(lease.lease.id.dseq));
     } catch (error) {
       if (!this.shouldFallbackToDatabase(error)) {
         throw error;

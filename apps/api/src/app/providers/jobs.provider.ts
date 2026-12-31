@@ -38,6 +38,9 @@ import { RecordLeaseGpuOffersHandler } from "@src/deployment/services/record-lea
 import { RecordUnmetGpuScreeningHandler } from "@src/deployment/services/record-unmet-gpu-screening/record-unmet-gpu-screening.handler";
 import { RecordUserGpuBidsHandler } from "@src/deployment/services/record-user-gpu-bids/record-user-gpu-bids.handler";
 import { ScreenUserGpuDeploymentHandler } from "@src/deployment/services/screen-user-gpu-deployment/screen-user-gpu-deployment.handler";
+import { AdvanceFailoverHandler } from "@src/failover/services/advance-failover/advance-failover.handler";
+import { UpdateFailoverDnsHandler } from "@src/failover/services/update-failover-dns/update-failover-dns.handler";
+import { WatchFailoversHandler } from "@src/failover/services/watch-failovers/watch-failovers.handler";
 import { ClassifyConversationHandler } from "@src/feedback/services/classify-conversation/classify-conversation.handler";
 import { ClassifyFeedbackHandler } from "@src/feedback/services/classify-feedback/classify-feedback.handler";
 import { ClassifyProblemReportHandler } from "@src/feedback/services/classify-problem-report/classify-problem-report.handler";
@@ -178,6 +181,9 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(DailySignupSummaryHandler),
     container.resolve(GpuAvailableNoticeHandler),
     container.resolve(WatchGpuWaitlistsHandler),
+    container.resolve(WatchFailoversHandler),
+    container.resolve(AdvanceFailoverHandler),
+    container.resolve(UpdateFailoverDnsHandler),
     container.resolve(ConfirmGpuPoolsHandler),
     container.resolve(AskStillWantedHandler),
     container.resolve(ExpireGpuAlertHandler),
