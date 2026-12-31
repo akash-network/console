@@ -28,6 +28,42 @@ describe(useRequestQuotes.name, () => {
     expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 
+  it("skips provider preflight for ordinary placements", async () => {
+    const { submit, checkProviders, requestQuotes } = setup({ placements: [{ id: "p1", name: "west" }] });
+    await submit();
+    expect(checkProviders).not.toHaveBeenCalled();
+    expect(requestQuotes).toHaveBeenCalledOnce();
+  });
+
+  it("checks every placement when one needs verification and allows a retry", async () => {
+    const { submit, setFormValue, formValues, checkProviders, requestQuotes, enqueueSnackbar } = setup({
+      placements: [
+        { id: "p1", name: "west" },
+        { id: "p2", name: "east" }
+      ]
+    });
+    setFormValue("placements.1.verification", { minTier: 2 });
+    checkProviders.mockResolvedValueOnce(["east"]);
+    await submit();
+    expect(checkProviders).toHaveBeenCalledWith({ sdl: GENERATED_SDL, placements: formValues().placements });
+    expect(requestQuotes).not.toHaveBeenCalled();
+    expect(enqueueSnackbar).toHaveBeenCalledOnce();
+    await submit();
+    expect(checkProviders).toHaveBeenCalledTimes(2);
+    expect(requestQuotes).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the deployment unsubmitted after a failed provider lookup", async () => {
+    const { submit, setFormValue, checkProviders, requestQuotes, enqueueSnackbar } = setup({ placements: [{ id: "p1", name: "west" }] });
+    setFormValue("placements.0.verification", { minTier: 3 });
+    checkProviders.mockRejectedValueOnce(new Error("unavailable"));
+    await submit();
+    expect(requestQuotes).not.toHaveBeenCalled();
+    expect(enqueueSnackbar).toHaveBeenCalledOnce();
+    await submit();
+    expect(requestQuotes).toHaveBeenCalledOnce();
+  });
+
   it("records what screening found for every placement when requesting quotes", async () => {
     const placements = [
       { id: "p1", name: "west", regions: ["na-us-west"] },
@@ -869,7 +905,9 @@ describe(useRequestQuotes.name, () => {
     const useTrialGpuAvailability = vi.fn<typeof DEPENDENCIES.useTrialGpuAvailability>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTrialGpuAvailability>>(), { data: input.trialGpuAvailability })
     );
+    const checkProviders = vi.fn<ReturnType<typeof DEPENDENCIES.useVerificationProviderPreflight>>().mockResolvedValue([]);
     const dependencies: typeof DEPENDENCIES = {
+      useVerificationProviderPreflight: () => checkProviders,
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar, closeSnackbar }),
       useAddCredits: () => openAddCredits,
       useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuCatalog }),
@@ -900,6 +938,7 @@ describe(useRequestQuotes.name, () => {
     });
 
     return {
+      checkProviders,
       requestQuotes,
       enqueueSnackbar,
       closeSnackbar,

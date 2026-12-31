@@ -8,6 +8,8 @@ import { PAGE_SIZE } from "@src/components/providers/ProvidersExplorer/useProvid
 import type { ProviderSummary, UptimeQuality } from "@src/components/providers/providerSummary/providerSummary";
 import { formatBytes, formatCpuName, formatGpuModel, formatUptime, getUptimeQuality } from "@src/components/providers/providerSummary/providerSummary";
 import { RegionPill } from "@src/components/providers/RegionPill/RegionPill";
+import { useFlag } from "@src/hooks/useFlag";
+import { ProviderVerificationListCell } from "../ProviderVerificationListCell";
 
 const WIDE_COLUMN_COUNT = 8;
 
@@ -19,6 +21,8 @@ const UPTIME_TONE_CLASSES: Record<UptimeQuality, string> = {
 
 /** CustomNoDivTooltip, so the trigger stays inline and keeps truncating, as in DeploymentSpecSummary. */
 export const DEPENDENCIES = {
+  useFlag,
+  ProviderVerificationListCell,
   CustomTooltip: CustomNoDivTooltip
 };
 
@@ -188,6 +192,7 @@ type ProviderRowProps = {
 };
 
 const ProviderRow: FC<ProviderRowProps> = ({ provider, isSelected, isFavorite, isCompact, onSelect, onToggleFavorite, dependencies }) => {
+  const verificationEnabled = dependencies.useFlag("provider_verification");
   const selectProvider = () => onSelect(provider);
   const toggleFavorite = (event: MouseEvent) => {
     event.stopPropagation();
@@ -217,6 +222,7 @@ const ProviderRow: FC<ProviderRowProps> = ({ provider, isSelected, isFavorite, i
           <span className="truncate font-mono text-[10.5px] text-muted-foreground" title={provider.owner}>
             {provider.owner}
           </span>
+          {verificationEnabled && <dependencies.ProviderVerificationListCell verification={provider.verification ?? null} />}
           {isCompact && <CompactSummary provider={provider} />}
         </div>
       </td>

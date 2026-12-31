@@ -1,11 +1,13 @@
 import type { FC } from "react";
-import { Controller, useFormContext } from "react-hook-form";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { Input } from "@akashnetwork/ui/components";
 
 import { RegionSelect } from "@src/components/sdl/RegionSelect/RegionSelect";
+import { useFlag } from "@src/hooks/useFlag";
 import type { SdlBuilderFormValuesType } from "@src/types";
+import { PlacementVerificationEditor } from "./PlacementVerificationEditor";
 
-export const DEPENDENCIES = { RegionSelect };
+export const DEPENDENCIES = { RegionSelect, PlacementVerificationEditor, useFlag };
 
 type Props = {
   placementIndex: number;
@@ -16,6 +18,9 @@ type Props = {
 
 export const PlacementFields: FC<Props> = ({ placementIndex, serviceCount, locked = false, dependencies: d = DEPENDENCIES }) => {
   const { control } = useFormContext<SdlBuilderFormValuesType>();
+
+  const enabled = d.useFlag("provider_verification");
+  const placementName = useWatch({ control, name: `placements.${placementIndex}.name` });
 
   return (
     <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -45,6 +50,7 @@ export const PlacementFields: FC<Props> = ({ placementIndex, serviceCount, locke
         </div>
       </div>
       <p className="text-sm text-muted-foreground">{serviceCount === 1 ? "1 service" : `${serviceCount} services`} in this placement</p>
+      {enabled && <d.PlacementVerificationEditor placementIndex={placementIndex} placementName={placementName} locked={locked} />}
     </fieldset>
   );
 };

@@ -39,6 +39,34 @@ const buildGpuAttributes = (interconnect: { group?: string } | undefined): Recor
   return attributes;
 };
 
+type PlacementVerification = NonNullable<PlacementType["verification"]>;
+type SdlVerificationRequirement = {
+  min_tier: PlacementVerification["minTier"];
+  capabilities?: PlacementVerification["capabilities"];
+  auditors?: string[];
+  auditor_mode?: PlacementVerification["auditorMode"];
+  min_auditor_count?: PlacementVerification["minAuditorCount"];
+};
+
+const buildVerificationRequirement = (verification: PlacementVerification): SdlVerificationRequirement => {
+  const requirement: SdlVerificationRequirement = { min_tier: verification.minTier };
+
+  if (verification.capabilities?.length) {
+    requirement.capabilities = verification.capabilities;
+  }
+  if (verification.auditors?.length) {
+    requirement.auditors = verification.auditors.map(auditor => auditor.value);
+  }
+  if (verification.auditorMode) {
+    requirement.auditor_mode = verification.auditorMode;
+  }
+  if (verification.minAuditorCount !== undefined) {
+    requirement.min_auditor_count = verification.minAuditorCount;
+  }
+
+  return requirement;
+};
+
 /** A typed secret with no reference minted for it is blanked rather than written out, because an unsealed document is kept in the draft and offered for export. */
 function plainEnvValueOf(variable: { value?: string; isSecret?: boolean }): string {
   const value = variable.value?.trim() ?? "";
@@ -70,6 +98,10 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType, options: Gener
     if ((placement.signedBy?.allOf?.length || 0) > 0) {
       sdl.profiles.placement[placement.name].signedBy = sdl.profiles.placement[placement.name].signedBy || {};
       sdl.profiles.placement[placement.name].signedBy.allOf = placement.signedBy?.allOf.map(x => x.value);
+    }
+
+    if (placement.verification) {
+      sdl.profiles.placement[placement.name].verification = buildVerificationRequirement(placement.verification);
     }
 
     if ((placement.attributes?.length || 0) > 0) {

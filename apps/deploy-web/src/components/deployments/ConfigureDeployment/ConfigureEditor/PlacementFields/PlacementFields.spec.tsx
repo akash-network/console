@@ -43,12 +43,31 @@ describe(PlacementFields.name, () => {
     expect(RegionSelect).toHaveBeenCalledWith(expect.objectContaining({ disabled: true }), expect.anything());
   });
 
-  function setup(input: { placementIndex?: number; serviceCount?: number; locked?: boolean }) {
+  it("binds the verification editor to the selected placement and its current name", async () => {
+    const { PlacementVerificationEditor, useFlag } = setup({ placementIndex: 1, verificationEnabled: true });
+    expect(useFlag).toHaveBeenCalledWith("provider_verification");
+    expect(PlacementVerificationEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ placementName: "placement-2", placementIndex: 1, locked: false }),
+      expect.anything()
+    );
+    await userEvent.clear(screen.getByLabelText("Placement name"));
+    await userEvent.type(screen.getByLabelText("Placement name"), "edge");
+    expect(PlacementVerificationEditor).toHaveBeenLastCalledWith(expect.objectContaining({ placementName: "edge", placementIndex: 1 }), expect.anything());
+  });
+
+  it("omits the verification editor when the feature is disabled", () => {
+    const { PlacementVerificationEditor } = setup({ verificationEnabled: false });
+    expect(PlacementVerificationEditor).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { placementIndex?: number; serviceCount?: number; locked?: boolean; verificationEnabled?: boolean }) {
     const first = defaultPlacement({ name: "placement-1" });
     const second = defaultPlacement({ name: "placement-2" });
     const values: SdlBuilderFormValuesType = { placements: [first, second], services: [defaultService(first.id)], endpoints: [] };
     const RegionSelect = vi.fn(() => null);
-    const dependencies: typeof DEPENDENCIES = { RegionSelect };
+    const PlacementVerificationEditor = vi.fn(() => null);
+    const useFlag = vi.fn(() => input.verificationEnabled ?? false);
+    const dependencies: typeof DEPENDENCIES = { RegionSelect, useFlag, PlacementVerificationEditor };
     let getValues: () => SdlBuilderFormValuesType = () => values;
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
@@ -62,6 +81,6 @@ describe(PlacementFields.name, () => {
       </Wrapper>
     );
 
-    return { RegionSelect, getValues: () => getValues() };
+    return { RegionSelect, PlacementVerificationEditor, useFlag, getValues: () => getValues() };
   }
 });
