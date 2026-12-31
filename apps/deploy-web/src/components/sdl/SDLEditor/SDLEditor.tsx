@@ -3,12 +3,12 @@
 import type { ComponentProps } from "react";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import type { SDLInput } from "@akashnetwork/chain-sdk/web";
-import { validateSDL } from "@akashnetwork/chain-sdk/web";
 import type * as monacoModule from "monaco-editor";
 import type { Document } from "yaml";
 
 import type { IStandaloneCodeEditor } from "@src/components/shared/Editor/Editor";
 import { Editor } from "@src/components/shared/Editor/Editor";
+import { validateSDL } from "@src/utils/sdl/manifest";
 import { getMonacoErrorMarkers } from "./getMonacoErrorMarkers";
 
 export type Props = Omit<ComponentProps<typeof Editor>, "language" | "onValidate" | "dependencies"> & {

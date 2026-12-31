@@ -1,6 +1,7 @@
 import type { SDLInput, ValidationError } from "@akashnetwork/chain-sdk/web";
-import { validateSDL } from "@akashnetwork/chain-sdk/web";
 import yaml from "js-yaml";
+
+import { validateSDL } from "@src/utils/sdl/manifest";
 
 /**
  * Runs the chain-sdk SDL validator over a generated SDL YAML string and returns
