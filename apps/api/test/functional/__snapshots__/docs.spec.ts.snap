@@ -5532,6 +5532,9 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
           "400": {
             "description": "Invalid request body",
           },
+          "4XX": {
+            "description": "Provider inventory rejected the screening request",
+          },
           "503": {
             "description": "Provider screening is unavailable",
           },
