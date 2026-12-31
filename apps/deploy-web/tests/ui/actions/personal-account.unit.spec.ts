@@ -2,13 +2,13 @@ import type { APIRequestContext, APIResponse, BrowserContext, Page } from "@play
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { workInPersonalAccount } from "./personal-account";
+import { switchToPersonalAccount } from "./personal-account";
 
 const BASE_URL = "https://console.test";
 
 type ListedOrganization = { id: string; type: "personal" | "team"; isActive: boolean };
 
-describe(workInPersonalAccount.name, () => {
+describe(switchToPersonalAccount.name, () => {
   it("switches to the personal account and reloads when the sign-in opened a team", async () => {
     const { page, request, context } = setup({
       organizations: [
@@ -17,7 +17,7 @@ describe(workInPersonalAccount.name, () => {
       ]
     });
 
-    await workInPersonalAccount(page, BASE_URL);
+    await switchToPersonalAccount(page, BASE_URL);
 
     expect(request.get).toHaveBeenCalledWith(`${BASE_URL}/api/proxy/v1/organizations`);
     expect(context.addCookies).toHaveBeenCalledWith([{ name: "__Host-console_org", value: "personal-1", url: BASE_URL }]);
@@ -33,7 +33,7 @@ describe(workInPersonalAccount.name, () => {
       ]
     });
 
-    await workInPersonalAccount(page, BASE_URL);
+    await switchToPersonalAccount(page, BASE_URL);
 
     expect(context.addCookies).not.toHaveBeenCalled();
     expect(page.reload).not.toHaveBeenCalled();
@@ -42,13 +42,13 @@ describe(workInPersonalAccount.name, () => {
   it("fails with the status when the organizations cannot be listed", async () => {
     const { page } = setup({ organizations: [], listStatus: 502 });
 
-    await expect(workInPersonalAccount(page, BASE_URL)).rejects.toThrow("HTTP 502");
+    await expect(switchToPersonalAccount(page, BASE_URL)).rejects.toThrow("HTTP 502");
   });
 
   it("fails when the account has no personal organization", async () => {
     const { page } = setup({ organizations: [{ id: "team-a", type: "team", isActive: true }] });
 
-    await expect(workInPersonalAccount(page, BASE_URL)).rejects.toThrow("no personal organization");
+    await expect(switchToPersonalAccount(page, BASE_URL)).rejects.toThrow("no personal organization");
   });
 
   function setup(input: { organizations: ListedOrganization[]; listStatus?: number }) {

@@ -7,7 +7,7 @@ import { AuthPagePasswordless } from "../pages/AuthPagePasswordless";
 import type { Auth0ManagementService } from "../services/auth0-management.service";
 import type { EmailVerificationStrategy } from "../services/email-verification";
 import { createEmailVerificationStrategy } from "../services/email-verification";
-import { workInPersonalAccount } from "./personal-account";
+import { switchToPersonalAccount } from "./personal-account";
 
 /** Which credential mechanism a flow authenticates with. */
 export type AuthType = "passwordless" | "email-password";
@@ -69,7 +69,7 @@ export async function loginExistingUser(page: Page): Promise<void> {
 
   await page.waitForURL(url => !url.pathname.includes("/login"), { timeout: SIGN_IN_TIMEOUT_MS });
   await new AppNav(page).accountMenuButton().waitFor({ timeout: 30_000 });
-  await workInPersonalAccount(page, testEnvConfig.BASE_URL);
+  await switchToPersonalAccount(page, testEnvConfig.BASE_URL);
   await new AppNav(page).accountMenuButton().waitFor({ timeout: 30_000 });
 }
 

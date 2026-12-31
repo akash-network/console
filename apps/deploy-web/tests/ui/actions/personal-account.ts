@@ -5,7 +5,7 @@ import { activeOrganizationCookieName } from "./team-janitor";
 type OrganizationListBody = { data: { id: string; type: string; isActive: boolean }[] };
 
 /** A sign-in opens the organization the account used last, and the sandbox provider bids for the test account's personal wallet only. */
-export async function workInPersonalAccount(page: Page, baseUrl: string): Promise<void> {
+export async function switchToPersonalAccount(page: Page, baseUrl: string): Promise<void> {
   const response = await page.request.get(`${baseUrl}/api/proxy/v1/organizations`);
   if (!response.ok()) throw new Error(`listing the test account's organizations answered HTTP ${response.status()}`);
 
