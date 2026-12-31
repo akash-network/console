@@ -5,11 +5,13 @@ import { NextSeo } from "next-seo";
 import Layout from "@src/components/layout/Layout";
 import { SettingsCard, SettingsRow } from "@src/components/layout/SettingsCard/SettingsCard";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
+import { CloudflareSection } from "@src/components/organizations/CloudflareSetting/CloudflareSection";
 import { AssistantPrivacySection } from "@src/components/user/AssistantPrivacySection/AssistantPrivacySection";
 import { DeleteAccountSection } from "@src/components/user/DeleteAccount/DeleteAccountSection";
 import { ProductUpdatesSetting } from "@src/components/user/ProductUpdatesSetting/ProductUpdatesSetting";
 import { TimezoneSetting } from "@src/components/user/TimezoneSetting/TimezoneSetting";
 import { UsernameSetting } from "@src/components/user/UsernameSetting/UsernameSetting";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useCustomUser } from "@src/hooks/useCustomUser";
 import type { CustomUserProfile } from "@src/types/user";
 
@@ -20,8 +22,10 @@ export const DEPENDENCIES = {
   ProductUpdatesSetting,
   TimezoneSetting,
   AssistantPrivacySection,
+  CloudflareSection,
   DeleteAccountSection,
-  useCustomUser
+  useCustomUser,
+  useActiveOrganization
 };
 
 type Props = {
@@ -31,6 +35,7 @@ type Props = {
 
 export const ProfilePage: FC<Props> = ({ user, dependencies: d = DEPENDENCIES }) => {
   const { isLoading } = d.useCustomUser();
+  const { activeOrganization } = d.useActiveOrganization();
 
   return (
     <d.Layout background="dots" isLoading={isLoading} disableContainer>
@@ -60,6 +65,8 @@ export const ProfilePage: FC<Props> = ({ user, dependencies: d = DEPENDENCIES })
             </SettingsSection>
 
             <d.AssistantPrivacySection />
+
+            {activeOrganization?.type === "personal" && <d.CloudflareSection organization={activeOrganization} />}
 
             <d.DeleteAccountSection email={user.email} />
           </div>

@@ -3,6 +3,7 @@
 import * as amplitude from "@amplitude/analytics-browser";
 import { sessionReplayPlugin } from "@amplitude/plugin-session-replay-browser";
 
+import { carriesCloudflareReturn } from "@src/lib/cloudflare-return/cloudflareReturn";
 import { createLinkTokenRedactionPlugin } from "./link-token-redaction.plugin";
 import { createMarketplacePageTitlePlugin } from "./marketplace-page-title.plugin";
 
@@ -437,8 +438,8 @@ export class AnalyticsService {
     const initOptions = serverUrl ? { serverUrl } : undefined;
 
     this.amplitudeClient.add(createLinkTokenRedactionPlugin());
-    const sessionReplayTracking = sessionReplayPlugin();
-    this.amplitudeClient.add(sessionReplayTracking);
+    const canReplayRecordCloudflareReturn = carriesCloudflareReturn(this.getLocationSearch());
+    if (!canReplayRecordCloudflareReturn) this.amplitudeClient.add(sessionReplayPlugin());
     this.amplitudeClient.add(createStaticDeploymentPageViewPlugin());
     this.amplitudeClient.add(createMarketplacePageTitlePlugin());
 

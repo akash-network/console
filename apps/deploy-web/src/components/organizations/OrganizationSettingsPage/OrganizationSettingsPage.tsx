@@ -8,6 +8,7 @@ import { SettingsCard, SettingsRow } from "@src/components/layout/SettingsCard/S
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { AdminAccessRequestNotice } from "@src/components/organizations/AdminAccessRequestNotice/AdminAccessRequestNotice";
+import { CloudflareSection } from "@src/components/organizations/CloudflareSetting/CloudflareSection";
 import { DeleteTeamSetting } from "@src/components/organizations/DeleteTeam/DeleteTeamSetting";
 import { LeaveOrganizationSetting } from "@src/components/organizations/LeaveOrganization/LeaveOrganizationSetting";
 import { canRenameOrganization, canTransferOwnership, hasGeneralSettingsPage } from "@src/components/organizations/organizationAccess";
@@ -23,6 +24,7 @@ export const DEPENDENCIES = {
   OrganizationNameSetting,
   OwnershipTransferSetting,
   AdminAccessRequestNotice,
+  CloudflareSection,
   LeaveOrganizationSetting,
   DeleteTeamSetting,
   useActiveOrganization,
@@ -77,6 +79,8 @@ export function OrganizationSettingsPage({ dependencies: d = DEPENDENCIES }: Pro
               </SettingsCard>
             </SettingsSection>
           )}
+
+          <d.CloudflareSection organization={organization} />
 
           <SettingsSection title="Danger zone">
             <SettingsCard destructive>

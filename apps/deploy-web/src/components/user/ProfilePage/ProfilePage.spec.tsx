@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { OrganizationOutput, OrganizationType } from "@src/types/organization";
 import type { CustomUserProfile } from "@src/types/user";
 import { DEPENDENCIES, ProfilePage } from "./ProfilePage";
 
@@ -36,10 +37,26 @@ describe(ProfilePage.name, () => {
     expect(Layout.mock.lastCall?.[0]).toEqual(expect.objectContaining({ isLoading: true, disableContainer: true }));
   });
 
-  function setup(input: { user: Partial<CustomUserProfile>; isLoading?: boolean }) {
+  it("keeps the Cloudflare connection of a personal account here", () => {
+    const { CloudflareSection } = setup({ user: {}, organizationType: "personal" });
+
+    expect(CloudflareSection.mock.lastCall?.[0]).toEqual(expect.objectContaining({ organization: expect.objectContaining({ role: "owner" }) }));
+  });
+
+  it.each(["team", undefined] as const)("leaves the Cloudflare connection out when the active organization is %s", organizationType => {
+    const { CloudflareSection } = setup({ user: {}, organizationType });
+
+    expect(CloudflareSection).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { user: Partial<CustomUserProfile>; isLoading?: boolean; organizationType?: OrganizationType }) {
     const user = buildUser(input.user);
     const dependencies = MockComponents(DEPENDENCIES, {
-      useCustomUser: () => mock<ReturnType<typeof DEPENDENCIES.useCustomUser>>({ isLoading: input.isLoading ?? false })
+      useCustomUser: () => mock<ReturnType<typeof DEPENDENCIES.useCustomUser>>({ isLoading: input.isLoading ?? false }),
+      useActiveOrganization: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+          activeOrganization: input.organizationType && mock<OrganizationOutput>({ type: input.organizationType, role: "owner" })
+        })
     });
 
     render(<ProfilePage user={user} dependencies={dependencies} />);
@@ -52,6 +69,7 @@ describe(ProfilePage.name, () => {
       ProductUpdatesSetting: vi.mocked(dependencies.ProductUpdatesSetting),
       TimezoneSetting: vi.mocked(dependencies.TimezoneSetting),
       DeleteAccountSection: vi.mocked(dependencies.DeleteAccountSection),
+      CloudflareSection: vi.mocked(dependencies.CloudflareSection),
       AssistantPrivacySection: vi.mocked(dependencies.AssistantPrivacySection)
     };
   }

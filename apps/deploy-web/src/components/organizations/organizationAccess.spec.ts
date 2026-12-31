@@ -6,6 +6,7 @@ import {
   canChangeDeployments,
   canDeleteOrganization,
   canManageBilling,
+  canManageCloudflare,
   canManageProjects,
   canRenameOrganization,
   canTransferOwnership,
@@ -83,8 +84,9 @@ describe("organizationAccess", () => {
     ["member", false],
     ["billing", false],
     ["viewer", false]
-  ] as const)("lets an %s rename the organization: %s", (role, expected) => {
+  ] as const)("lets an %s rename the organization and connect its Cloudflare: %s", (role, expected) => {
     expect(canRenameOrganization(role)).toBe(expected);
+    expect(canManageCloudflare(role)).toBe(expected);
   });
 
   it.each([

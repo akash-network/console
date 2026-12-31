@@ -34,4 +34,7 @@ export const hasGeneralSettingsPage = (type: OrganizationType): boolean => type 
 
 export const canRenameOrganization = (role: OrganizationRole): boolean => role === "owner" || role === "admin";
 
+/** The token edits the organization's DNS, so the api keeps it to owners and admins. */
+export const canManageCloudflare = (role: OrganizationRole): boolean => role === "owner" || role === "admin";
+
 export const canTransferOwnership = (role: OrganizationRole): boolean => role === "owner";

@@ -84,6 +84,28 @@ describe("redactLinkTokens", () => {
       expect(redacted.contexts?.trace?.data).toEqual({ url: "/invitations#token=[redacted]", "sentry.op": "pageload" });
     });
 
+    it("redacts the parameters Sentry spreads into the span of the page that loaded, and any other url in its data", () => {
+      const event: Event = {
+        type: "transaction",
+        contexts: {
+          trace: {
+            span_id: "0",
+            trace_id: "t",
+            data: { code: "five", state: "six.seven", token: "eight", tab: "login", "http.request.header.referer": "/a?code=five", returnTo: ["/x"] }
+          }
+        }
+      };
+
+      expect(redactEventTokens(event).contexts?.trace?.data).toEqual({
+        code: "[redacted]",
+        state: "[redacted]",
+        token: "[redacted]",
+        tab: "login",
+        "http.request.header.referer": "/a?code=[redacted]",
+        returnTo: ["/x"]
+      });
+    });
+
     it("leaves an event without urls as it is", () => {
       const event: ErrorEvent = { type: undefined, message: "boom", request: { method: "GET" }, contexts: { trace: { span_id: "0", trace_id: "t" } } };
 
