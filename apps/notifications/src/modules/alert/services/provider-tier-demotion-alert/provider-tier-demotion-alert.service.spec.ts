@@ -30,6 +30,42 @@ describe(ProviderTierDemotionAlertService.name, () => {
     expect(feedService.get).not.toHaveBeenCalled();
   });
 
+  it("leaves a feed claimed by another worker untouched", async () => {
+    const { service, repository, feedService } = await setup();
+    repository.claimFeed.mockResolvedValue(undefined);
+
+    await service.processNextPage();
+
+    expect(feedService.get).not.toHaveBeenCalled();
+    expect(repository.releaseFeed).not.toHaveBeenCalled();
+  });
+
+  it.each(["10", "9"])("rejects a repeated or older cursor %s before delivery and releases the feed", async cursor => {
+    const { service, repository, feedService, activeLeases } = await setup();
+    repository.claimFeed.mockResolvedValue(FEED_CLAIM);
+    feedService.get.mockResolvedValue({ ...FEED, items: [{ ...FEED.items[0], cursor }] });
+
+    await expect(service.processNextPage()).rejects.toThrow("Provider tier-demotion feed cursors must increase monotonically");
+
+    expect(activeLeases.list).not.toHaveBeenCalled();
+    expect(repository.advanceFeed).not.toHaveBeenCalled();
+    expect(repository.releaseFeed).toHaveBeenCalledWith(FEED_CLAIM_ID);
+  });
+
+  it("advances without publishing for disabled alerts", async () => {
+    const { service, repository, feedService, activeLeases, alertRepository, brokerService } = await setup();
+    repository.claimFeed.mockResolvedValue(FEED_CLAIM);
+    feedService.get.mockResolvedValue(FEED);
+    activeLeases.list.mockResolvedValue([LEASE]);
+    alertRepository.findDeploymentClosedAlertsByOwnerAndDseq.mockResolvedValue([generateGeneralAlert({ type: "CHAIN_EVENT", enabled: false })]);
+
+    await service.processNextPage();
+
+    expect(repository.claimDelivery).not.toHaveBeenCalled();
+    expect(brokerService.publish).not.toHaveBeenCalled();
+    expect(repository.advanceFeed).toHaveBeenCalledWith(FEED_CLAIM_ID, STREAM_ID, "11");
+  });
+
   it.each([
     ["first observation", null],
     ["stream reset", OLD_STREAM_ID]
@@ -83,7 +119,7 @@ describe(ProviderTierDemotionAlertService.name, () => {
         notificationChannelId: alert.notificationChannelId,
         payload: {
           summary: "Provider verification changed for deployment 100",
-          description: expect.stringContaining("The existing lease remains open")
+          description: `Provider ${PROVIDER} verification tier changed from L3 to L1. New placements qualify up to L1. Snapshot eligibility is now stale. The existing lease remains open. Please visit <a href="https://console.akash.network/deployments/100">console.akash.network</a> to review the deployment.`
         }
       },
       { id: expect.stringMatching(/^[0-9a-f-]{36}$/) }
