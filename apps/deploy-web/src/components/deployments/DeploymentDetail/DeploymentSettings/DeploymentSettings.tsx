@@ -1,6 +1,7 @@
 "use client";
 import type { FC } from "react";
 
+import { DeploymentFailoverSection } from "@src/components/deployments/DeploymentDetail/DeploymentFailover/DeploymentFailoverSection";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { ReservedDeploymentBilling } from "@src/components/reservations/ReservedDeploymentBilling";
 import { useDeploymentReservation } from "@src/components/reservations/useReservedDeployments";
@@ -20,6 +21,7 @@ export const DEPENDENCIES = {
   ReservedDeploymentBilling,
   useDeploymentReservation,
   DeploymentNotificationsSection,
+  DeploymentFailoverSection,
   DeploymentDangerZone,
   useCanManageDeployment
 };
@@ -58,6 +60,8 @@ export const DeploymentSettings: FC<DeploymentSettingsProps> = ({ deployment, le
       <SettingsSection title="Notifications">
         <d.DeploymentNotificationsSection deployment={deployment} isEnabled={isAlertsEnabled} isReserved={!!reservation} />
       </SettingsSection>
+
+      <d.DeploymentFailoverSection dseq={deployment.dseq} canManage={canManage} onDeploymentChange={onDeploymentChange} />
 
       {isActive && canManage && (
         <SettingsSection title="Danger zone" destructive>

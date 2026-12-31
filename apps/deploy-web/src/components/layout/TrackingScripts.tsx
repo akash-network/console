@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 
 import { useServices } from "@src/context/ServicesProvider";
+import { carriesCloudflareReturn } from "@src/lib/cloudflare-return/cloudflareReturn";
 import { addScriptToBody } from "@src/utils/domUtils";
 
 export const DEPENDENCIES = { useServices };
@@ -37,13 +38,18 @@ function appendGtmNoscriptFallback(gtmId?: string) {
   document.body.appendChild(gtmNoscript);
 }
 
+/** Third-party scripts read both on their own, where no redaction of ours reaches. */
+function canTrackersReadCloudflareReturn() {
+  return [window.location.href, document.referrer].some(carriesCloudflareReturn);
+}
+
 export const TrackingScripts = ({ dependencies = DEPENDENCIES }: { dependencies?: typeof DEPENDENCIES }) => {
   const { useServices } = dependencies;
   const { publicConfig } = useServices();
   const isProduction = publicConfig.NEXT_PUBLIC_NODE_ENV === "production";
 
   useEffect(() => {
-    const shouldShowTracking = publicConfig.NEXT_PUBLIC_TRACKING_ENABLED;
+    const shouldShowTracking = publicConfig.NEXT_PUBLIC_TRACKING_ENABLED && !canTrackersReadCloudflareReturn();
     const shouldShowGrowthChannel = publicConfig.NEXT_PUBLIC_GROWTH_CHANNEL_TRACKING_ENABLED;
 
     if (isProduction && shouldShowTracking) {

@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { SentryHttpModule } from "../createTimeoutHttpModule/createTimeoutHttpModule";
 import { isSentryEnvelopeUpload } from "../isSentryEnvelopeUpload/isSentryEnvelopeUpload";
+import { redactBreadcrumbTokens } from "../redactLinkTokens/redactLinkTokens";
 import { initServerSentry } from "./initServerSentry";
 
 const SERVER_DSN = "https://serverKey@o877251.ingest.sentry.io/4504";
@@ -21,6 +22,7 @@ describe(initServerSentry.name, () => {
     expect(sentry.init).toHaveBeenCalledWith({
       dsn: SERVER_DSN,
       enabled: true,
+      beforeBreadcrumb: redactBreadcrumbTokens,
       beforeSend: expect.any(Function),
       beforeSendTransaction: expect.any(Function),
       tracesSampleRate: 0.1,
@@ -35,6 +37,7 @@ describe(initServerSentry.name, () => {
     expect(sentry.init).toHaveBeenCalledWith({
       dsn: SERVER_DSN,
       enabled: true,
+      beforeBreadcrumb: redactBreadcrumbTokens,
       beforeSend: expect.any(Function),
       beforeSendTransaction: expect.any(Function)
     });
@@ -68,6 +71,24 @@ describe(initServerSentry.name, () => {
     expect(initOptions.beforeSendTransaction?.({ ...event, type: "transaction" }, {})).toEqual({ ...expected, type: "transaction" });
   });
 
+  it.each(["nodejs", "edge"])("keeps one-time codes in the address of a page out of %s events", runtime => {
+    const { initOptions } = setup({ runtime });
+    const query = "code=five&state=six.seven";
+    const event = {
+      request: {
+        url: `https://console.test/organization/cloudflare/callback?${query}`,
+        query_string: query,
+        headers: { referer: `https://console.test/login?returnTo=${encodeURIComponent(`/organization/cloudflare/callback?${query}`)}` }
+      },
+      contexts: { trace: { span_id: "0", trace_id: "t", data: { "http.target": `/organization/cloudflare/callback?${query}` } } }
+    };
+
+    const sent = [initOptions.beforeSend?.({ ...event, type: undefined }, {}), initOptions.beforeSendTransaction?.({ ...event, type: "transaction" }, {})];
+
+    sent.forEach(sentEvent => expect(sentEvent).toMatchObject({ request: { query_string: "code=[redacted]&state=[redacted]" } }));
+    expect(JSON.stringify(sent)).not.toMatch(/five|six|seven/);
+  });
+
   it("keeps the request without headers when the event has none", () => {
     const { initOptions } = setup({ runtime: "nodejs" });
 
@@ -81,7 +102,7 @@ describe(initServerSentry.name, () => {
     const { initOptions } = setup({ runtime: "nodejs" });
     const event = { type: undefined, message: "boom" } as const;
 
-    expect(initOptions.beforeSend?.(event, {})).toBe(event);
+    expect(initOptions.beforeSend?.(event, {})).toEqual(event);
   });
 
   function setup(input: { runtime: string; serverDsn?: string; enabled?: string }) {

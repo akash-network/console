@@ -35,6 +35,12 @@ describe(OrganizationSettingsPage.name, () => {
     );
   });
 
+  it("hands the organization to the Cloudflare section, which knows who may see it", () => {
+    const { CloudflareSection } = setup({ role: "admin" });
+
+    expect(CloudflareSection.mock.lastCall?.[0]).toEqual(expect.objectContaining({ organization: expect.objectContaining({ id: "org-2", role: "admin" }) }));
+  });
+
   it("lets an admin rename the organization but not transfer it", () => {
     const { OrganizationNameSetting, OwnershipTransferSetting, AdminAccessRequestNotice } = setup({ role: "admin" });
 
@@ -95,6 +101,7 @@ describe(OrganizationSettingsPage.name, () => {
     const OwnershipTransferSetting = vi.fn<typeof DEPENDENCIES.OwnershipTransferSetting>(() => null);
     const AdminAccessRequestNotice = vi.fn<typeof DEPENDENCIES.AdminAccessRequestNotice>(() => null);
     const LeaveOrganizationSetting = vi.fn<typeof DEPENDENCIES.LeaveOrganizationSetting>(() => null);
+    const CloudflareSection = vi.fn<typeof DEPENDENCIES.CloudflareSection>(() => null);
     const DeleteTeamSetting = vi.fn<typeof DEPENDENCIES.DeleteTeamSetting>(() => null);
 
     const dependencies = MockComponents(DEPENDENCIES, {
@@ -105,6 +112,7 @@ describe(OrganizationSettingsPage.name, () => {
       AdminAccessRequestNotice,
       LeaveOrganizationSetting,
       DeleteTeamSetting,
+      CloudflareSection,
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
           activeOrganization: input.hasOrganization ?? true ? organization : undefined,
@@ -116,6 +124,7 @@ describe(OrganizationSettingsPage.name, () => {
     render(<OrganizationSettingsPage dependencies={dependencies} />);
 
     return {
+      CloudflareSection,
       replace,
       Layout,
       SettingsLayout,
