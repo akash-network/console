@@ -51,6 +51,13 @@ export const CloudflareSection: FC<Props> = ({ organization, dependencies: d = D
     [isDomainsFormOutdated]
   );
 
+  useEffect(
+    function closeDialogOnceDisconnected() {
+      if (connection === null) setIsDialogOpen(false);
+    },
+    [connection]
+  );
+
   if (!isAvailable) return null;
 
   return (

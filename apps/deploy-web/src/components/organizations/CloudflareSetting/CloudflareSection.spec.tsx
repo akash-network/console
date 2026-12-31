@@ -94,6 +94,18 @@ describe(CloudflareSection.name, () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
   });
 
+  it("doesn't ask to disconnect a new connection because the last one was being disconnected", async () => {
+    const { user, dependencies, showConnection } = setup({ connection: {} });
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(dependencies.DisconnectCloudflareDialog).toHaveBeenCalled();
+
+    showConnection(null);
+    vi.mocked(dependencies.DisconnectCloudflareDialog).mockClear();
+    showConnection({});
+
+    expect(dependencies.DisconnectCloudflareDialog).not.toHaveBeenCalled();
+  });
+
   it("doesn't bring back the domains form that was open before Cloudflare withdrew the access", async () => {
     const { user, showConnection } = setup({ connection: { method: "authorization" } });
     await user.click(screen.getByRole("button", { name: "Change domains" }));

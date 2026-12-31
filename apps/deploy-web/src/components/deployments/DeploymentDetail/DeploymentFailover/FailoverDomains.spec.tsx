@@ -11,7 +11,10 @@ describe(FailoverDomains.name, () => {
   it("says of each domain who updates its DNS", () => {
     setup({ updated: ["a.example.com"], left: ["b.example.org"] });
 
-    expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual(["a.example.comConsole updates the DNS", "b.example.orgYou update the DNS"]);
+    expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+      "a.example.comConsole updates the CNAME",
+      "b.example.orgYou update the DNS"
+    ]);
   });
 
   it.each([

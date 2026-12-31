@@ -111,6 +111,12 @@ describe(CloudflareDomainsForm.name, () => {
     expect(screen.getByText("No domain matches.")).toBeInTheDocument();
   });
 
+  it("says when the account has no domains", () => {
+    setup({ domains: [] });
+
+    expect(screen.getByText("This Cloudflare account has no domains.")).toBeInTheDocument();
+  });
+
   it("allows 50 domains and no more", async () => {
     const domains = numberedDomains(51);
     const { user } = setup({ domains, chosenDomains: domains.slice(0, 50) });
@@ -136,6 +142,20 @@ describe(CloudflareDomainsForm.name, () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("can be left when the domains can't be loaded", async () => {
+    const { user, onClose } = setup({ domains: null, error: apiError("Cloudflare is unavailable.") });
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("can't be left when the domains can't be loaded on the first visit", () => {
+    setup({ domains: null, isFirstVisit: true, error: apiError("Cloudflare is unavailable.") });
+
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 
   it("offers to connect again once Cloudflare withdrew the access", () => {

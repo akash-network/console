@@ -63,6 +63,11 @@ export const CloudflareDomainsForm: FC<Props> = ({ chosenDomains, canAuthorize, 
             Try again
           </Button>
         )}
+        {onClose && (
+          <Button type="button" variant="ghost" size="md" onClick={onClose}>
+            Cancel
+          </Button>
+        )}
       </div>
     );
   }
@@ -121,7 +126,9 @@ export const CloudflareDomainsForm: FC<Props> = ({ chosenDomains, canAuthorize, 
             </label>
           </li>
         ))}
-        {shown.length === 0 && <li className="px-3 py-2.5 text-sm text-muted-foreground">No domain matches.</li>}
+        {shown.length === 0 && (
+          <li className="px-3 py-2.5 text-sm text-muted-foreground">{domains.length ? "No domain matches." : "This Cloudflare account has no domains."}</li>
+        )}
       </ul>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p aria-live="polite" className="mr-auto text-[13px] text-destructive">

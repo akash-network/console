@@ -50,13 +50,17 @@ describe("deployment failover queries", () => {
   });
 
   it.each([
-    { state: "keeps reading the moves while one is under way", status: "moving" as const, isRefreshed: true },
-    { state: "reads the moves once when none is under way", status: "moved" as const, isRefreshed: false }
-  ])("$state", async ({ status, isRefreshed }) => {
+    { state: "keeps reading the moves while one is under way", move: { status: "moving" as const }, isRefreshed: true },
+    { state: "keeps reading the moves while a domain waits for its update", move: movedWithDomains("updated", "pending"), isRefreshed: true },
+    { state: "reads the moves once when every domain is settled", move: movedWithDomains("updated", "manual"), isRefreshed: false },
+    { state: "reads the moves once when none is under way", move: movedWithDomains(), isRefreshed: false }
+  ])("$state", async ({ move, isRefreshed }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const { result, listDeploymentFailoverMoves } = setup(() => useDeploymentFailoverMovesQuery("123"), { moves: [buildDeploymentFailoverMove({ status })] });
-      await waitFor(() => expect(result.current.data?.moves).toHaveLength(1));
+      const { result, listDeploymentFailoverMoves } = setup(() => useDeploymentFailoverMovesQuery("123"), {
+        moves: [buildDeploymentFailoverMove(movedWithDomains()), buildDeploymentFailoverMove(move)]
+      });
+      await waitFor(() => expect(result.current.data?.moves).toHaveLength(2));
 
       await act(async () => await vi.advanceTimersByTimeAsync(16_000));
 
@@ -88,7 +92,7 @@ describe("deployment failover queries", () => {
   it("shows a changed switch without reading it again", async () => {
     const { result, getDeploymentFailover, updateDeploymentFailover } = setup(() => ({
       query: useDeploymentFailoverQuery("123"),
-      mutation: useUpdateDeploymentFailoverMutation("123")
+      mutation: useUpdateDeploymentFailoverMutation()
     }));
     await waitFor(() => expect(result.current.query.data?.isEnabled).toBe(false));
 
@@ -102,7 +106,7 @@ describe("deployment failover queries", () => {
   it("reads the moves again after moving without the data", async () => {
     const { result, listDeploymentFailoverMoves, createDeploymentFailoverMove } = setup(() => ({
       query: useDeploymentFailoverMovesQuery("123"),
-      mutation: useMoveWithoutDataMutation("123")
+      mutation: useMoveWithoutDataMutation()
     }));
     await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
 
@@ -111,6 +115,10 @@ describe("deployment failover queries", () => {
     expect(createDeploymentFailoverMove).toHaveBeenCalledWith({ dseq: "123", data: { acceptsDataLoss: true } });
     await waitFor(() => expect(listDeploymentFailoverMoves).toHaveBeenCalledTimes(2));
   });
+
+  function movedWithDomains(...states: DeploymentFailoverMove["domains"][number]["state"][]) {
+    return { status: "moved" as const, domains: states.map((state, index) => ({ domain: `${index}.example.com`, toHost: null, state })) };
+  }
 
   function setup<T>(useHook: () => T, input: { moves?: DeploymentFailoverMove[]; failure?: Error } = {}) {
     const getDeploymentFailover = vi.fn(async (_params: unknown) => {

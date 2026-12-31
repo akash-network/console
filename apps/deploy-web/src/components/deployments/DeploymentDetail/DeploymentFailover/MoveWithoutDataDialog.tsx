@@ -25,7 +25,7 @@ type Props = {
 };
 
 export const MoveWithoutDataDialog: FC<Props> = ({ dseq, onClose, dependencies: d = DEPENDENCIES }) => {
-  const { mutate: moveWithoutData, isPending } = d.useMoveWithoutDataMutation(dseq);
+  const { mutate: moveWithoutData, isPending } = d.useMoveWithoutDataMutation();
   const { enqueueSnackbar } = d.useSnackbar();
 
   const move = () =>

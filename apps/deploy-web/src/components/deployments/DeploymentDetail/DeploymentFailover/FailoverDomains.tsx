@@ -25,7 +25,7 @@ export const FailoverDomains: FC<Props> = ({ domains, dependencies: d = DEPENDEN
         {domains.map(({ domain, isUpdatedByConsole }) => (
           <li key={domain} className="flex flex-wrap justify-between gap-x-4">
             <span className="[overflow-wrap:anywhere]">{domain}</span>
-            <span className="text-muted-foreground">{isUpdatedByConsole ? "Console updates the DNS" : "You update the DNS"}</span>
+            <span className="text-muted-foreground">{isUpdatedByConsole ? "Console updates the CNAME" : "You update the DNS"}</span>
           </li>
         ))}
       </ul>
