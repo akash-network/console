@@ -31,6 +31,15 @@ describe(ProviderVerificationService.name, () => {
   beforeEach(() => vi.useFakeTimers({ now: new Date("2026-08-24T12:00:00.000Z") }));
   afterEach(() => vi.useRealTimers());
 
+  it("skips database reads for an empty batch", async () => {
+    const { service, repository } = setup();
+
+    expect(await service.getViews([])).toEqual(new Map());
+    expect(await service.getSummaries([])).toEqual(new Map());
+    expect(repository.getCurrentState).not.toHaveBeenCalled();
+    expect(repository.getSummaryState).not.toHaveBeenCalled();
+  });
+
   it("maps a batch list summary without loading detail state", async () => {
     const { service, repository } = setup();
     repository.getSummaryState.mockResolvedValue(

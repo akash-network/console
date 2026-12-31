@@ -15,9 +15,10 @@ import {
   VerificationProviderSnapshot,
   VerificationReconcileTarget
 } from "@akashnetwork/database/dbSchemas/akash";
-import type { Sequelize, Transaction as DbTransaction } from "sequelize";
+import type { Transaction as DbTransaction } from "sequelize";
 import { Op, Transaction } from "sequelize";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { ProviderVerificationRepository } from "./provider-verification.repository";
 
@@ -33,12 +34,20 @@ describe(ProviderVerificationRepository.name, () => {
     }
   });
 
+  it("rejects queries when the database models are not registered", async () => {
+    Object.defineProperty(VerificationParams, "sequelize", { configurable: true, value: undefined });
+    const repository = new ProviderVerificationRepository();
+
+    await expect(repository.getSummaryState(["akash1provider"])).rejects.toThrow("Provider verification models are not registered with a database connection");
+    await expect(repository.getCurrentState(["akash1provider"])).rejects.toThrow("Provider verification models are not registered with a database connection");
+  });
+
   it("loads list summaries in one transaction without querying detail-only tables", async () => {
-    const transaction = {} as DbTransaction;
+    const transaction = mock<DbTransaction>();
     const runTransaction = vi.fn(async (_options: unknown, callback: (value: DbTransaction) => unknown) => callback(transaction));
     Object.defineProperty(VerificationParams, "sequelize", {
       configurable: true,
-      value: { transaction: runTransaction } as unknown as Sequelize
+      value: { transaction: runTransaction }
     });
 
     const params = vi.spyOn(VerificationParams, "findByPk").mockResolvedValue(null);
@@ -58,7 +67,32 @@ describe(ProviderVerificationRepository.name, () => {
     const bondUnbondingEntries = vi.spyOn(VerificationProviderBondUnbonding, "findAll");
     const graceDiscrepancies = vi.spyOn(VerificationGraceDiscrepancy, "findAll");
 
-    await new ProviderVerificationRepository().getSummaryState(["akash1provider-a", "akash1provider-b"]);
+    const providers = ["akash1provider-a", "akash1provider-b"];
+    const result = await new ProviderVerificationRepository().getSummaryState(providers);
+
+    expect(result.hasUnprocessedBlockEvents).toBe(false);
+    const where = { provider: { [Op.in]: providers } };
+    expect(VerificationAttestationCapability.findAll).toHaveBeenCalledWith({ attributes: ["provider", "auditor", "capability"], where, transaction });
+    expect(VerificationProviderObservation.findAll).toHaveBeenCalledWith({
+      attributes: ["provider", "observedHeight", "observedBlockTime"],
+      where,
+      transaction
+    });
+    expect(VerificationGrace.findAll).toHaveBeenCalledWith({ attributes: ["provider", "preservedTier", "status", "observedHeight"], where, transaction });
+    expect(ProviderMaintenance.findAll).toHaveBeenCalledWith({ attributes: ["provider", "status"], where, transaction });
+    expect(VerificationDiscrepancy.findAll).toHaveBeenCalledWith({ attributes: ["provider", "resolutionStatus"], where, transaction });
+    expect(VerificationBlockEvent.count).toHaveBeenCalledWith({ where: { isProcessed: false }, transaction });
+    expect(VerificationReconcileTarget.findAll).toHaveBeenCalledWith({
+      where: {
+        invalidated: true,
+        [Op.or]: [
+          { targetType: "all_providers" },
+          { targetType: "provider", targetKey: { [Op.in]: providers } },
+          { targetType: { [Op.in]: ["global", "auditor", "audit_escrow", "discrepancy"] } }
+        ]
+      },
+      transaction
+    });
 
     expect(runTransaction).toHaveBeenCalledWith({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, expect.any(Function));
     expect(params).toHaveBeenCalledWith(1, { attributes: ["params"], transaction });
@@ -69,7 +103,7 @@ describe(ProviderVerificationRepository.name, () => {
     });
     expect(snapshots).toHaveBeenCalledWith({
       attributes: ["provider", "complianceDeadline", "suspended"],
-      where: expect.any(Object),
+      where,
       transaction
     });
     expect(auditEscrows).not.toHaveBeenCalled();
