@@ -66,4 +66,14 @@ describe("user env config", () => {
     expect(envSchema.safeParse({ SANCTIONED_REGION_SCREENING_MODE: "block" }).success).toBe(false);
     expect(envSchema.safeParse({ SANCTIONED_REGION_SLACK_WEBHOOK_URL: "not-a-url" }).success).toBe(false);
   });
+
+  it("keeps the sign-in history for 30 days unless configured otherwise", () => {
+    expect(envSchema.parse({}).SIGN_IN_HISTORY_RETENTION_DAYS).toBe(30);
+    expect(envSchema.parse({ SIGN_IN_HISTORY_RETENTION_DAYS: " " }).SIGN_IN_HISTORY_RETENTION_DAYS).toBe(30);
+    expect(envSchema.parse({ SIGN_IN_HISTORY_RETENTION_DAYS: "3650" }).SIGN_IN_HISTORY_RETENTION_DAYS).toBe(3650);
+  });
+
+  it.each(["0", "-1", "1.5", "forever"])("refuses %s as a sign-in history retention", retention => {
+    expect(envSchema.safeParse({ SIGN_IN_HISTORY_RETENTION_DAYS: retention }).success).toBe(false);
+  });
 });

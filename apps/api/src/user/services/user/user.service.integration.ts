@@ -34,6 +34,7 @@ import { AccountStatusService } from "@src/user/services/account-status/account-
 import { ApplyAccountTerminationHandler } from "@src/user/services/apply-account-termination/apply-account-termination.handler";
 import { ApplyAccountTermination, applyAccountTerminationKeyFor } from "@src/user/services/apply-account-termination/apply-account-termination.job";
 import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
+import type { SignInHistoryService } from "@src/user/services/sign-in-history/sign-in-history.service";
 import type { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
 import { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
 import type { RegisterUserInput } from "./user.service";
@@ -808,7 +809,8 @@ describe(UserService.name, () => {
       mock<ReferralService>({ attribute: vi.fn().mockResolvedValue(undefined) }),
       container.resolve(RefusedSignupService),
       mock<CustomerEmailSyncService>({ scheduleForUser: vi.fn().mockResolvedValue(undefined) }),
-      container.resolve(SanctionedRegionScreeningService)
+      container.resolve(SanctionedRegionScreeningService),
+      mock<SignInHistoryService>()
     );
 
     return {

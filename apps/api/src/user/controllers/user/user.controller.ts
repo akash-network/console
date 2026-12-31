@@ -37,6 +37,7 @@ export class UserController {
       userAgent: httpVars.clientInfo?.userAgent,
       fingerprint: httpVars.clientInfo?.fingerprint,
       browserId: httpVars.clientInfo?.browserId,
+      location: httpVars.clientInfo?.location,
       referralCode: data.referralCode
     });
     return { data: user, isNewUser };

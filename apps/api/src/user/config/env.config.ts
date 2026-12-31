@@ -38,7 +38,8 @@ export const envSchema = z.object({
   SANCTIONED_REGION_SCREENING_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   SANCTIONED_COUNTRY_CODES: codeListOf(DEFAULT_SANCTIONED_COUNTRY_CODES, COUNTRY_CODE, "ISO 3166-1 alpha-2 or Cloudflare country"),
   SANCTIONED_SUBDIVISION_CODES: codeListOf(DEFAULT_SANCTIONED_SUBDIVISION_CODES, ISO_SUBDIVISION_CODE, "ISO 3166-2"),
-  SANCTIONED_REGION_SLACK_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional())
+  SANCTIONED_REGION_SLACK_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
+  SIGN_IN_HISTORY_RETENTION_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().positive().default(30))
 });
 
 export type UserConfig = z.infer<typeof envSchema>;

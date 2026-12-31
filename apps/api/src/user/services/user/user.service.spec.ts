@@ -20,6 +20,7 @@ import type { DataKeyService } from "@src/secret/services/data-key/data-key.serv
 import type { UserRepository } from "@src/user/repositories/user/user.repository";
 import type { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
+import type { SignInHistoryService } from "@src/user/services/sign-in-history/sign-in-history.service";
 import type { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
 import type { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
 import type { RegisterUserInput } from "./user.service";
@@ -50,6 +51,18 @@ describe(UserService.name, () => {
 
       await expect(service.registerUser(createRegisterInput())).rejects.toMatchObject({ status: 400, message: "The account has no email address" });
       expect(userRepository.upsertOnExternalIdConflict).not.toHaveBeenCalled();
+    });
+
+    it("keeps the sign-in on record before a sanctioned region can suspend the account", async () => {
+      const user = createUser();
+      const input = createRegisterInput({ location: { countryCode: "IR", regionCode: undefined } });
+      const { service, userRepository, signInHistoryService, sanctionedRegionScreeningService } = setup();
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
+
+      await service.registerUser(input);
+
+      expect(signInHistoryService.record).toHaveBeenCalledWith({ userId: user.id, ip: input.ip, location: input.location });
+      expect(signInHistoryService.record.mock.invocationCallOrder[0]).toBeLessThan(sanctionedRegionScreeningService.screen.mock.invocationCallOrder[0]);
     });
 
     describe("when the email domain is blocked", () => {
@@ -831,6 +844,7 @@ describe(UserService.name, () => {
     const refusedSignupService = mock<RefusedSignupService>();
     const customerEmailSyncService = mock<CustomerEmailSyncService>({ scheduleForUser: vi.fn().mockResolvedValue(undefined) });
     const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
+    const signInHistoryService = mock<SignInHistoryService>();
     const service = new UserService(
       userRepository,
       analyticsService,
@@ -849,7 +863,8 @@ describe(UserService.name, () => {
       referralService,
       refusedSignupService,
       customerEmailSyncService,
-      sanctionedRegionScreeningService
+      sanctionedRegionScreeningService,
+      signInHistoryService
     );
 
     return {
@@ -857,6 +872,7 @@ describe(UserService.name, () => {
       customerEmailSyncService,
       accountStatusService,
       sanctionedRegionScreeningService,
+      signInHistoryService,
       hardwareRequestClaimService,
       blockedEmailDomainService,
       service,
