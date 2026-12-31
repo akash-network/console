@@ -8,6 +8,7 @@ export interface LeaseInput {
   dseq?: string;
   gseq?: number;
   oseq?: number;
+  bseq?: number;
   provider?: string;
   state?: string;
   price?: {
@@ -74,6 +75,7 @@ export function createLeaseApiResponse(input: LeaseInput = {}): LeaseOutput {
     dseq = faker.string.numeric(10),
     gseq = faker.number.int({ min: 1, max: 10 }),
     oseq = faker.number.int({ min: 1, max: 10 }),
+    bseq = faker.number.int({ min: 0, max: 10 }),
     provider = createAkashAddress(),
     state = faker.helpers.arrayElement(["active", "closed", "insufficient_funds"]),
     price = {
@@ -95,7 +97,7 @@ export function createLeaseApiResponse(input: LeaseInput = {}): LeaseOutput {
         gseq,
         oseq,
         provider,
-        bseq: faker.number.int({ min: 0, max: 10 })
+        bseq
       },
       state,
       price: {

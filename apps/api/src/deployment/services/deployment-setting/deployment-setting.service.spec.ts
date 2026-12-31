@@ -777,6 +777,7 @@ describe(DeploymentSettingService.name, () => {
       dseq: faker.string.numeric(6),
       autoTopUpEnabled: false,
       closed: false,
+      failoverEnabled: false,
       lastFundedAt: null,
       runtimeLimitHours: null,
       sdl: null,

@@ -720,6 +720,7 @@ describe(InitialDeploymentFundingService.name, () => {
       dseq: "123",
       autoTopUpEnabled: true,
       closed: false,
+      failoverEnabled: false,
       lastFundedAt: null,
       runtimeLimitHours: null,
       sdl: null,

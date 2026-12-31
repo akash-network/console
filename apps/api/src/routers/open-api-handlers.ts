@@ -23,6 +23,7 @@ import {
 import { blockPredictionRouter, blocksRouter } from "@src/block";
 import { certificateRouter } from "@src/certificate/routes/certificate.router";
 import { blockchainStatusRouter } from "@src/chain/routes/blockchain-status/blockchain-status.router";
+import { cloudflareConnectionRouter } from "@src/cloudflare";
 import { attestationRouter } from "@src/confidential-compute";
 import type { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import {
@@ -44,6 +45,7 @@ import { deploymentSettingRouter } from "@src/deployment/routes/deployment-setti
 import { deploymentsRouter } from "@src/deployment/routes/deployments/deployments.router";
 import { getSDLSecretsContextRouter } from "@src/deployment/routes/get-sdl-secrets-context/get-sdl-secrets-context.router";
 import { leasesRouter } from "@src/deployment/routes/leases/leases.router";
+import { deploymentFailoverRouter } from "@src/failover";
 import { assistantConversationRouter, assistantPrivacyRouter, feedbackRouter } from "@src/feedback";
 import { appsRouter, gitDeploymentMachineCallbacksRouter, githubRouter } from "@src/git-deployment";
 import { gpuRouter } from "@src/gpu";
@@ -182,5 +184,7 @@ export const openApiHonoHandlers: OpenApiHonoHandler[] = [
   communityTemplatesRouter,
   appsRouter,
   githubRouter,
-  gitDeploymentMachineCallbacksRouter
+  gitDeploymentMachineCallbacksRouter,
+  deploymentFailoverRouter,
+  cloudflareConnectionRouter
 ];

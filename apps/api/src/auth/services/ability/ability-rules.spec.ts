@@ -8,6 +8,7 @@ import { mock } from "vitest-mock-extended";
 
 import { ApiKeys } from "@src/auth/model-schemas";
 import { PaymentMethods, StripeTransactions, UserWallets, WalletSetting } from "@src/billing/model-schemas";
+import { CloudflareConnections } from "@src/cloudflare/model-schemas";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentSettings } from "@src/deployment/model-schemas";
@@ -49,6 +50,7 @@ const ORGANIZATION_SUBJECTS = [
   "WalletSetting",
   "PaymentMethod",
   "StripePayment",
+  "CloudflareConnection",
   ...PROJECT_RESOURCES,
   "ApiKey",
   "OrganizationActivity",
@@ -69,6 +71,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     WalletSetting: MANAGE,
     PaymentMethod: MANAGE,
     StripePayment: MANAGE,
+    CloudflareConnection: MANAGE,
     DeploymentSetting: MANAGE,
     Template: MANAGE,
     Alert: MANAGE,
@@ -90,6 +93,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     WalletSetting: MANAGE,
     PaymentMethod: MANAGE,
     StripePayment: MANAGE,
+    CloudflareConnection: MANAGE,
     DeploymentSetting: MANAGE,
     Template: MANAGE,
     Alert: MANAGE,
@@ -111,6 +115,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     WalletSetting: READ,
     PaymentMethod: NONE,
     StripePayment: NONE,
+    CloudflareConnection: NONE,
     DeploymentSetting: MANAGE,
     Template: MANAGE,
     Alert: MANAGE,
@@ -132,6 +137,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     WalletSetting: MANAGE,
     PaymentMethod: MANAGE,
     StripePayment: MANAGE,
+    CloudflareConnection: NONE,
     DeploymentSetting: NONE,
     Template: NONE,
     Alert: NONE,
@@ -153,6 +159,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     WalletSetting: READ,
     PaymentMethod: NONE,
     StripePayment: NONE,
+    CloudflareConnection: NONE,
     DeploymentSetting: READ,
     Template: READ,
     Alert: READ,
@@ -182,7 +189,8 @@ const SUBJECT_TABLES: Record<string, PgTableWithColumns<any>> = {
   App: Apps,
   ApiKey: ApiKeys,
   OrganizationActivity: OrganizationActivities,
-  ProjectBudget: ProjectBudgets
+  ProjectBudget: ProjectBudgets,
+  CloudflareConnection: CloudflareConnections
 };
 
 describe("ability rules", () => {
@@ -634,7 +642,8 @@ describe("ability rules", () => {
           WalletSetting: NONE,
           PaymentMethod: NONE,
           StripePayment: NONE,
-          ApiKey: NONE
+          ApiKey: NONE,
+          CloudflareConnection: NONE
         });
       });
 

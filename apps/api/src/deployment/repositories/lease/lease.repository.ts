@@ -23,6 +23,16 @@ export interface ActiveLeaseOnProvider {
   providerAddress: string;
 }
 
+export interface LatestLease {
+  owner: string;
+  dseq: string;
+  gseq: number;
+  oseq: number;
+  provider: string;
+  price: { denom: string; amount: string };
+  isClosed: boolean;
+}
+
 export interface ProviderLeaseCount {
   providerAddress: string;
   leaseCount: number;
@@ -93,6 +103,26 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
         )`,
       { type: QueryTypes.SELECT, replacements: { providers } }
     );
+  }
+
+  /** The newest lease of every placement, whether or not it is closed; a closed deployment has none left worth knowing. */
+  async findLatestLeasesOf(deployments: { owner: string; dseq: string }[]): Promise<LatestLease[]> {
+    if (deployments.length === 0) return [];
+
+    const leases = await this.#chainDb.query<Omit<LatestLease, "price"> & { denom: string; amount: string }>(
+      `/* lease:latestOfDeployments */
+      SELECT DISTINCT ON (l."owner", l."dseq", l."gseq")
+        l."owner", l."dseq"::text AS "dseq", l."gseq", l."oseq", l."providerAddress" AS "provider",
+        l."denom", l."price"::text AS "amount", l."closedHeight" IS NOT NULL AS "isClosed"
+      FROM lease l
+      JOIN deployment d ON d."id" = l."deploymentId"
+      WHERE d."closedHeight" IS NULL
+        AND (l."owner", l."dseq"::text) IN (:deployments)
+      ORDER BY l."owner", l."dseq", l."gseq", l."oseq" DESC`,
+      { type: QueryTypes.SELECT, replacements: { deployments: deployments.map(({ owner, dseq }) => [owner, dseq]) } }
+    );
+
+    return leases.map(({ denom, amount, ...lease }) => ({ ...lease, price: { denom, amount } }));
   }
 
   /** The deployments of these owners that hold a live lease on a group asking for a gpu, which is the only set worth reading hardware for. */

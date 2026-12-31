@@ -35,6 +35,9 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** provider-proxy's verdicts on a dial it could not complete or trust, which a manifest sent to the same host would meet too. */
 const UNREACHABLE_DIAL_STATUSES = new Set([400, 495, 502, 503, 504]);
 
+/** Tells provider-proxy's own answer about a failed dial from a 502 of whatever stands in front of it. */
+const PROVIDER_DIAL_FAILED_MARK = "is temporarily unavailable";
+
 const PROVIDER_LEASE_NOT_FOUND_MARK = "no lease for deployment";
 /** The provider validates a pushed manifest against the last deployment update it saw on chain, so this refusal is the provider lagging the chain rather than a bad manifest. */
 const PROVIDER_MANIFEST_VERSION_STALE_MARK = "manifest version validation failed";
@@ -221,11 +224,7 @@ export class ProviderService {
     assert(provider, 404, `Provider ${providerAddress} not found`);
 
     try {
-      await this.providerProxy.request("/version", {
-        method: "GET",
-        providerIdentity: { owner: providerAddress, hostUri: provider.hostUri },
-        timeout: 5_000
-      });
+      await this.#dial(provider);
     } catch (error) {
       if (!(error instanceof AxiosError) || !error.response) throw error;
 
@@ -235,6 +234,23 @@ export class ProviderService {
         });
       }
     }
+  }
+
+  /** Only when the dial itself failed or the provider is no longer registered: trouble on Console's side says nothing about the provider. */
+  async isUnreachable(providerAddress: string): Promise<boolean> {
+    const provider = await this.providerRepository.findActiveByAddress(providerAddress);
+    if (!provider) return true;
+
+    try {
+      await this.#dial(provider);
+      return false;
+    } catch (error) {
+      return error instanceof AxiosError && error.response?.status === 502 && String(error.response.data).includes(PROVIDER_DIAL_FAILED_MARK);
+    }
+  }
+
+  async #dial({ owner, hostUri }: Pick<Provider, "owner" | "hostUri">): Promise<void> {
+    await this.providerProxy.request("/version", { method: "GET", providerIdentity: { owner, hostUri }, timeout: 5_000 });
   }
 
   async getProviderList(trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderList[]> {

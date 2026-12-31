@@ -1088,6 +1088,62 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    getDeploymentFailover: {
+      path: "/v1/deployments/{dseq}/failover",
+      method: "get",
+      operationId: "getDeploymentFailover",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    updateDeploymentFailover: {
+      path: "/v1/deployments/{dseq}/failover",
+      method: "put",
+      operationId: "updateDeploymentFailover",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: true
+    },
+    listDeploymentFailoverMoves: {
+      path: "/v1/deployments/{dseq}/failover/moves",
+      method: "get",
+      operationId: "listDeploymentFailoverMoves",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    createDeploymentFailoverMove: {
+      path: "/v1/deployments/{dseq}/failover/moves",
+      method: "post",
+      operationId: "createDeploymentFailoverMove",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: true
+    },
+    getCloudflareConnection: {
+      path: "/v1/cloudflare-connection",
+      method: "get",
+      operationId: "getCloudflareConnection",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    updateCloudflareConnection: {
+      path: "/v1/cloudflare-connection",
+      method: "put",
+      operationId: "updateCloudflareConnection",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteCloudflareConnection: {
+      path: "/v1/cloudflare-connection",
+      method: "delete",
+      operationId: "deleteCloudflareConnection",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
     listReservations: { path: "/v1/reservations", method: "get", operationId: "listReservations", pathParams: [], queryParams: [], hasBody: false },
     listReservationInvoices: {
       path: "/v1/reservations/invoices",
