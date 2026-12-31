@@ -145,6 +145,11 @@ const RATE_LIMIT_MESSAGE = "You reached the limit of 60 saved versions per hour.
 
 const RATE_LIMIT_REFUSAL = new ApiError(429, { code: "template_rate_limited", message: RATE_LIMIT_MESSAGE }, "POST → 429");
 
+const QUOTA_MESSAGE =
+  "Your organization reached its limit of 200 saved template versions. Delete templates you no longer need, or add credits to raise the limit to 10,000.";
+
+const QUOTA_REFUSAL = new ApiError(403, { code: "template_quota_reached", message: QUOTA_MESSAGE }, "POST → 403");
+
 const NEW_INTENT: DeploymentIntent = { templateMode: "new", draftId: "draft-1", sdlStrategy: "edit", bidStrategy: "select", vm: false, exampleImage: false };
 
 describe(ConfigureTemplateForm.name, () => {
@@ -555,6 +560,27 @@ describe(ConfigureTemplateForm.name, () => {
     render(enqueueSnackbar.mock.calls[0][0] as ReactElement);
     expect(screen.getByText("Couldn't save the template")).toBeInTheDocument();
     expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it("shows the server's wording when a new version finds the organization keeps all the versions it may", async () => {
+    const { enqueueSnackbar, router } = setup({ template: { version: 4 }, saveError: QUOTA_REFUSAL });
+
+    await saveAChangedVersion();
+
+    expect(router.push).not.toHaveBeenCalled();
+    render(enqueueSnackbar.mock.calls[0][0] as ReactElement);
+    expect(screen.getByText("Couldn't save the template")).toBeInTheDocument();
+    expect(screen.getByText(QUOTA_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("shows the server's wording when a new template finds the organization keeps all the templates it may", async () => {
+    const { enqueueSnackbar, router } = setup({ intent: NEW_INTENT, saveError: QUOTA_REFUSAL });
+
+    await saveANewTemplate();
+
+    expect(router.push).not.toHaveBeenCalled();
+    render(enqueueSnackbar.mock.calls[0][0] as ReactElement);
+    expect(screen.getByText(QUOTA_MESSAGE)).toBeInTheDocument();
   });
 
   it("shows the server's wording when a fork runs into a rate limit", async () => {

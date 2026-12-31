@@ -38,7 +38,7 @@ describe(TemplateReportService.name, () => {
       reason: "malware_or_miner",
       details: "It downloads a miner."
     });
-    expect(steps).toEqual(["findReadable", "findPubliclyReadable", "findActiveMembership", "begin", "assertWithinLimits", "fileUnlessReported", "end"]);
+    expect(steps).toEqual(["findReadable", "findPubliclyReadable", "findActiveMembership", "begin", "recordWithinLimits", "fileUnlessReported", "end"]);
   });
 
   it.each([undefined, ""])("files a report whose details are %j without details", async details => {
@@ -54,7 +54,7 @@ describe(TemplateReportService.name, () => {
 
     await service.report(template.id, { reason: "spam" });
 
-    expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("report", { userId: reporter.id, organizationId });
+    expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("report", { userId: reporter.id, organizationId });
   });
 
   it("refuses a caller acting for no organization", async () => {
@@ -158,8 +158,8 @@ describe(TemplateReportService.name, () => {
       return input.isPublisherMember ? mock<MembershipWithProjectAccess>() : undefined;
     });
     const templateRateLimiterService = mock<TemplateRateLimiterService>();
-    templateRateLimiterService.assertWithinLimits.mockImplementation(async () => {
-      steps.push("assertWithinLimits");
+    templateRateLimiterService.recordWithinLimits.mockImplementation(async () => {
+      steps.push("recordWithinLimits");
       if (input.rateLimitError) throw input.rateLimitError;
     });
     const templateReportRepository = mock<TemplateReportRepository>();

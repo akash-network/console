@@ -23,6 +23,10 @@ import type { TransactionReportingService } from "@src/billing/services/transact
 import type { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import type { WalletSettingService } from "@src/billing/services/wallet-settings/wallet-settings.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { UserRepository } from "@src/user/repositories";
+import type { AccountStatusService } from "@src/user/services/account-status/account-status.service";
+import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
+import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { StripeController } from "./stripe.controller";
 
 import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
@@ -91,6 +95,34 @@ describe(StripeController.name, () => {
       expect(result).toEqual({ data: { clientSecret } });
     });
 
+    it("screens the payer for access from a sanctioned region at checkout", async () => {
+      const { controller, stripe, customerService, sanctionedRegionScreeningService, user } = setup();
+      customerService.getStripeCustomerId.mockResolvedValue(user.stripeCustomerId!);
+      stripe.createSetupIntent.mockResolvedValue(mock<Stripe.Response<Stripe.SetupIntent>>({ client_secret: faker.string.alphanumeric(32) }));
+
+      await controller.createSetupIntent({ cardOnly: true });
+
+      expect(sanctionedRegionScreeningService.screen).toHaveBeenCalledWith(user, "checkout");
+    });
+
+    it("refuses the setup intent of an active account its sanctioned-region screening suspends at checkout", async () => {
+      const { controller, stripe, customerService, sanctionedRegionScreeningService } = setup();
+      sanctionedRegionScreeningService.screen.mockImplementation(async user => ({ ...user, accountStatus: "suspended" }));
+
+      await expect(controller.createSetupIntent({ cardOnly: true })).rejects.toMatchObject({ status: 403, errorCode: "account_suspended" });
+      expect(customerService.getStripeCustomerId).not.toHaveBeenCalled();
+      expect(stripe.createSetupIntent).not.toHaveBeenCalled();
+    });
+
+    it("still creates a setup intent for an account that was already suspended before checkout", async () => {
+      const user = createUser({ accountStatus: "suspended" });
+      const { controller, stripe, customerService } = setup({ payer: { user, organizationId: faker.string.uuid(), stripeCustomerId: user.stripeCustomerId! } });
+      customerService.getStripeCustomerId.mockResolvedValue(user.stripeCustomerId!);
+      stripe.createSetupIntent.mockResolvedValue(mock<Stripe.Response<Stripe.SetupIntent>>({ client_secret: "secret" }));
+
+      expect(await controller.createSetupIntent({ cardOnly: true })).toEqual({ data: { clientSecret: "secret" } });
+    });
+
     it("passes isFreeTrial false when user wallet is not trialing", async () => {
       const { controller, stripe, customerService, userWalletRepository, user } = setup();
       const clientSecret = faker.string.alphanumeric(32);
@@ -117,6 +149,17 @@ describe(StripeController.name, () => {
 
       expect(stripe.createSetupIntent).toHaveBeenCalledWith(user.stripeCustomerId, { isFreeTrial: true, isCardOnly: false });
       expect(result).toEqual({ data: { clientSecret } });
+    });
+
+    it("creates no setup intent while the payer's payments are paused", async () => {
+      const { controller, stripe, customerService, paymentRefusalService, user } = setup();
+      customerService.getStripeCustomerId.mockResolvedValue(user.stripeCustomerId!);
+      const pausedError = createError(429, "Too many payments were refused in a short time. Please try again later.");
+      paymentRefusalService.assertMayAddPaymentMethod.mockRejectedValue(pausedError);
+
+      await expect(controller.createSetupIntent({ cardOnly: false })).rejects.toBe(pausedError);
+      expect(paymentRefusalService.assertMayAddPaymentMethod).toHaveBeenCalledWith(user.stripeCustomerId);
+      expect(stripe.createSetupIntent).not.toHaveBeenCalled();
     });
 
     it("asks for a card-only setup intent when the caller wants a card only", async () => {
@@ -487,6 +530,7 @@ describe(StripeController.name, () => {
     const paymentRefusalService = mock<PaymentRefusalService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
+    const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
     const controller = new StripeController(
       stripe,
       stripeTransaction,
@@ -503,6 +547,8 @@ describe(StripeController.name, () => {
       autoReloadPauseService,
       payerService,
       paymentRefusalService,
+      sanctionedRegionScreeningService,
+      new AccountStatusGuard(mock<UserRepository>(), mock<AccountStatusService>({ findUserReasonOf: vi.fn().mockResolvedValue(null) })),
       createLogger
     );
     container.register(AuthService, { useValue: authService });
@@ -526,7 +572,8 @@ describe(StripeController.name, () => {
       payerService,
       paymentRefusalService,
       payer,
-      user
+      user,
+      sanctionedRegionScreeningService
     };
   }
 });

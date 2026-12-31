@@ -100,6 +100,8 @@ export type ListedTemplateVersion = TemplateVersionSummary & { deploys: number }
 
 export type UserTemplateListQuery = { visibility?: TemplateVisibility; projectId?: string };
 
+export type TemplateVersionSource = { templateId: string; title: string; version: number };
+
 export const MAX_LISTED_USER_TEMPLATES = 200;
 
 const VERSION_NOT_FOUND = "Template version not found";
@@ -237,6 +239,16 @@ export class MarketplaceTemplateService {
     assert(template && (template.currentVersionId === version.id || this.#hasUpdateRule(template)), 404, VERSION_NOT_FOUND);
 
     return { templateId: template.id, versionId: version.id };
+  }
+
+  /** Names the template only to a caller who can read it, so a deployment seen more widely than its template does not reveal it. */
+  async findSourceOfVersion(versionId: string): Promise<TemplateVersionSource | undefined> {
+    const version = await this.templateVersionRepository.findById(versionId);
+    if (!version) return undefined;
+
+    const template = await this.#findReadableOrNone(version.templateId);
+
+    return template && { templateId: template.id, title: template.title, version: version.version };
   }
 
   /** Answers 404 rather than 403 for a template the caller may not read, so its existence does not leak, and 410 for a removed one that was once public. */

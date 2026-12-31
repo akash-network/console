@@ -4,6 +4,8 @@ import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { FittingProvider, ReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import type { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { defaultPlacement, defaultService, SSH_VM_IMAGES } from "@src/utils/sdl/data";
@@ -12,6 +14,7 @@ import type { AvailabilityPane } from "../AvailabilityPane/AvailabilityPane";
 import type { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
 import { useImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { MarketplacePane } from "../MarketplacePane/MarketplacePane";
+import { useUnhostableConfiguration } from "../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import type { DeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow, DeploymentFlowActions } from "../useDeploymentFlow/useDeploymentFlow";
@@ -133,6 +136,56 @@ describe(ConfigureWorkspace.name, () => {
       expect(dependencies.LockedDeploymentRail).not.toHaveBeenCalled();
     });
 
+    it("shows the reservation's providers instead of the network availability when deploying on a reservation", () => {
+      const reservedProviderPick = mock<ReservedProviderPick>();
+      const { dependencies, reservationPaneProps } = setup({ reservedProviderPick, incompletePlacementId: "p1", blockedReason: "Held" });
+
+      expect(dependencies.AvailabilityPane).not.toHaveBeenCalled();
+      expect(reservationPaneProps()).toMatchObject({ pick: reservedProviderPick, isReady: false, isDeployDisabled: false, blockedReason: "Held" });
+    });
+
+    it("disables the reservation deploy while screening finds no provider for a placement", () => {
+      const { reservationPaneProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>(), hasPlacementWithoutProviders: true });
+
+      expect(reservationPaneProps().isDeployDisabled).toBe(true);
+    });
+
+    it("disables the mobile deploy like the pane's while no reserved provider is picked", () => {
+      const { sheetBarProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>({ picked: undefined }) });
+
+      expect(sheetBarProps().isChooseProviderDisabled).toBe(true);
+    });
+
+    it("keeps the mobile deploy enabled once a reserved provider is picked", () => {
+      const { sheetBarProps } = setup({ reservedProviderPick: mock<ReservedProviderPick>({ picked: mock<FittingProvider>() }) });
+
+      expect(sheetBarProps().isChooseProviderDisabled).toBe(false);
+    });
+
+    it("offers the way to add the SSH key on the reservation pane once its deploy is held for one", () => {
+      const { reservationPaneProps, sshKeyStepProps } = setup({ vmSshPubKey: "", reservedProviderPick: mock<ReservedProviderPick>() });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => reservationPaneProps().onDeploy());
+      act(() => sshKeyStepProps().onDismiss());
+
+      expect(reservationPaneProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+      expect(reservationPaneProps().blockedAction?.label).toBe("Add SSH key");
+    });
+
+    it("renders the notice that warns when the reservation in the link can't be used", () => {
+      const { dependencies } = setup({});
+
+      expect(dependencies.ReservationUnavailableNotice).toHaveBeenCalled();
+    });
+
+    it("requests bids through the normal flow when deploying on a reservation", () => {
+      const { reservationPaneProps, requestQuotes } = setup({ reservedProviderPick: mock<ReservedProviderPick>() });
+
+      act(() => reservationPaneProps().onDeploy());
+
+      expect(requestQuotes).toHaveBeenCalled();
+    });
+
     it("tells the availability panel once screening finds no provider for one of the placements", () => {
       const { availabilityProps, useHasPlacementWithoutProviders } = setup({ hasPlacementWithoutProviders: true });
 
@@ -141,6 +194,21 @@ describe(ConfigureWorkspace.name, () => {
         expect.objectContaining({ id: "p1", name: "placement-1" }),
         expect.objectContaining({ id: "p2", name: "gpu-pool", regions: ["us-west", "eu-west"] })
       ]);
+    });
+
+    it.each([true, false])("tells the editor whether a placement is without providers: %s", hasPlacementWithoutProviders => {
+      setup({ hasPlacementWithoutProviders });
+
+      expect(screen.getByLabelText("unhostable")).toHaveTextContent(String(hasPlacementWithoutProviders));
+    });
+
+    it("opens the quote request when the hardware is requested from the editor", async () => {
+      const { analyticsService, dependencies } = setup({ hasPlacementWithoutProviders: true });
+
+      await userEvent.click(screen.getByRole("button", { name: "Request hardware from the editor" }));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "trial_gpu_prompt" });
+      expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "no_fit" }), expect.anything());
     });
 
     it("lets the availability panel offer the provider choice while every placement has a provider", () => {
@@ -297,6 +365,16 @@ describe(ConfigureWorkspace.name, () => {
         expect.anything()
       );
       expect(dependencies.ResetConfigurationButton).toHaveBeenCalledWith(expect.objectContaining({ disabled: false, onReset }), expect.anything());
+    });
+
+    it("offers saving the live configuration as a template in the editor toolbar", () => {
+      const { dependencies, editorProps } = setup({});
+      render(editorProps().toolbar as ReactElement);
+
+      expect(dependencies.SaveAsTemplateButton).toHaveBeenCalledWith(
+        expect.objectContaining({ sdl: "live-sdl", deploymentName: "shown-name", disabled: false }),
+        expect.anything()
+      );
     });
 
     it("screens every placement so the picker has each placement's providers once screening pauses", () => {
@@ -832,9 +910,27 @@ describe(ConfigureWorkspace.name, () => {
     expect(dependencies.SdlPreviewPane).toHaveBeenCalledWith(expect.objectContaining({ sdl: "preview-sdl" }), expect.anything());
   });
 
+  it("marks in the marketplace both what the onboarding deploy handed over and what it recommended itself", () => {
+    const { marketplaceProps } = setup({
+      phase: "quoting",
+      recommendedBidIds: ["bid-handed"],
+      recommendedPicks: { p2: "bid-second", "another-placement": "bid-other" }
+    });
+
+    expect(marketplaceProps().recommendedBidIds).toEqual(["bid-handed", "bid-second", "bid-other"]);
+    expect(marketplaceProps().cheapestRecommendedBidId).toBe("bid-second");
+    expect((marketplaceProps().chips as ReactElement<{ recommendedBidIds: string[] }>).props.recommendedBidIds).toEqual([
+      "bid-handed",
+      "bid-second",
+      "bid-other"
+    ]);
+  });
+
   function setup(input: {
     phase?: DeploymentFlow["phase"];
     selections?: Record<string, string>;
+    recommendedBidIds?: string[];
+    recommendedPicks?: Record<string, string>;
     allPlacementsHaveBids?: boolean;
     cost?: DeploymentCost | null;
     expired?: boolean;
@@ -852,6 +948,7 @@ describe(ConfigureWorkspace.name, () => {
     editorHeader?: ReactNode;
     blockedReason?: string;
     onBlockedAttempt?: () => void;
+    reservedProviderPick?: ReservedProviderPick;
   }) {
     const first = { ...defaultPlacement({ name: "placement-1" }), id: "p1", regions: [] };
     const second = { ...defaultPlacement({ name: "gpu-pool" }), id: "p2", regions: ["us-west", "eu-west"] };
@@ -906,6 +1003,7 @@ describe(ConfigureWorkspace.name, () => {
       }),
       useScreenedProviders,
       useHasPlacementWithoutProviders,
+      useReservedProviderPick: () => input.reservedProviderPick ?? null,
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService })
     });
     const flowIn = (phase: DeploymentFlow["phase"]) => {
@@ -918,6 +1016,8 @@ describe(ConfigureWorkspace.name, () => {
         deployError: undefined,
         noBidsReceived: input.noBidsReceived ?? false,
         bids: Array.from({ length: input.bidCount ?? 0 }, () => mock<DeploymentFlow["bids"][number]>()),
+        recommendedBidIds: input.recommendedBidIds ?? [],
+        recommendedPicks: input.recommendedPicks ?? {},
         actions: mock<DeploymentFlowActions>({ cancelAndEdit })
       });
       flow.selections = input.selections ?? {};
@@ -979,6 +1079,7 @@ describe(ConfigureWorkspace.name, () => {
         rendered.rerender(workspace(flowIn(next.phase), next.blockedReason ?? input.blockedReason)),
       headerProps: () => dependencies.ConfigureWorkspaceHeader.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureWorkspaceHeader>,
       editorProps: () => dependencies.ConfigureEditor.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureEditor>,
+      reservationPaneProps: () => dependencies.ReservationProvidersPane.mock.calls.at(-1)?.[0] as ComponentProps<typeof ReservationProvidersPane>,
       availabilityProps: () => dependencies.AvailabilityPane.mock.calls.at(-1)?.[0] as ComponentProps<typeof AvailabilityPane>,
       sheetBarProps: () => dependencies.ProvidersSheetBar.mock.calls.at(-1)?.[0] as ComponentProps<typeof ProvidersSheetBar>,
       sshKeyStepProps: () => dependencies.SshKeyStepDialog.mock.calls.at(-1)?.[0] as ComponentProps<typeof SshKeyStepDialog>,
@@ -1006,12 +1107,17 @@ describe(ConfigureWorkspace.name, () => {
 
   function ConfigureEditorStub() {
     const { cue, onCueFollowed } = useImageFieldCue();
+    const { isUnhostable, onRequestHardware } = useUnhostableConfiguration();
     return (
       <div>
         <span>editor</span>
         <output aria-label="image field cue">{cue ? `${cue.serviceId}:${cue.reason}` : "none"}</output>
         <button type="button" onClick={onCueFollowed}>
           Follow image field cue
+        </button>
+        <output aria-label="unhostable">{String(isUnhostable)}</output>
+        <button type="button" onClick={onRequestHardware}>
+          Request hardware from the editor
         </button>
       </div>
     );

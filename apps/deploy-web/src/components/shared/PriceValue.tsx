@@ -13,10 +13,15 @@ type Props = {
   showLt?: boolean;
   children?: ReactNode;
   className?: string;
+  dependencies?: typeof DEPENDENCIES;
 };
 
-export const PriceValue: React.FunctionComponent<Props> = ({ denom, value, showLt, className }) => {
-  const { isLoaded, getPriceForDenom } = usePricing();
+export const DEPENDENCIES = {
+  usePricing
+};
+
+export const PriceValue: React.FunctionComponent<Props> = ({ denom, value, showLt, className, dependencies: d = DEPENDENCIES }) => {
+  const { isLoaded, getPriceForDenom } = d.usePricing();
   const price = getPriceForDenom(denom);
   const _value = (typeof value === "string" ? parseFloat(value) : value) * price;
   const computedValue = _value > 0 ? ceilDecimal(_value) : 0;
@@ -24,7 +29,7 @@ export const PriceValue: React.FunctionComponent<Props> = ({ denom, value, showL
 
   return (
     <span className={cn("inline-flex items-center", className)}>
-      {!isLoaded && <Spinner size="small" />}
+      {!price && !isLoaded && <Spinner size="small" />}
       {showLt && !!price && _value !== computedValue && "< "}
       {!!price && <UsdRateValue value={displayedValue} />}
     </span>

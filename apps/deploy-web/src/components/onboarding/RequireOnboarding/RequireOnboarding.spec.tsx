@@ -130,6 +130,32 @@ describe(RequireOnboarding.name, () => {
     expect(replace).toHaveBeenCalledWith("/deployments");
   });
 
+  it.each([
+    { path: "/onboarding?intent=tools", landing: "/projects?intent=tools" },
+    { path: "/onboarding?intent=app", landing: "/" },
+    { path: "/onboarding", landing: "/" }
+  ])("sends a user who skips from $path to $landing", ({ path, landing }) => {
+    const { replace, rerender } = setup({ address: "akash1", hasWallet: true, leases: 0, path });
+    expect(replace).not.toHaveBeenCalled();
+
+    rerender({ onboardingSkippedAt: SKIPPED_AT });
+
+    expect(replace).toHaveBeenCalledWith(landing);
+  });
+
+  it("sends a tools user who skips to the page they came from when there is one", () => {
+    const { replace } = setup({
+      address: "akash1",
+      hasWallet: true,
+      leases: 0,
+      path: "/onboarding?intent=tools",
+      returnTo: "/members",
+      onboardingSkippedAt: SKIPPED_AT
+    });
+
+    expect(replace).toHaveBeenCalledWith("/members");
+  });
+
   it("renders a skipped user immediately on an app route without waiting for leases", () => {
     const { replace } = setup({ address: "akash1", hasWallet: true, leasesLoading: true, path: "/deployments", onboardingSkippedAt: SKIPPED_AT });
     expect(screen.getByText("child")).toBeInTheDocument();
@@ -246,7 +272,8 @@ describe(RequireOnboarding.name, () => {
         useLeaseExistenceQuery,
         useActiveOrganization,
         useIsOnboarded: () => useIsOnboarded({ useUser, useWallet, useLeaseExistenceQuery, useActiveOrganization }),
-        useReturnTo: (() => mock<ReturnType<typeof DEPENDENCIES.useReturnTo>>({ returnTo: props.returnTo ?? "/" })) as typeof DEPENDENCIES.useReturnTo,
+        useReturnTo: ((options?: { defaultReturnTo?: string }) =>
+          mock<ReturnType<typeof DEPENDENCIES.useReturnTo>>({ returnTo: props.returnTo ?? options?.defaultReturnTo })) as typeof DEPENDENCIES.useReturnTo,
         useRouter: (() =>
           mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ asPath: props.path, pathname: props.path, replace })) as typeof DEPENDENCIES.useRouter
       };

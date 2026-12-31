@@ -111,14 +111,37 @@ describe("BillingActionsProvider", () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
   });
 
-  function setup(input: { setupIntent?: { clientSecret: string }; theme?: string; isError?: boolean; onSuccess?: () => void } = {}) {
+  it("asks to try again when the setup intent failed for any other reason", () => {
+    const { toast } = setup({ isError: true, error: { response: { data: { code: "internal_server_error", message: "Internal Server Error" } } } });
+
+    fireEvent.click(screen.getByText("open"));
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Please try again." }));
+  });
+
+  it("says why instead of asking to try again while payments are paused", () => {
+    const message = "Too many payments were refused in a short time. Please try again later.";
+    const { toast } = setup({ isError: true, error: { response: { data: { code: "payments_paused", message } } } });
+
+    fireEvent.click(screen.getByText("open"));
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: message }));
+  });
+
+  function setup(input: { setupIntent?: { clientSecret: string }; theme?: string; isError?: boolean; error?: object; onSuccess?: () => void } = {}) {
     const createSetupIntent = vi.fn();
     const resetSetupIntent = vi.fn();
     const refresh = vi.fn().mockResolvedValue(undefined);
     const toast = vi.fn();
 
     const setupIntentMutation = input.isError
-      ? mock<ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>>({ mutate: createSetupIntent, reset: resetSetupIntent, isError: true, data: undefined })
+      ? mock<ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>>({
+          mutate: createSetupIntent,
+          reset: resetSetupIntent,
+          isError: true,
+          error: (input.error ?? new Error("network")) as Error,
+          data: undefined
+        })
       : mock<ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>>({
           mutate: createSetupIntent,
           reset: resetSetupIntent,

@@ -8,8 +8,10 @@ import {
   FairUsePolicyContent
 } from "@src/components/fair-use-policy/FairUsePolicyContent/FairUsePolicyContent";
 import { OnboardingHeader } from "@src/components/layout/OnboardingHeader/OnboardingHeader";
+import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
+import { useIsTrialUnavailable } from "@src/hooks/useIsTrialUnavailable/useIsTrialUnavailable";
 
-export const DEPENDENCIES = { OnboardingHeader };
+export const DEPENDENCIES = { OnboardingHeader, useIsOutOfDeployCredit, useIsTrialUnavailable };
 
 type Props = {
   onAccept: () => void;
@@ -19,8 +21,14 @@ type Props = {
 
 const TITLE_ID = "fair-use-policy-title";
 
+const FREE_DEPLOYMENT_TITLE = "Review and accept our Fair Use Policy to deploy your first app for free";
+
 /** The onboarding-flow presentation of the policy prompt: a page of its own rather than a modal over an empty page. */
 export function FairUsePolicyStep({ onAccept, isAccepting, dependencies: d = DEPENDENCIES }: Props) {
+  const isOutOfCredit = d.useIsOutOfDeployCredit();
+  const isTrialUnavailable = d.useIsTrialUnavailable();
+  const needsCreditsToDeploy = isOutOfCredit || isTrialUnavailable;
+
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <d.OnboardingHeader />
@@ -34,7 +42,7 @@ export function FairUsePolicyStep({ onAccept, isAccepting, dependencies: d = DEP
               </span>
 
               <h1 id={TITLE_ID} className="text-balance text-[22px] font-semibold leading-[29px] tracking-tight">
-                {FAIR_USE_POLICY_TITLE}
+                {needsCreditsToDeploy ? FAIR_USE_POLICY_TITLE : FREE_DEPLOYMENT_TITLE}
               </h1>
 
               <div className="mt-2.5">

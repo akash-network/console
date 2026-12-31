@@ -1,0 +1,1 @@
+ALTER TABLE "cosmos"."proposals" ADD COLUMN "live_tally" jsonb;

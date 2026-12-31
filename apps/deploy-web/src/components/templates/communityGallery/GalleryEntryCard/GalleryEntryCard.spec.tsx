@@ -2,7 +2,7 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 
 import type { GalleryEntry } from "@src/components/templates/communityGallery/galleryEntries";
-import { COMMUNITY_CARD_NOTE, GalleryEntryCard, galleryEntryHref } from "./GalleryEntryCard";
+import { COMMUNITY_CARD_NOTE, GalleryEntryCard, galleryEntryHref, OFFICIAL_TEMPLATE_MARK_LABEL } from "./GalleryEntryCard";
 
 import { render, screen, within } from "@testing-library/react";
 import { buildGalleryEntry } from "@tests/seeders/communityTemplate";
@@ -70,15 +70,41 @@ describe(GalleryEntryCard.name, () => {
     setup({ entry: { isOfficial: false } });
 
     expect(screen.getByText(COMMUNITY_CARD_NOTE)).toBeInTheDocument();
-    expect(screen.queryByText("Official")).not.toBeInTheDocument();
   });
 
-  it("shows Official instead of the community note on a template staff promoted", () => {
+  it("shows neither an Official pill nor the community note on a template staff promoted", () => {
     setup({ entry: { isOfficial: true, scores: { popular: null, trending: null, isTrending: true } } });
 
-    expect(screen.getByText("Official")).toBeInTheDocument();
+    expect(screen.queryByText("Official")).not.toBeInTheDocument();
     expect(screen.queryByText(COMMUNITY_CARD_NOTE)).not.toBeInTheDocument();
     expect(screen.queryByText("Trending")).not.toBeInTheDocument();
+  });
+
+  it("marks an official template with a check by its title when its publisher is not verified", () => {
+    setup({ entry: { isOfficial: true, publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: false } } });
+
+    expect(screen.getByRole("img", { name: OFFICIAL_TEMPLATE_MARK_LABEL })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Verified by Akash" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the only check on the publisher when an official template's publisher is verified", () => {
+    setup({ entry: { isOfficial: true, publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: true } } });
+
+    expect(screen.getByRole("img", { name: "Verified by Akash" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: OFFICIAL_TEMPLATE_MARK_LABEL })).not.toBeInTheDocument();
+  });
+
+  it("does not mark a community template from an unverified publisher as official", () => {
+    setup({ entry: { isOfficial: false, publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: false } } });
+
+    expect(screen.queryByRole("img", { name: OFFICIAL_TEMPLATE_MARK_LABEL })).not.toBeInTheDocument();
+  });
+
+  it("leaves the only check on Akash Network on an awesome-akash template", () => {
+    setup({ entry: { origin: "awesome-akash", isOfficial: true, publisher: null } });
+
+    expect(screen.getByRole("img", { name: "Verified by Akash" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: OFFICIAL_TEMPLATE_MARK_LABEL })).not.toBeInTheDocument();
   });
 
   it("names Akash Network and awesome-akash on an awesome-akash template", () => {
@@ -108,7 +134,7 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows versions, forks and deploys, shortening large numbers", () => {
-    setup({ entry: { versionCount: 4, usage: { deploys: 1284, stillUpAfter24h: null, forks: 37 } } });
+    setup({ entry: { versionCount: 4, usage: { deploys: 1284, stillUpAfter24h: null, stillUpAfter7d: null, forks: 37 } } });
 
     const usage = screen.getByRole("list", { name: "Usage" });
     expect(within(usage).getByTitle("Versions")).toHaveTextContent("Versions: 4");
@@ -117,7 +143,7 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows nothing rather than zero for forks and deploys nobody made", () => {
-    setup({ entry: { versionCount: 1, usage: { deploys: 0, stillUpAfter24h: null, forks: 0 } } });
+    setup({ entry: { versionCount: 1, usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } } });
 
     const usage = screen.getByRole("list", { name: "Usage" });
     expect(within(usage).queryByTitle("Forks")).not.toBeInTheDocument();
@@ -126,23 +152,33 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows a single fork and a single deploy", () => {
-    setup({ entry: { usage: { deploys: 1, stillUpAfter24h: null, forks: 1 } } });
+    setup({ entry: { usage: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, forks: 1 } } });
 
     expect(screen.getByTitle("Forks")).toHaveTextContent("Forks: 1");
     expect(screen.getByTitle("Deploys")).toHaveTextContent("Deploys: 1");
   });
 
   it("shows the share still up after 24 h, rounded, and hides it without enough data", () => {
-    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, forks: 0 } } });
+    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: null, forks: 0 } } });
     expect(screen.getByText("· 94% still up after 24 h")).toBeInTheDocument();
     unmount();
 
-    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: null, forks: 0 } } });
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } } });
     expect(screen.queryByText(/still up after 24 h/)).not.toBeInTheDocument();
   });
 
+  it("shows the share still up after 7 days next to the 24 h one, and hides it without enough data", () => {
+    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: 0.614, forks: 0 } } });
+    expect(screen.getByText("· 94% still up after 24 h")).toBeInTheDocument();
+    expect(screen.getByText("· 61% still up after 7 days")).toBeInTheDocument();
+    unmount();
+
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: null, forks: 0 } } });
+    expect(screen.queryByText(/still up after 7 days/)).not.toBeInTheDocument();
+  });
+
   it("shows a share of zero still up, which is data", () => {
-    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0, forks: 0 } } });
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0, stillUpAfter7d: null, forks: 0 } } });
 
     expect(screen.getByText("· 0% still up after 24 h")).toBeInTheDocument();
   });

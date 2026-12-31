@@ -5,6 +5,9 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
+import type { ReservationContext } from "@src/billing/services/reservation-context/reservation-context.resolver";
+import type { ApiPgDatabase } from "@src/core";
+import { POSTGRES_DB, resolveTable } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { OrganizationContext } from "@src/organization/types/organization-context";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
@@ -12,6 +15,7 @@ import { UserWalletRepository } from "./user-wallet.repository";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
+import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedPersonalOrganizationOf } from "@test/seeders/db/user-with-wallet.seeder";
 import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
 
@@ -61,6 +65,19 @@ describe(UserWalletRepository.name, () => {
 
       expect(first?.activatedAt).toBeInstanceOf(Date);
       expect(second?.activatedAt).toBeInstanceOf(Date);
+    });
+
+    it("activates a reservation's wallet only when asked to include reservation wallets", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { userWalletRepository } = await setup();
+      const { wallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id });
+
+      const hidden = await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
+      const claimed = await userWalletRepository.withReservationWallets().claimActivation(wallet.id, { endTrial: false });
+
+      expect(hidden).toBeUndefined();
+      expect(claimed?.activatedAt).toBeInstanceOf(Date);
     });
 
     it("takes a wallet it activates off the trial without recording a trial end", async () => {
@@ -453,6 +470,49 @@ describe(UserWalletRepository.name, () => {
 
       expect(found).toMatchObject({ id: wallet.id, userId: user.id, organizationId: personal.id });
     });
+
+    it("finds the reservation's wallet when the request deploys on the team's reservation", async () => {
+      const { userWalletRepository, organization, owner, reservation, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+
+      const found = await inOrganization(
+        {
+          user: owner,
+          organizationId: organization.id,
+          organizationType: "team",
+          reservation: { reservationId: reservation.id, walletId: reservationWallet.id }
+        },
+        () => userWalletRepository.findOneUsedBy(owner.id)
+      );
+
+      expect(found).toMatchObject({ id: reservationWallet.id, reservationId: reservation.id });
+    });
+
+    it("still finds the team's on-demand wallet when the request names no reservation", async () => {
+      const { userWalletRepository, organization, owner, onDemandWallet } = await setupReservationWallet({ onDemandFirst: true });
+
+      const found = await inOrganization({ user: owner, organizationId: organization.id, organizationType: "team" }, () =>
+        userWalletRepository.findOneUsedBy(owner.id)
+      );
+
+      expect(found).toMatchObject({ id: onDemandWallet!.id, reservationId: null });
+    });
+
+    it("finds no reservation wallet for another user than the one the request is authenticated as", async () => {
+      const { userWalletRepository, organization, owner, reservation, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+      const { user: otherUser } = await setup();
+
+      const found = await inOrganization(
+        {
+          user: owner,
+          organizationId: organization.id,
+          organizationType: "team",
+          reservation: { reservationId: reservation.id, walletId: reservationWallet.id }
+        },
+        () => userWalletRepository.findOneUsedBy(otherUser.id)
+      );
+
+      expect(found).toBeUndefined();
+    });
   });
 
   describe("getOrCreateForOrganization", () => {
@@ -465,6 +525,107 @@ describe(UserWalletRepository.name, () => {
 
       expect(first).toMatchObject({ isNew: true, wallet: { userId: null, organizationId: organization.id, createdByUserId: user.id, isTrialing: false } });
       expect(second).toEqual({ isNew: false, wallet: first.wallet });
+    });
+
+    it("creates the organization's wallet exactly once across concurrent attempts", async () => {
+      const { userWalletRepository } = await setup();
+      const { organization, user } = await seedOrganizationWithOwner();
+
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: user.id }))
+      );
+
+      expect(results.filter(result => result.isNew)).toHaveLength(1);
+      expect(new Set(results.map(result => result.wallet.id)).size).toBe(1);
+    });
+  });
+
+  describe("when a team also holds a reservation's wallet", () => {
+    it("keeps finding the team's on-demand wallet by organization and as the wallet its members use", async () => {
+      const { userWalletRepository, onDemandWallet, organization, owner } = await setupReservationWallet({ onDemandFirst: true });
+
+      await expect(userWalletRepository.findOneByOrganizationId(organization.id)).resolves.toMatchObject({ id: onDemandWallet!.id, reservationId: null });
+      await expect(
+        inOrganization({ user: owner, organizationId: organization.id, organizationType: "team" }, () => userWalletRepository.findOneUsedBy(owner.id))
+      ).resolves.toMatchObject({ id: onDemandWallet!.id });
+      await expect(userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: owner.id })).resolves.toEqual({
+        isNew: false,
+        wallet: onDemandWallet
+      });
+    });
+
+    it("creates the team's on-demand wallet beside a reservation's wallet created first", async () => {
+      const { userWalletRepository, reservationWallet, organization, owner } = await setupReservationWallet({ onDemandFirst: false });
+
+      const created = await userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: owner.id });
+
+      expect(created).toMatchObject({ isNew: true, wallet: { organizationId: organization.id, reservationId: null } });
+      expect(created.wallet.id).not.toBe(reservationWallet.id);
+    });
+
+    it("refuses a second on-demand wallet for the team", async () => {
+      const { organization } = await setupReservationWallet({ onDemandFirst: true });
+
+      await expect(
+        container
+          .resolve<ApiPgDatabase>(POSTGRES_DB)
+          .insert(resolveTable("UserWallets"))
+          .values({ userId: null, organizationId: organization.id, isTrialing: false })
+      ).rejects.toMatchObject({ cause: { constraint_name: "user_wallets_organization_id_unique" } });
+    });
+
+    it("hides the reservation's wallet from lookups and sweeps unless they ask for reservation wallets", async () => {
+      const { userWalletRepository, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+      const address = createAkashAddress();
+      await userWalletRepository.withReservationWallets().updateById(reservationWallet.id, { address });
+      const swept: number[] = [];
+
+      for await (const batch of userWalletRepository.findManagedIteratively({ batchSize: 1000 })) {
+        swept.push(...batch.map(wallet => wallet.id));
+      }
+
+      await expect(userWalletRepository.findById(reservationWallet.id)).resolves.toBeUndefined();
+      await expect(userWalletRepository.findOneByAddress(address)).resolves.toBeUndefined();
+      await expect(userWalletRepository.findByAddresses([address])).resolves.toEqual([]);
+      expect(swept).not.toContain(reservationWallet.id);
+      await expect(userWalletRepository.withReservationWallets().findById(reservationWallet.id)).resolves.toMatchObject({ id: reservationWallet.id, address });
+    });
+  });
+
+  describe("getOrCreateForReservation", () => {
+    it("returns the reservation's wallet again instead of creating a second one", async () => {
+      const { userWalletRepository, reservation, reservationWallet } = await setupReservationWallet({ onDemandFirst: true });
+
+      const again = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: reservation.organizationId });
+
+      expect(reservationWallet).toMatchObject({ userId: null, organizationId: reservation.organizationId, reservationId: reservation.id, isTrialing: false });
+      expect(again).toEqual({ isNew: false, wallet: reservationWallet });
+    });
+
+    it("creates the reservation's wallet exactly once across concurrent attempts", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { userWalletRepository } = await setup();
+
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id }))
+      );
+
+      expect(results.filter(result => result.isNew)).toHaveLength(1);
+      expect(new Set(results.map(result => result.wallet.id)).size).toBe(1);
+    });
+
+    it("refuses a reservation's wallet that belongs to a user", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { user } = await setup();
+
+      await expect(
+        container
+          .resolve<ApiPgDatabase>(POSTGRES_DB)
+          .insert(resolveTable("UserWallets"))
+          .values({ userId: user.id, organizationId: organization.id, reservationId: reservation.id })
+      ).rejects.toMatchObject({ cause: { constraint_name: "user_wallets_reservation_wallet_has_no_user" } });
     });
   });
 
@@ -718,13 +879,32 @@ describe(UserWalletRepository.name, () => {
     return address ? await userWalletRepository.updateById(wallet.id, { address }, { returning: true }) : wallet;
   }
 
-  async function inOrganization<R>(context: Partial<OrganizationContext> & { user: UserOutput }, run: () => Promise<R>): Promise<R> {
+  async function setupReservationWallet({ onDemandFirst }: { onDemandFirst: boolean }) {
+    const userWalletRepository = container.resolve(UserWalletRepository);
+    const { organization, user: owner } = await seedOrganizationWithOwner();
+    const reservation = await seedReservation({ organizationId: organization.id });
+    const createOnDemand = async () =>
+      (await userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: owner.id })).wallet;
+    const onDemandWallet = onDemandFirst ? await createOnDemand() : undefined;
+    const { wallet: reservationWallet } = await userWalletRepository.getOrCreateForReservation({
+      reservationId: reservation.id,
+      organizationId: organization.id
+    });
+
+    return { userWalletRepository, organization, owner, reservation, onDemandWallet, reservationWallet };
+  }
+
+  async function inOrganization<R>(
+    context: Partial<OrganizationContext> & { user: UserOutput; reservation?: ReservationContext },
+    run: () => Promise<R>
+  ): Promise<R> {
     const executionContextService = container.resolve(ExecutionContextService);
-    const { user, ...organizationContext } = context;
+    const { user, reservation, ...organizationContext } = context;
 
     return await executionContextService.runWithContext(async () => {
       executionContextService.set("CURRENT_USER", user);
       executionContextService.set("ORGANIZATION_CONTEXT", createOrganizationContext(organizationContext));
+      if (reservation) executionContextService.set("RESERVATION_CONTEXT", reservation);
       return await run();
     });
   }

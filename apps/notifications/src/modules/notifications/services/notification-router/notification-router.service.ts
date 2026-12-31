@@ -48,6 +48,7 @@ export class NotificationRouterService {
           content: notificationCommand.payload.description,
           actions: notificationCommand.payload.actions,
           code: notificationCommand.payload.code,
+          html: notificationCommand.payload.html,
           notificationId: notificationCommand.notificationId,
           category: emailCategoryOf(notificationCommand),
           unsubscribe: notificationCommand.unsubscribe

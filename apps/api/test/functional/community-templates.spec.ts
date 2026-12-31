@@ -22,6 +22,7 @@ import {
   seedTemplateDeployers,
   seedTemplateFavorite,
   seedTemplatePublisher,
+  seedTemplateRateLimitEvents,
   seedTemplateScore,
   seedTemplateVersion
 } from "@test/seeders/db/template.seeder";
@@ -134,7 +135,7 @@ describe("Community templates", () => {
         versionCount: 1,
         publishedAt: publishedAt.toISOString(),
         updatedAt: stored.updatedAt.toISOString(),
-        usage: { deploys: 3, stillUpAfter24h: 0.8, forks: 1 },
+        usage: { deploys: 3, stillUpAfter24h: 0.8, stillUpAfter7d: null, forks: 1 },
         scores: { popular: null, trending: null, isTrending: false }
       });
     });
@@ -195,6 +196,7 @@ describe("Community templates", () => {
       expect(body.data.officialUsage[templateRef]).toEqual({
         deploys: 3,
         stillUpAfter24h: null,
+        stillUpAfter7d: null,
         forks: 0,
         scores: { popular: null, trending: null, isTrending: false }
       });
@@ -640,7 +642,7 @@ describe("Community templates", () => {
       const { team } = await setup();
       const { template: source } = await publish(team.id);
       const { forker, forkerOrganization, fork } = await setupForker();
-      await Promise.all(times(20, () => seedTemplate({ organizationId: forkerOrganization.id, authorId: forker.id })));
+      await seedTemplateRateLimitEvents({ action: "create", userId: forker.id, organizationId: forkerOrganization.id, count: 20, minutesAgo: 1 });
 
       const response = await fork({ title: "One too many", copiedFromId: source.id });
 

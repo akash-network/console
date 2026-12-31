@@ -10,7 +10,7 @@ import { useSnackbar } from "notistack";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useUser } from "@src/hooks/useUser";
-import type { QuoteRequestData, QuoteRequestSource } from "../gpuQuoteDraft/gpuQuoteCatalog";
+import type { QuoteRequestData, QuoteRequestSource, RequestTerm } from "../gpuQuoteDraft/gpuQuoteCatalog";
 import { unitOfGpu } from "../gpuQuoteDraft/gpuQuoteCatalog";
 import type { ConfigurationHardware, DraftAnswers, GpuQuoteDraft, MissingAnswer, QuoteStepId, StartingPoint } from "../gpuQuoteDraft/gpuQuoteDraft";
 import {
@@ -44,6 +44,8 @@ type Props = {
   source: QuoteRequestSource;
   configuration?: ConfigurationPrefill;
   initialAnswers?: DraftAnswers;
+  initialTerm?: RequestTerm;
+  note?: string;
   onClose: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
@@ -155,7 +157,7 @@ function isRequestLimitError(error: unknown): boolean {
 /** Hitting the request limit is the user's state rather than a fault, so it is shown in the flow instead of being reported. */
 const SKIP_REPORTING_REQUEST_LIMIT = { skipErrorReporting: isRequestLimitError };
 
-export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialAnswers, onClose, dependencies: d = DEPENDENCIES }) => {
+export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialAnswers, initialTerm, note, onClose, dependencies: d = DEPENDENCIES }) => {
   const { api, analyticsService } = useServices();
   const { user } = d.useUser();
   const { enqueueSnackbar } = d.useSnackbar();
@@ -164,7 +166,7 @@ export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialA
   const configurationPoint = configuration && configurationStartingPoint(configuration.hardware, configuration.summary.summary);
   const configurationKey = configuration && JSON.stringify([configuration.hardware, configuration.summary.summary]);
   const startingPoints = [...(configurationPoint ? [configurationPoint] : []), ...STARTER_PACKAGES, CUSTOM_STARTING_POINT];
-  const [draft, setDraft] = useState(() => createInitialDraft({ email: user?.email ?? "", configurationPoint, initialAnswers }));
+  const [draft, setDraft] = useState(() => createInitialDraft({ email: user?.email ?? "", configurationPoint, initialAnswers, initialTerm }));
   const [asksEmail] = useState(() => !user?.email);
   const questionId = useId();
   const questionRef = useRef<HTMLHeadingElement>(null);
@@ -302,7 +304,7 @@ export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialA
 
   const question = questionOfStep(step, draft, asksEmail);
   const StepField = FIELD_OF_STEP[step];
-  const sourceNote = stepIndex === 0 ? SOURCE_NOTES[source] : undefined;
+  const sourceNote = stepIndex === 0 ? noteOfSource(source, note) : undefined;
 
   return (
     <DialogV2 open onOpenChange={isOpen => (!isOpen ? onClose() : undefined)}>
@@ -414,16 +416,23 @@ export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialA
   );
 };
 
+function noteOfSource(source: QuoteRequestSource, note: string | undefined): { icon: LucideIcon; text: string } | undefined {
+  const sourceNote = SOURCE_NOTES[source];
+  return note ? { icon: sourceNote?.icon ?? SearchIcon, text: note } : sourceNote;
+}
+
 function createInitialDraft({
   email,
   configurationPoint,
-  initialAnswers
+  initialAnswers,
+  initialTerm
 }: {
   email: string;
   configurationPoint?: StartingPoint;
   initialAnswers?: DraftAnswers;
+  initialTerm?: RequestTerm;
 }): GpuQuoteDraft {
-  const blank = createBlankDraft(email);
+  const blank = { ...createBlankDraft(email), ...(initialTerm && { term: initialTerm }) };
   const prefilled = configurationPoint ? applyStartingPoint(blank, configurationPoint) : blank;
   return initialAnswers ? applyStartingPoint(prefilled, { ...CUSTOM_STARTING_POINT, answers: initialAnswers }) : prefilled;
 }

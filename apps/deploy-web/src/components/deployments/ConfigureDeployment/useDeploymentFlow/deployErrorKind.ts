@@ -14,10 +14,12 @@ const PROVIDER_ERROR_CODES = new Set<string | null>(["provider_unreachable", MAN
 /** The api sends these only once it has ruled out the lease landing. */
 const NO_LEASE_ERROR_CODES = new Set<string | null>(["provider_unreachable", "tx_not_included"]);
 
-const TIMEOUT_ERROR_CODES = new Set<string | null>(["tx_outcome_unknown", "tx_not_included"]);
+const TX_OUTCOME_UNKNOWN = "tx_outcome_unknown";
 
-/** A gateway that gave up on the api answers without the api's error code, so its status is all there is to go on. */
-const TIMEOUT_STATUSES = new Set([408, 504]);
+const TIMEOUT_ERROR_CODES = new Set<string | null>([TX_OUTCOME_UNKNOWN, "tx_not_included"]);
+
+/** A gateway that gave up on the api answers without the api's error code, and Console's own proxy does it with a 499. */
+const TIMEOUT_STATUSES = new Set([408, 499, 504]);
 
 export function deployErrorKindOf(cause: unknown): DeployErrorKind {
   if (!isApiError(cause)) return "unknown";
@@ -27,6 +29,14 @@ export function deployErrorKindOf(cause: unknown): DeployErrorKind {
   if (TIMEOUT_ERROR_CODES.has(code) || TIMEOUT_STATUSES.has(cause.status)) return "timeout";
   if (cause.status === HTTP_PAYMENT_REQUIRED) return "insufficient_funds";
   return "chain_error";
+}
+
+/** The api finishes a lease request whose connection was cut, so neither a cut nor an undecided transaction says that no lease lands. */
+export function isLeaseOutcomeUnknown(cause: unknown): boolean {
+  if (!isApiError(cause)) return false;
+
+  const code = extractApiErrorCode(cause);
+  return code === TX_OUTCOME_UNKNOWN || (code === null && TIMEOUT_STATUSES.has(cause.status));
 }
 
 /** Another provider is safe to lease only once the api has ruled out this lease landing, or the two leases could both land. */

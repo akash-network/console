@@ -1,5 +1,6 @@
 import { internalActivityRouter } from "@src/activity";
 import { approveAffiliateRouter, revokeAffiliateRouter } from "@src/affiliate";
+import { internalReservationWalletRouter } from "@src/billing/routes/reservation-wallet/internal-reservation-wallet.router";
 import type { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { leasesDurationInternalRouter } from "@src/dashboard";
 import { internalDeploymentNameRouter } from "@src/deployment/routes/deployment-name/internal-deployment-name.router";
@@ -17,6 +18,7 @@ export const internalOpenApiHonoHandlers: OpenApiHonoHandler[] = [
   internalActivityRouter,
   internalDeploymentNameRouter,
   internalHardwareRequestRouter,
+  internalReservationWalletRouter,
   internalGpuMarketRouter,
   internalGpuWaitlistRouter,
   internalUnmetDemandRouter,

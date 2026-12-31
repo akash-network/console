@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
 
 import type { ApiPgDatabase, ApiPgTables } from "@src/core";
@@ -15,11 +15,13 @@ type TemplateReportInsert = ApiPgTables["TemplateReports"]["$inferInsert"];
 type TemplateModerationEventInsert = ApiPgTables["TemplateModerationEvents"]["$inferInsert"];
 type TemplateImageChangeInsert = ApiPgTables["TemplateImageChanges"]["$inferInsert"];
 type TemplateUsageEventInsert = ApiPgTables["TemplateUsageEvents"]["$inferInsert"];
+type TemplateRateLimitEventInsert = ApiPgTables["TemplateRateLimitEvents"]["$inferInsert"];
 
 export const SEEDED_TEMPLATE_SDL = "version: '2.0'";
 
 export const SEEDED_SCORING_SETTINGS: ScoringSettings = {
   trialWeight: 0.25,
+  sevenDayBonusWeight: 2,
   popularHalfLifeDays: 30,
   popularWindowDays: 180,
   trendingWindowDays: 7,
@@ -180,4 +182,15 @@ export async function findStoredTemplateVersions(templateId: string) {
   const versions = resolveTable("TemplateVersions");
 
   return await db().select().from(versions).where(eq(versions.templateId, templateId)).orderBy(versions.version);
+}
+
+/** Records `count` earlier uses of a rate-limited action, `minutesAgo` before now by the database clock. */
+export async function seedTemplateRateLimitEvents({
+  count,
+  minutesAgo,
+  ...event
+}: Pick<TemplateRateLimitEventInsert, "action" | "userId" | "organizationId"> & { count: number; minutesAgo: number }) {
+  await db()
+    .insert(resolveTable("TemplateRateLimitEvents"))
+    .values(Array.from({ length: count }, () => ({ ...event, happenedAt: sql`now() - make_interval(secs => ${minutesAgo * 60})` })));
 }

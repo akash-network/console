@@ -90,8 +90,8 @@ describe(AssistantAccountToolsService.name, () => {
         trialEndsAt: new Date("2026-12-01T00:00:00.000Z"),
         weeklyCostUsd: 3.5,
         spendByDeployment: [
-          { dseq: "42", name: "site", usdPerMonth: 1.31 },
-          { dseq: "43", name: null, usdPerMonth: 1.28 }
+          { dseq: "42", name: "site", usdPerMonth: 1.29 },
+          { dseq: "43", name: null, usdPerMonth: 1.26 }
         ],
         autoRecharge: { enabled: true, thresholdUsd: 5, amountUsd: 20 }
       });
@@ -122,7 +122,7 @@ describe(AssistantAccountToolsService.name, () => {
 
       const { spendByDeployment } = await service.getBalanceAndSpend({});
 
-      expect(spendByDeployment).toEqual([{ dseq: "42", name: null, usdPerMonth: 1.28 }]);
+      expect(spendByDeployment).toEqual([{ dseq: "42", name: null, usdPerMonth: 1.26 }]);
     });
 
     it("lets server failures through", async () => {
@@ -521,7 +521,7 @@ describe(AssistantAccountToolsService.name, () => {
       updatedAt: new Date("2026-11-02T00:00:00.000Z"),
       publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: false },
       resources: { cpu: 1, memoryBytes: 1, storageBytes: 1 },
-      usage: { deploys: 0, stillUpAfter24h: null, forks: 0 },
+      usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
       scores: { popular: null, trending: null, isTrending: false },
       ...overrides
     };

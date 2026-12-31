@@ -52,7 +52,7 @@ describe(TemplateRateLimiterService.name, () => {
   ])("lets a $action through under the configured limits of the user and the organization", async ({ action, perUser, perOrganization }) => {
     const { service, actor, templateRateLimitRepository } = setup();
 
-    await expect(service.assertWithinLimits(action, actor)).resolves.toBeUndefined();
+    await expect(service.recordWithinLimits(action, actor)).resolves.toBeUndefined();
 
     expect(templateRateLimitRepository.findSecondsUntilRoom.mock.calls).toEqual([
       [action, { userId: actor.userId }, perUser],
@@ -60,18 +60,36 @@ describe(TemplateRateLimiterService.name, () => {
     ]);
   });
 
-  it("locks the organization, then the user, before counting", async () => {
+  it("locks the organization, then the user, before counting, and records the action after", async () => {
     const { service, actor, steps } = setup();
 
-    await service.assertWithinLimits("create", actor);
+    await service.recordWithinLimits("create", actor);
 
-    expect(steps).toEqual([`lock organization ${actor.organizationId}`, `lock user ${actor.userId}`, "count", "count"]);
+    expect(steps).toEqual([`lock organization ${actor.organizationId}`, `lock user ${actor.userId}`, "count", "count", "prune", "record"]);
+  });
+
+  it("records the action for the user and the organization, and prunes the organization's records of it older than its window", async () => {
+    const { service, actor, templateRateLimitRepository } = setup();
+
+    await service.recordWithinLimits("version", actor);
+
+    expect(templateRateLimitRepository.pruneOutsideWindow).toHaveBeenCalledWith("version", actor.organizationId, 7200);
+    expect(templateRateLimitRepository.record).toHaveBeenCalledWith("version", actor);
+  });
+
+  it("records nothing when a limit refuses the action", async () => {
+    const { service, actor, templateRateLimitRepository } = setup({ secondsUntilRoom: { organization: 30 } });
+
+    await expect(service.recordWithinLimits("report", actor)).rejects.toMatchObject({ status: 429 });
+
+    expect(templateRateLimitRepository.pruneOutsideWindow).not.toHaveBeenCalled();
+    expect(templateRateLimitRepository.record).not.toHaveBeenCalled();
   });
 
   it("refuses with the user's limit when only the user is over it", async () => {
     const { service, actor } = setup({ secondsUntilRoom: { user: 700 } });
 
-    await expect(service.assertWithinLimits("create", actor)).rejects.toMatchObject({
+    await expect(service.recordWithinLimits("create", actor)).rejects.toMatchObject({
       status: 429,
       message: "You reached the limit of 11 new templates per hour. Try again in 12 minutes.",
       errorCode: "template_rate_limited",
@@ -83,7 +101,7 @@ describe(TemplateRateLimiterService.name, () => {
   it("refuses with the organization's limit when only the organization is over it", async () => {
     const { service, actor } = setup({ secondsUntilRoom: { organization: 90 } });
 
-    await expect(service.assertWithinLimits("version", actor)).rejects.toMatchObject({
+    await expect(service.recordWithinLimits("version", actor)).rejects.toMatchObject({
       status: 429,
       message: "Your organization reached the limit of 22 saved versions per 2 hours. Try again in 2 minutes.",
       headers: { "Retry-After": "90" },
@@ -94,7 +112,7 @@ describe(TemplateRateLimiterService.name, () => {
   it("names the limit that lifts last when both are reached", async () => {
     const { service, actor } = setup({ secondsUntilRoom: { user: 60, organization: 3600 } });
 
-    await expect(service.assertWithinLimits("publish", actor)).rejects.toMatchObject({
+    await expect(service.recordWithinLimits("publish", actor)).rejects.toMatchObject({
       message: "Your organization reached the limit of 32 published templates per day. Try again in 1 hour.",
       headers: { "Retry-After": "3600" }
     });
@@ -107,6 +125,12 @@ describe(TemplateRateLimiterService.name, () => {
     templateRateLimitRepository.findSecondsUntilRoom.mockImplementation(async (_action, scope: RateLimitScope) => {
       steps.push("count");
       return "userId" in scope ? input.secondsUntilRoom?.user : input.secondsUntilRoom?.organization;
+    });
+    templateRateLimitRepository.pruneOutsideWindow.mockImplementation(async () => {
+      steps.push("prune");
+    });
+    templateRateLimitRepository.record.mockImplementation(async () => {
+      steps.push("record");
     });
     const organizationRepository = mock<OrganizationRepository>();
     organizationRepository.findOneByAndLock.mockImplementation(async query => {

@@ -8,6 +8,7 @@ import { NotificationEnvConfig } from "@src/modules/notifications/config/env.con
 import type { EmailUnsubscribe } from "@src/modules/notifications/dto/NotificationCommand.dto";
 import { SendgridMailClient } from "../sendgrid-mail-client/sendgrid-mail-client.service";
 import { type EmailAction, renderEmailLayout } from "./email-layout";
+import { fillPreRenderedEmail } from "./pre-rendered-email";
 
 type EmailSendOptions = {
   addresses: string[];
@@ -18,6 +19,8 @@ type EmailSendOptions = {
   category?: string;
   actions?: EmailAction[];
   code?: string;
+  /** A complete document from a trusted internal caller, sent in place of the standard layout. */
+  html?: string;
   unsubscribe?: EmailUnsubscribe;
   receivingReason?: string;
 };
@@ -39,24 +42,12 @@ export class EmailSenderService {
     this.loggerService.setContext(EmailSenderService.name);
   }
 
-  async send({ addresses, userId, subject, content, notificationId, category, actions, code, unsubscribe, receivingReason }: EmailSendOptions): Promise<void> {
+  async send(options: EmailSendOptions): Promise<void> {
+    const { addresses, userId, subject, notificationId, category, code, unsubscribe } = options;
     const { messageId } = await this.sendgridMailClient.send({
       to: addresses,
       subject,
-      html: renderEmailLayout({
-        subject,
-        actions,
-        code,
-        unsubscribe,
-        receivingReason,
-        postalAddress: this.configService.get("notifications.PROMOTIONAL_EMAIL_POSTAL_ADDRESS"),
-        content: sanitizeHtml(content, {
-          allowedTags: ["a", "strong", "p", "br"],
-          allowedAttributes: {
-            a: ["href"]
-          }
-        })
-      }),
+      html: this.#render(options),
       ...(category && { categories: [category] }),
       ...(unsubscribe && { headers: oneClickUnsubscribeHeaders(unsubscribe) })
     });
@@ -69,6 +60,29 @@ export class EmailSenderService {
       ...(!code && { subject }),
       recipientCount: addresses.length,
       messageId
+    });
+  }
+
+  #render({ subject, content, actions, code, html, unsubscribe, receivingReason }: EmailSendOptions): string {
+    const postalAddress = this.configService.get("notifications.PROMOTIONAL_EMAIL_POSTAL_ADDRESS");
+
+    if (html && unsubscribe) {
+      return fillPreRenderedEmail(html, { unsubscribe, postalAddress });
+    }
+
+    return renderEmailLayout({
+      subject,
+      actions,
+      code,
+      unsubscribe,
+      receivingReason,
+      postalAddress,
+      content: sanitizeHtml(content, {
+        allowedTags: ["a", "strong", "p", "br"],
+        allowedAttributes: {
+          a: ["href"]
+        }
+      })
     });
   }
 }

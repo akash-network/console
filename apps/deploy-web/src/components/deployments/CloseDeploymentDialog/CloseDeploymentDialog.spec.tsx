@@ -1,19 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import type { CloseDeploymentTarget } from "./CloseDeploymentDialog";
-import { CloseDeploymentDialog } from "./CloseDeploymentDialog";
+import { CloseDeploymentDialog, DEPENDENCIES } from "./CloseDeploymentDialog";
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-describe("CloseDeploymentDialog", () => {
-  it("names the deployment it closes", () => {
-    setup({ target: { dseqs: ["1786440078202"], name: "my-service" } });
+describe(CloseDeploymentDialog.name, () => {
+  it("names the deployment it closes without looking the name up again", () => {
+    const { useDeploymentNames } = setup({ target: { dseqs: ["1786440078202"], name: "my-service" }, apiNames: { "1786440078202": "api-name" } });
 
     expect(screen.getByRole("heading", { name: "Close this deployment?" })).toBeInTheDocument();
     expect(screen.getByText("my-service")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("the deployment URL stops resolving");
     expect(screen.getByRole("combobox", { name: "Why are you closing this deployment?" })).toBeInTheDocument();
+    expect(useDeploymentNames).toHaveBeenCalledWith([]);
+  });
+
+  it("looks up the name of a deployment its caller could not name", () => {
+    const { useDeploymentNames } = setup({ target: { dseqs: ["1786440078202"] }, apiNames: { "1786440078202": "Akash Agents" } });
+
+    expect(screen.getByText("Akash Agents")).toBeInTheDocument();
+    expect(useDeploymentNames).toHaveBeenCalledWith(["1786440078202"]);
   });
 
   it("names the deployment by its dseq when it has no name", () => {
@@ -23,12 +32,13 @@ describe("CloseDeploymentDialog", () => {
   });
 
   it("words the dialog for every selected deployment when closing several", () => {
-    setup({ target: { dseqs: ["1", "2", "3"] } });
+    const { useDeploymentNames } = setup({ target: { dseqs: ["1", "2", "3"] } });
 
     expect(screen.getByRole("heading", { name: "Close 3 deployments?" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("the deployment URLs stop resolving");
     expect(screen.getByRole("combobox", { name: "Why are you closing these deployments?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close 3 deployments" })).toBeDisabled();
+    expect(useDeploymentNames).toHaveBeenCalledWith([]);
   });
 
   it("keeps the close button disabled until a reason is picked", async () => {
@@ -76,13 +86,24 @@ describe("CloseDeploymentDialog", () => {
     await user.click(await screen.findByRole("option", { name: label }));
   }
 
-  function setup(input: { target?: CloseDeploymentTarget }) {
+  function setup(input: { target?: CloseDeploymentTarget; apiNames?: Record<string, string> }) {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
     const user = userEvent.setup();
+    const useDeploymentNames = vi.fn((() =>
+      mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
+        getDeploymentName: dseq => input.apiNames?.[String(dseq)] ?? null
+      })) as typeof DEPENDENCIES.useDeploymentNames);
 
-    render(<CloseDeploymentDialog target={input.target ?? { dseqs: ["1786440078202"], name: "my-service" }} onConfirm={onConfirm} onCancel={onCancel} />);
+    render(
+      <CloseDeploymentDialog
+        target={input.target ?? { dseqs: ["1786440078202"], name: "my-service" }}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+        dependencies={{ ...DEPENDENCIES, useDeploymentNames }}
+      />
+    );
 
-    return { user, onConfirm, onCancel };
+    return { user, onConfirm, onCancel, useDeploymentNames };
   }
 });

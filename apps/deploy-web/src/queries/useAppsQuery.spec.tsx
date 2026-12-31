@@ -11,6 +11,8 @@ import {
   useAppsQuery,
   useConnectGithubInstallationMutation,
   useCreateAppMutation,
+  useCreateGithubAuthorizationMutation,
+  useCreateGithubAuthorizeUrlMutation,
   useCreateGithubInstallUrlMutation,
   useDeleteAppMutation,
   useGithubInstallationsQuery,
@@ -238,6 +240,33 @@ describe("apps queries", () => {
     });
   });
 
+  describe(useCreateGithubAuthorizeUrlMutation.name, () => {
+    it("returns the address GitHub authorizes from", async () => {
+      const createGithubAuthorizeUrl = vi
+        .fn<Sdk["createGithubAuthorizeUrl"]>()
+        .mockResolvedValue({ data: { url: "https://github.com/login/oauth/authorize?client_id=console" } });
+      const { result } = await setup({ useHook: () => useCreateGithubAuthorizeUrlMutation(), sdk: { createGithubAuthorizeUrl } });
+
+      const response = await act(() => result.current.mutateAsync(undefined));
+
+      expect(response).toEqual({ data: { url: "https://github.com/login/oauth/authorize?client_id=console" } });
+      expect(createGithubAuthorizeUrl).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe(useCreateGithubAuthorizationMutation.name, () => {
+    it("returns the installations GitHub lets the user connect", async () => {
+      const installations = [{ accountLogin: "acme", accountType: "Organization", connectedId: null, choice: "signed-choice" }];
+      const createGithubAuthorization = vi.fn<Sdk["createGithubAuthorization"]>().mockResolvedValue({ data: { installations } });
+      const { result } = await setup({ useHook: () => useCreateGithubAuthorizationMutation(), sdk: { createGithubAuthorization } });
+
+      const response = await act(() => result.current.mutateAsync({ data: { code: "code", state: "state" } }));
+
+      expect(createGithubAuthorization).toHaveBeenCalledWith({ data: { code: "code", state: "state" } });
+      expect(response).toEqual({ data: { installations } });
+    });
+  });
+
   describe(usePreviewAppRepositoryMutation.name, () => {
     it("asks what Console finds in the repository", async () => {
       const preview = {
@@ -246,6 +275,7 @@ describe("apps queries", () => {
         defaultBranch: "main",
         branches: ["main"],
         preset: { id: "next", label: "Next.js" },
+        readiness: [],
         suggestedName: "web"
       };
       const previewAppRepository = vi.fn<Sdk["previewAppRepository"]>().mockResolvedValue({ data: preview });
@@ -275,7 +305,7 @@ describe("apps queries", () => {
 
   describe(useCreateAppMutation.name, () => {
     it("creates the App and refreshes the list of Apps", async () => {
-      const createApp = vi.fn<Sdk["createApp"]>().mockResolvedValue({ data: buildApp() });
+      const createApp = vi.fn<Sdk["createApp"]>().mockResolvedValue({ data: { ...buildApp(), readiness: [] } });
       const { result, invalidateQueries } = await setup({ useHook: () => useCreateAppMutation(), sdk: { createApp } });
 
       await act(() => result.current.mutateAsync({ data: { name: "web", repository: "acme/web" } }));
@@ -343,6 +373,8 @@ describe("apps queries", () => {
       listGithubInstallations: vi.fn(),
       listGithubInstallationRepositories: vi.fn(),
       createGithubInstallUrl: vi.fn(),
+      createGithubAuthorizeUrl: vi.fn(),
+      createGithubAuthorization: vi.fn(),
       createGithubInstallation: vi.fn(),
       previewAppRepository: vi.fn(),
       createApp: vi.fn(),

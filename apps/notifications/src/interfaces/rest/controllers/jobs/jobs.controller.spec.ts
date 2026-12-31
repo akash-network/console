@@ -51,6 +51,42 @@ describe(JobsController.name, () => {
       expect(result.mapErr(err => err.getStatus()).val).toEqual(400);
     });
 
+    it("returns 400 without looking for a channel or queuing anything when a pre-rendered email comes without unsubscribe links", async () => {
+      const findDefault = vi.fn(async () => ({ ...generateMock(notificationChannelOutputSchema), organizationId: null }));
+      const module = await setup({ findDefault });
+
+      const result = await module.get(JobsController).createNotification({
+        notificationId: "yearRecap.2026.user",
+        payload: { description: "test", summary: "test", html: "<!DOCTYPE html><p>Recap</p>" }
+      });
+
+      expect(result.mapErr(err => [err.getStatus(), err.getResponse()]).val).toEqual([
+        400,
+        { message: "A pre-rendered email must come with its unsubscribe links", code: "PRE_RENDERED_EMAIL_WITHOUT_UNSUBSCRIBE" }
+      ]);
+      expect(findDefault).not.toHaveBeenCalled();
+      expect(module.get(BrokerService).publish).not.toHaveBeenCalled();
+    });
+
+    it("queues a pre-rendered email that comes with its unsubscribe links", async () => {
+      const channel = { ...generateMock(notificationChannelOutputSchema), organizationId: null };
+      const module = await setup({ findDefault: vi.fn(async () => channel) });
+      const unsubscribe = {
+        url: "https://console.akash.network/unsubscribe?token=abc",
+        oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=abc"
+      };
+      const payload = { description: "test", summary: "test", html: "<!DOCTYPE html><p>Recap</p>" };
+
+      const result = await module.get(JobsController).createNotification({ notificationId: "yearRecap.2026.user", payload, unsubscribe });
+
+      expect(result.ok).toBe(true);
+      expect(module.get(BrokerService).publish).toHaveBeenCalledWith(
+        eventKeyRegistry.createNotification,
+        expect.objectContaining({ payload, unsubscribe }),
+        expect.anything()
+      );
+    });
+
     it("creates a notification job if notificationChannelId is specified and notification channel exists", async () => {
       const channel = { ...generateMock(notificationChannelOutputSchema), organizationId: null };
       const findDefault = vi.fn(async () => channel);

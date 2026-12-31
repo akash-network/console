@@ -15,7 +15,7 @@ import type { DEPENDENCIES as URL_STATE_DEPENDENCIES } from "./useTemplateGaller
 import { useTemplateGalleryUrlState } from "./useTemplateGalleryUrlState/useTemplateGalleryUrlState";
 import { DEPENDENCIES, TemplateGallery } from "./TemplateGallery";
 
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { buildGalleryEntry } from "@tests/seeders/communityTemplate";
 import { MockComponents } from "@tests/unit/mocks";
@@ -476,7 +476,17 @@ describe(TemplateGallery.name, () => {
     }
   });
 
-  type GalleryUrl = { category?: string; search?: string; source?: string; sort?: string };
+  type GalleryUrl = { category?: string; search?: string; source?: string; sort?: string; reservation?: string };
+
+  it("hands the link's reservation to every template card only with reservations on", () => {
+    const categories = [makeCategory("Games", ["Minecraft"])];
+    const withFlag = setup({ categories, url: { reservation: "r1" }, dependencies: { useFlag: flag => flag === "reservations" } });
+    expect(withFlag.TemplateCard.mock.lastCall![0].reservationId).toBe("r1");
+
+    cleanup();
+    const withoutFlag = setup({ categories, url: { reservation: "r1" }, dependencies: { useFlag: () => false } });
+    expect(withoutFlag.TemplateCard.mock.lastCall![0].reservationId).toBeUndefined();
+  });
 
   function setup(input: {
     categories: EnhancedTemplateCategory[];
@@ -527,6 +537,7 @@ describe(TemplateGallery.name, () => {
     if (url.search) params.set("search", url.search);
     if (url.source) params.set("source", url.source);
     if (url.sort) params.set("sort", url.sort);
+    if (url.reservation) params.set("reservation", url.reservation);
     return new ReadonlyURLSearchParams(params);
   }
 });

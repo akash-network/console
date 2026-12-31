@@ -62,6 +62,11 @@ export abstract class OrgScopedRepository<
     return repository;
   }
 
+  /** A copy that keeps the scope and the ability, for a subclass adding a mode of its own. */
+  protected copy(): this {
+    return this.#copy();
+  }
+
   async create(input: Input): Promise<Output> {
     return await super.create(await this.attributeToOrganization(input));
   }

@@ -6,6 +6,7 @@ import { CreditsAdded } from "@src/billing/events/credits-added";
 import { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";
 import { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
+import { PaymentRefusalService } from "@src/billing/services/payment-refusal/payment-refusal.service";
 import { StripeService } from "@src/billing/services/stripe/stripe.service";
 import { type SettlementOutcome, StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
@@ -18,6 +19,7 @@ export class StripeWebhookService {
     private readonly stripe: StripeService,
     private readonly stripeTransaction: StripeTransactionService,
     private readonly paymentMethodService: PaymentMethodService,
+    private readonly paymentRefusalService: PaymentRefusalService,
     private readonly domainEventsService: DomainEventsService
   ) {}
 
@@ -62,6 +64,12 @@ export class StripeWebhookService {
         case "charge.dispute.closed":
           await this.stripeTransaction.recordDisputeClosed(event);
           break;
+        case "setup_intent.setup_failed": {
+          const { customer } = event.data.object;
+          const customerId = typeof customer === "string" ? customer : customer?.id;
+          if (customerId) await this.paymentRefusalService.cancelOpenSetupsWhilePaused(customerId);
+          break;
+        }
         case "payment_method.attached":
           await this.paymentMethodService.syncAttachedFromEvent(event);
           break;

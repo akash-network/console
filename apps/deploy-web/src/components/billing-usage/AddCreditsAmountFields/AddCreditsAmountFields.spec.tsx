@@ -22,10 +22,23 @@ describe(AddCreditsAmountFields.name, () => {
     expect(onChange).toHaveBeenCalledWith({ predefinedAmount: "", customAmount: "42" });
   });
 
-  it("renders the minimum in the custom amount label and input constraints", () => {
-    setup({ value: { predefinedAmount: "", customAmount: "" }, minAmount: 100 });
+  it("states the smallest top-up next to the amounts, and only once", () => {
+    setup({ value: { predefinedAmount: "", customAmount: "" }, minAmount: 20 });
+
+    expect(screen.getByText("The smallest top-up is $20")).toBeInTheDocument();
+    expect(screen.queryByText(/minimum/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the minimum on the custom amount when the smallest top-up is already stated elsewhere", () => {
+    setup({ value: { predefinedAmount: "", customAmount: "" }, minAmount: 100, isSmallestTopUpStated: true });
 
     expect(screen.getByText(/minimum 100/)).toBeInTheDocument();
+    expect(screen.queryByText(/smallest top-up/)).not.toBeInTheDocument();
+  });
+
+  it("holds the custom amount to the minimum", () => {
+    setup({ value: { predefinedAmount: "", customAmount: "" }, minAmount: 100 });
+
     expect(screen.getByLabelText("custom-amount")).toHaveAttribute("min", "100");
     expect(screen.getByLabelText("custom-amount")).toHaveAttribute("step", "0.01");
   });
@@ -83,6 +96,7 @@ describe(AddCreditsAmountFields.name, () => {
   function setup(input: {
     value: AddCreditsAmountValue;
     minAmount?: number;
+    isSmallestTopUpStated?: boolean;
     error?: string;
     onAmountCommit?: (amount: number, isCustom: boolean) => void;
     deploymentDailyCostUsd?: number;
@@ -94,6 +108,7 @@ describe(AddCreditsAmountFields.name, () => {
         value={input.value}
         onChange={onChange}
         minAmount={input.minAmount ?? 20}
+        isSmallestTopUpStated={input.isSmallestTopUpStated}
         error={input.error}
         onAmountCommit={onAmountCommit}
         deploymentDailyCostUsd={input.deploymentDailyCostUsd}

@@ -52,6 +52,15 @@ describe(MemberDeploymentAccessService.name, () => {
       expect(unscopedWallets.findById).toHaveBeenCalledWith(7);
     });
 
+    it("finds a reservation's wallet too, so a member keeps signing with it", async () => {
+      const { service, unscopedWallets, organizationContextResolver, member } = setup({ wallet: "reservation" });
+
+      await expect(service.assertMayStillSign({ userId: member.id, walletId: 7, dseq: "100" })).resolves.toBeUndefined();
+
+      expect(unscopedWallets.withReservationWallets).toHaveBeenCalled();
+      expect(organizationContextResolver.resolveBoundTo).toHaveBeenCalled();
+    });
+
     it("refuses a personal wallet of another user", async () => {
       const { service, member } = setup({ wallet: "another user's" });
 
@@ -251,11 +260,12 @@ describe(MemberDeploymentAccessService.name, () => {
     });
   });
 
-  function setup(input: { wallet?: "team" | "personal" | "another user's" | "detached" } = {}) {
+  function setup(input: { wallet?: "team" | "reservation" | "personal" | "another user's" | "detached" } = {}) {
     const member = createUser();
     const organizationId = faker.string.uuid();
     const walletsByKind: Record<NonNullable<typeof input.wallet>, UserWalletOutput> = {
       team: { ...createUserWallet({ id: 7, organizationId }), userId: null },
+      reservation: { ...createUserWallet({ id: 7, organizationId }), userId: null, reservationId: faker.string.uuid() },
       personal: createUserWallet({ id: 7, userId: member.id, organizationId }),
       "another user's": createUserWallet({ id: 7, organizationId }),
       detached: { ...createUserWallet({ id: 7 }), userId: null, organizationId: null }
@@ -265,6 +275,7 @@ describe(MemberDeploymentAccessService.name, () => {
     const ability = createMongoAbility([{ action: "sign", subject: "UserWallet", conditions: { organizationId } }]);
 
     const unscopedWallets = mock<UserWalletRepository>({ findById: vi.fn().mockResolvedValue(wallet) });
+    unscopedWallets.withReservationWallets.mockReturnValue(unscopedWallets);
     const userWalletRepository = mock<UserWalletRepository>({ unscoped: vi.fn().mockReturnValue(unscopedWallets) });
     const userRepository = mock<UserRepository>({ findById: vi.fn().mockResolvedValue(member) });
     const organizationContextResolver = mock<OrganizationContextResolver>({ resolveBoundTo: vi.fn().mockResolvedValue(context) });

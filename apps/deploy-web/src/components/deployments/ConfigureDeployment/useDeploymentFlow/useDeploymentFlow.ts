@@ -6,6 +6,7 @@ import yaml from "js-yaml";
 import { useRouter } from "next/router";
 
 import { useConfigureDeployTarget } from "@src/components/projects/DeployTargetGate/DeployTargetGate";
+import { useTabReservationId } from "@src/components/reservations/useTabReservationId";
 import { useServices } from "@src/context/ServicesProvider";
 import { useMarkActivityOutcomes } from "@src/hooks/useHandledActivityOutcomes/useHandledActivityOutcomes";
 import { type HeldActivityEvent, useHoldActivityEvents } from "@src/hooks/useHeldActivityEvents/useHeldActivityEvents";
@@ -16,7 +17,7 @@ import { BID_POLL_INTERVAL, useListBids } from "@src/queries/useListBids";
 import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 import { settingsIdAtom } from "@src/store/settingsStore";
 import { PROJECT_NOT_FOUND_MESSAGE, PROJECT_REQUIRED_ERROR_CODE } from "@src/types/project";
-import { formatBidId, parseBidId } from "@src/utils/bids/bidId";
+import { type BidId, formatBidId, parseBidId } from "@src/utils/bids/bidId";
 import { ManifestYaml } from "@src/utils/deploymentData/helpers";
 import { readProjectBudgetRefusal } from "@src/utils/projectBudgetRefusal";
 import { importSimpleSdl } from "@src/utils/sdl/sdlImport";
@@ -26,6 +27,7 @@ import type { ServicesPatch } from "@src/utils/sdl/sdlServicesPatch";
 import { isEmptyServicesPatch, servicesPatchBetween } from "@src/utils/sdl/sdlServicesPatch";
 import { sealSdlSecrets } from "@src/utils/sdl/sealSdlSecrets";
 import { hasSdlReference } from "@src/utils/sdl/storedDefinition";
+import { isVmImage } from "@src/utils/sdl/vmImages";
 import { hardcodedTemplates } from "@src/utils/templates";
 import { wait } from "@src/utils/timer";
 import { UrlService } from "@src/utils/urlUtils";
@@ -33,7 +35,7 @@ import { isWalletProvisioning, WALLET_PROVISIONING_ERROR_CODE, walletProvisionin
 import { aggregateDeploymentResources } from "../DeploymentResourceSummary/deploymentResources";
 import type { DepositShortfall } from "../depositShortfall/depositShortfall";
 import { extractDepositShortfall, isBalanceTopUpPending, isTrialUnavailable } from "../depositShortfall/depositShortfall";
-import { canLeaseElsewhere, deployErrorKindOf } from "./deployErrorKind";
+import { canLeaseElsewhere, deployErrorKindOf, isLeaseOutcomeUnknown } from "./deployErrorKind";
 import type { BidStrategy, DeploymentIntent } from "./deploymentIntent";
 
 export type DeploymentFlowPhase = "configuring" | "creating" | "quoting" | "deploying" | "error";
@@ -85,12 +87,16 @@ export interface DeploymentFlowState {
   pendingClose: PendingClose | null;
   /** True once the api has accepted the create and finishes it in the background, so leaving the page no longer loses the deployment. */
   isCreatingInBackground: boolean;
-  /** True from sending the lease request until it answers; the api finishes a lease it has been sent even once the page is gone. */
+  /** True from sending the lease request until its outcome is known; the api finishes a lease it has been sent even once the page is gone. */
   isLeaseInFlight: boolean;
+  /** True from a lease request that ended without an answer until its manifest is known to be sent, since the api may have given up and left it to this page. */
+  isManifestOwedByPage: boolean;
   /** The one-click deploy the api took on to create, match and lease by itself, which this page holds no dseq of and so can never close. */
   autoLeasedDseq: string | null;
   /** The bids the onboarding autopilot would have leased, one per placement, handed to the manual pick to start with them selected. */
   recommendedBidIds: string[];
+  /** The bid Console last recommended for each placement while the user chose, keyed by placement id. */
+  recommendedPicks: Record<string, string>;
 }
 
 export interface RequestQuotesOptions {
@@ -137,6 +143,8 @@ export interface DeploymentFlowActions {
   refreshQuotes: () => void;
   retry: () => void;
   selectProvider: (placementId: string, bidId: string) => void;
+  /** Selects the bid Console recommends, which analytics tell apart from a bid the user selected. */
+  recommendProvider: (placementId: string, bidId: string) => void;
   clearSelection: (placementId: string) => void;
   /** Creates the lease(s) and sends the manifest. The caller passes the current SDL so the manifest can be
    * rederived when it wasn't captured in this session (e.g. after a reload that resumed straight into quoting). */
@@ -174,6 +182,9 @@ const MAX_DISCARDED_CREATE_WAIT_MS = 60 * 60 * 1000;
 /** Retry is offered once this passes, so it must stay well above the 5 s or more the api needs to create a lease during the request. */
 const SLOW_DEPLOY_TIMEOUT_MS = 30 * 1000;
 
+/** Bids expire 5 min 20 s after the deployment is created, and no lease can land on an expired bid. */
+const MAX_UNANSWERED_LEASE_WAIT_MS = 6 * 60 * 1000;
+
 /** How long a first bid may take before the user is told none came yet; the deployment stays open, since a late bid can still land. */
 export const NO_BIDS_TIMEOUT_MS = 60 * 1000;
 
@@ -190,6 +201,8 @@ const MISSING_SDL_MESSAGE = "This page lost the deployment's configuration, so t
 
 /** Surfaced when deploy is reached with nothing selected — the manual CTA is disabled for that, an autopilot is not. */
 const NO_SELECTION_MESSAGE = "No provider is selected for this deployment.";
+
+const LEASE_NEVER_CREATED_MESSAGE = "No lease was created, so nothing is running. Choose a provider again.";
 
 /** Surfaced when the create-deployment retry budget is exhausted while the trial wallet is still provisioning server-side. */
 const WALLET_PROVISIONING_TIMEOUT_MESSAGE =
@@ -210,6 +223,7 @@ export const DEPENDENCIES = {
   useMarkActivityOutcomes,
   useHoldActivityEvents,
   useRecordOneClickDeploy,
+  useTabReservationId,
   // eslint-disable-next-line akash/dependencies-component-or-hook
   manifestFromSdl,
   // eslint-disable-next-line akash/dependencies-component-or-hook
@@ -294,14 +308,18 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   /** The deploy the user confirmed, timed until it gets a lease or an activity; an autopilot's deploy is not timed here. */
   const [watchedDeploy, setWatchedDeploy] = useState<{ attempt: DeployAttempt; hasTimedOut: boolean } | null>(null);
   const [isLeaseInFlight, setIsLeaseInFlight] = useState(false);
+  const [isManifestOwedByPage, setIsManifestOwedByPage] = useState(false);
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
   const [noBidsReceived, setNoBidsReceived] = useState(false);
   const [autoLeasedDseq, setAutoLeasedDseq] = useState<string | null>(null);
   const [recommendedBidIds, setRecommendedBidIds] = useState<string[]>([]);
+  const [recommendedPicks, setRecommendedPicks] = useState<Record<string, string>>({});
 
   /** A close the api took on in the background, followed through the activity feed until it settles; `token` is the close that started it. */
   const [backgroundClose, setBackgroundClose] = useState<{ dseq: string; token: number; activityId: string } | null>(null);
   const { data: activities } = dependencies.useLatestActivitiesQuery({ enabled: backgroundClose !== null });
+  const activitiesRef = useRef(activities);
+  activitiesRef.current = activities;
 
   /** A create the api took on in the background, followed by its activity's id until it settles; `attempt` is the request that sent it. */
   const [backgroundCreate, setBackgroundCreate] = useState<BackgroundCreate | null>(() => resumedCreateOf(intent.dseq, pendingCreate));
@@ -330,6 +348,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const createdDseq = dseq === backgroundCreate?.dseq ? null : dseq;
 
   const intentRef = useRef(intent);
+  /** The reservation this tab's calls name, whose wallet the deploy used; an upcoming one the URL names but the calls don't is left out. */
+  const tabReservationIdRef = useRef<string | undefined>(undefined);
+  tabReservationIdRef.current = dependencies.useTabReservationId();
   intentRef.current = intent;
 
   /** Read in the async create-success callback so a create resolving after a strategy switch uses the current value. */
@@ -345,6 +366,11 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
 
   /** A Retry can go out while the deploy it replaces is still running, so only the newest attempt may settle the flow. */
   const deployAttemptRef = useRef(0);
+  useEffect(function dropTheDeployAttemptOnUnmount() {
+    return function dropDeployAttempt() {
+      deployAttemptRef.current += 1;
+    };
+  }, []);
 
   /** The dseq of the close in flight. Read synchronously so a create can never overlap one and open a second deployment. */
   const closingDseqRef = useRef<string | null>(null);
@@ -385,8 +411,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       if (!watchedDeploy || watchedDeploy.hasTimedOut || phase !== "deploying" || deploySucceeded) return;
       const timer = setTimeout(function timeOutWithoutALease() {
         if (discardedRef.current) return;
-        const { event, properties } = deployFailedEventOf("lease_timeout", watchedDeploy.attempt);
-        analyticsService.track(event, properties);
+        analyticsService.track("deploy_slow", { category: "deployments", ...watchedDeploy.attempt, waitedSeconds: SLOW_DEPLOY_TIMEOUT_MS / 1000 });
         setWatchedDeploy({ ...watchedDeploy, hasTimedOut: true });
       }, SLOW_DEPLOY_TIMEOUT_MS);
       return function stopTimingTheDeploy() {
@@ -482,6 +507,10 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
 
   /** Everything tied to the deployment that just went away. The caller decides where the flow lands afterwards. */
   const clearDeploymentState = useCallback(function clearDeploymentState() {
+    deployAttemptRef.current += 1;
+    setIsLeaseInFlight(false);
+    setIsManifestOwedByPage(false);
+    setIsAwaitingLeaseHandoff(false);
     setDseq(null);
     setSelections({});
     setManifest(null);
@@ -674,6 +703,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     function requestQuotes(sdl: string, options: RequestQuotesOptions = {}) {
       lastQuoteRequestRef.current = { sdl, options };
       const attempt = ++createAttemptRef.current;
+      /** The reservation the create's calls name: its wallet signs the deployment, whatever the tab names by the time it lands. */
+      const signingReservationId = tabReservationIdRef.current;
       providersEverBidRef.current = false;
       bidsReceivedTrackedRef.current = false;
       noBidsReportedAtRef.current = null;
@@ -693,7 +724,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setSelections({});
         setDeployError(undefined);
         setDeploySucceeded(false);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       function createdEventOf(newDseq: string) {
@@ -730,7 +763,9 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
           return;
         }
         setAutoLeasedDseq(newDseq);
-        router.replace(buildConfigureUrl(intentRef.current, newDseq, bidStrategyRef.current), undefined, { shallow: true });
+        router.replace(buildConfigureUrl(createdIntentOf(intentRef.current, signingReservationId), newDseq, bidStrategyRef.current), undefined, {
+          shallow: true
+        });
       }
 
       /** The api answers `autoLease: true` only once it has taken the provider pick and the lease on as well, and ignores the ask while that is unavailable. */
@@ -958,6 +993,15 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     [analyticsService]
   );
 
+  const recommendProvider = useCallback(
+    function recommendProvider(placementId: string, bidId: string) {
+      setSelections(previous => ({ ...previous, [placementId]: bidId }));
+      setRecommendedPicks(previous => ({ ...previous, [placementId]: bidId }));
+      analyticsService.track("bid_recommended", "Amplitude");
+    },
+    [analyticsService]
+  );
+
   const clearSelection = useCallback(function clearSelection(placementId: string) {
     setSelections(function omitPlacement(previous) {
       const next = { ...previous };
@@ -975,11 +1019,19 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const deploy = useCallback(
     function deploy(sdl: string, options: DeployOptions = {}) {
       if (discardedRef.current) return;
-      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy };
+      const providerSelection = options.isAutoDeploy
+        ? undefined
+        : providerSelectionOf(Object.values(selections), [...recommendedBidIds, ...Object.values(recommendedPicks)]);
+      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy, isContainerVm: runsContainerVm(sdl), providerSelection };
 
       function trackDeployFailed(stage: DeployFailureStage, cause?: unknown) {
         const { event, properties } = deployFailedEventOf(stage, attempt, cause);
         analyticsService.track(event, properties);
+      }
+
+      function stopFollowingLease() {
+        setIsManifestOwedByPage(false);
+        setIsLeaseInFlight(false);
       }
 
       function refuseDeploy(stage: DeployFailureStage, message: string) {
@@ -1021,9 +1073,10 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       /** A corrected secret leaves the SDL untouched, because its reference is what the SDL carries, so an unchanged manifest still has to patch. */
       const hasTypedSecrets = Object.keys(options.secrets ?? {}).length > 0;
       const keepsStoredReference = hasSdlReference(sdl);
-      const deployEvents = deployEventsOf(activeDseq, dependencies.deploymentResourcesFromSdl(sdl));
+      const deployEvents = deployEventsOf(attempt, activeDseq, dependencies.deploymentResourcesFromSdl(sdl));
       const attemptNumber = ++deployAttemptRef.current;
       const isReplaced = () => attemptNumber !== deployAttemptRef.current;
+      if (isManifestOwedByPage) stopFollowingLease();
       setDeployError(undefined);
       setDeploySucceeded(false);
       setShowsDeployProgress(false);
@@ -1045,7 +1098,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         queryClient.invalidateQueries({ queryKey: api.v1.listDeployments.getKey() });
         setDeploySucceeded(true);
         redirectTimerRef.current = setTimeout(function redirectToDeployment() {
-          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events"));
+          router.replace(UrlService.deploymentDetails(activeDseq, "EVENTS", "events", tabReservationIdRef.current));
         }, DEPLOY_SUCCESS_DWELL_MS);
       }
 
@@ -1073,11 +1126,22 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         setPhase("quoting");
       }
 
+      function sendManifestAndLease() {
+        submitLease({ followsUnanswered: !attempt.isAutoDeploy });
+      }
+
+      /** The api adopts leases that already landed, so asking again only sends the manifest an unanswered request may never have sent. */
+      function sendManifestOfLandedLease() {
+        submitLease({ followsUnanswered: false });
+      }
+
       /**
        * A manifest hashed from references would ship them to the provider as literal values, so the api's own derivation is
        * left as the only source. A lease the api took on in the background is not marked, as the activity host tells how it ends.
        */
-      function sendManifestAndLease() {
+      function submitLease({ followsUnanswered }: { followsUnanswered: boolean }) {
+        if (isReplaced()) return;
+        const earlierActivityIds = leaseActivities().map(({ id }) => id);
         const lease = keepsStoredReference ? { leases } : { manifest: activeManifest, leases };
         forgetEarlierOutcomes("lease_create", activeDseq);
         setIsAwaitingLeaseHandoff(true);
@@ -1088,6 +1152,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
             onSuccess: function completeOrFollowDeploy(result) {
               setIsLeaseInFlight(false);
               if (isReplaced()) return;
+              setIsManifestOwedByPage(false);
               setIsAwaitingLeaseHandoff(false);
               const activityId = acceptedActivityIdOf(result.data);
               if (activityId) {
@@ -1097,9 +1162,16 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
               markOutcomeHandled("lease_create", activeDseq, "succeeded");
               completeDeploy(result.data.deployment.id.owner);
             },
-            onError: function markAndFailDeploy(cause: unknown) {
+            onError: function followOrFailDeploy(cause: unknown) {
+              if (!isReplaced() && followsUnanswered && isLeaseOutcomeUnknown(cause)) {
+                setIsAwaitingLeaseHandoff(false);
+                setIsManifestOwedByPage(true);
+                void followUnansweredLease(cause, earlierActivityIds);
+                return;
+              }
               setIsLeaseInFlight(false);
               if (isReplaced()) return;
+              setIsManifestOwedByPage(false);
               setIsAwaitingLeaseHandoff(false);
               markOutcomeHandled("lease_create", activeDseq, "failed");
               failDeploy("lease_create", cause);
@@ -1108,11 +1180,51 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
         );
       }
 
+      function readActiveDeployment() {
+        return getDeployment.mutateAsync({ dseq: activeDseq }).then(
+          ({ data }) => data,
+          () => undefined
+        );
+      }
+
+      function leaseActivities() {
+        return (activitiesRef.current ?? []).filter(({ type, meta }) => type === "lease_create" && meta.dseq === activeDseq);
+      }
+
+      /** The activity host already tells why a lease failed in the feed, so only a lease that never got there is explained here. */
+      async function followUnansweredLease(cause: unknown, earlierActivityIds: string[]) {
+        const giveUpAt = Date.now() + MAX_UNANSWERED_LEASE_WAIT_MS;
+
+        while (!isReplaced()) {
+          const deployment = await readActiveDeployment();
+          if (isReplaced()) return;
+
+          if (deployment && leases.every(lease => isLeasedIn(deployment.leases, lease))) {
+            sendManifestOfLandedLease();
+            return;
+          }
+
+          const hasFailedInFeed = leaseActivities().some(({ id, status }) => status === "failed" && !earlierActivityIds.includes(id));
+          const hasRunOutOfTime = !!deployment && Date.now() >= giveUpAt;
+          if (hasFailedInFeed || hasRunOutOfTime) {
+            stopFollowingLease();
+            trackDeployFailed("lease_create", cause);
+            if (!hasFailedInFeed) setDeployError({ message: LEASE_NEVER_CREATED_MESSAGE });
+            setPhase("quoting");
+            return;
+          }
+
+          await wait(PENDING_ACTIVITY_POLL_MS);
+        }
+      }
+
       function updateWholeSdlAndLease() {
+        if (isReplaced()) return;
         updateDeployment.mutate({ dseq: activeDseq, data: { sdl } }, { onSuccess: sendManifestAndLease, onError: cause => failDeploy("update", cause) });
       }
 
       function submitPatch(services: ServicesPatch | undefined, sealedSecrets: string, canResealOnce: boolean) {
+        if (isReplaced()) return;
         forgetEarlierOutcomes("deployment_update", activeDseq);
         patchDeployment.mutate(
           { dseq: activeDseq, data: { ...(services === undefined ? {} : { services }), sealedSecrets } },
@@ -1182,6 +1294,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       dseq,
       manifest,
       selections,
+      recommendedBidIds,
+      recommendedPicks,
       router,
       dependencies,
       queryClient,
@@ -1190,7 +1304,8 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       markOutcomeHandled,
       api,
       settingsId,
-      holdActivityEvents
+      holdActivityEvents,
+      isManifestOwedByPage
     ]
   );
 
@@ -1210,8 +1325,10 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
     pendingClose,
     isCreatingInBackground: backgroundCreate?.dseq === dseq || autoLeasedDseq !== null,
     isLeaseInFlight,
+    isManifestOwedByPage,
     autoLeasedDseq,
     recommendedBidIds,
+    recommendedPicks,
     actions: {
       requestQuotes,
       requestQuotesAgain,
@@ -1223,6 +1340,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       refreshQuotes,
       retry,
       selectProvider,
+      recommendProvider,
       clearSelection,
       deploy
     }
@@ -1239,6 +1357,10 @@ function createQueryFor(isOneClick: boolean): { async: "true"; autoLease?: "true
 
 function isOneClickDeploy(intent: DeploymentIntent, bidStrategy: BidStrategy): boolean {
   return intent.sdlStrategy === "default" && bidStrategy === "auto";
+}
+
+function isLeasedIn(held: { id: BidId; state: string }[], { provider, gseq, oseq }: BidId): boolean {
+  return held.some(({ id, state }) => state !== "closed" && id.provider === provider && id.gseq === gseq && id.oseq === oseq);
 }
 
 function shownOutcomeOf(error: unknown): "succeeded" | "failed" {
@@ -1318,16 +1440,24 @@ function manifestFromSdl(sdl: string): string | null {
   }
 }
 
-/** No provider manifest can be built for a service without an image, which is what a form that never received the deployment's definition holds. */
-function servicesWithoutImageIn(sdl: string): string[] {
+function serviceImagesIn(sdl: string): [name: string, image: unknown][] {
   try {
     const services = (yaml.load(sdl) as { services?: Record<string, { image?: unknown } | null> }).services ?? {};
-    return Object.entries(services)
-      .filter(([, service]) => typeof service?.image !== "string" || !service.image.trim())
-      .map(([name]) => name);
+    return Object.entries(services).map(([name, service]) => [name, service?.image]);
   } catch {
     return [];
   }
+}
+
+/** No provider manifest can be built for a service without an image, which is what a form that never received the deployment's definition holds. */
+function servicesWithoutImageIn(sdl: string): string[] {
+  return serviceImagesIn(sdl)
+    .filter(([, image]) => typeof image !== "string" || !image.trim())
+    .map(([name]) => name);
+}
+
+function runsContainerVm(sdl: string): boolean {
+  return serviceImagesIn(sdl).some(([, image]) => typeof image === "string" && isVmImage(image));
 }
 
 function missingImageMessage(services: string[]): string {
@@ -1335,13 +1465,17 @@ function missingImageMessage(services: string[]): string {
   return `${subject} no image, so there's nothing to deploy. Set the image and try again.`;
 }
 
-function deployEventsOf(dseq: string, resources: ReturnType<typeof deploymentResourcesFromSdl>): HeldActivityEvent[] {
-  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, ...resources };
+function deployEventsOf(
+  { isContainerVm, providerSelection }: DeployAttempt,
+  dseq: string,
+  resources: ReturnType<typeof deploymentResourcesFromSdl>
+): HeldActivityEvent[] {
+  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, isContainerVm, providerSelection, ...resources };
 
   return [
     { event: "create_lease", properties: leaseProperties },
     ...(resources.gpuAmount > 0 ? [{ event: "create_gpu_deployment" as const, properties: leaseProperties }] : []),
-    { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq } }
+    { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq, isContainerVm } }
   ];
 }
 
@@ -1356,10 +1490,19 @@ type DeployFailureStage =
   | "patch"
   | "update"
   | "lease_create"
-  | "background_lease"
-  | "lease_timeout";
+  | "background_lease";
 
-type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean };
+type ProviderSelection = "recommended" | "user" | "mixed";
+
+type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean; isContainerVm: boolean; providerSelection?: ProviderSelection };
+
+/** Tells a deploy on the providers Console recommended apart from one on providers the user picked over them. */
+function providerSelectionOf(selectedBidIds: string[], recommendedBidIds: string[]): ProviderSelection | undefined {
+  if (selectedBidIds.length === 0) return undefined;
+  const recommendedCount = selectedBidIds.filter(bidId => recommendedBidIds.includes(bidId)).length;
+  if (recommendedCount === 0) return "user";
+  return recommendedCount === selectedBidIds.length ? "recommended" : "mixed";
+}
 
 /** Leaves the api's error message out, since it can echo what the user typed. */
 function deployFailedEventOf(stage: DeployFailureStage, attempt: DeployAttempt, cause?: unknown): HeldActivityEvent {
@@ -1396,6 +1539,12 @@ function resumedCreateOf(dseq: string | undefined, pendingCreate: PendingCreate 
   return dseq && pendingCreate ? { dseq, activityId: pendingCreate.activityId, attempt: 0 } : null;
 }
 
+/** A created deployment belongs to the wallet that signed it: the URL keeps the reservation only if the tab's calls named it, never an upcoming one that could later switch them. */
+function createdIntentOf(intent: DeploymentIntent, tabReservationId: string | undefined): DeploymentIntent {
+  const { reservationId: _requested, ...rest } = intent;
+  return tabReservationId ? { ...rest, reservationId: tabReservationId } : rest;
+}
+
 /** Builds the canonical configure URL preserving both template ids, sdl-strategy, draftId and vm alongside the current dseq + bid-strategy, or the template mode URL while authoring. */
 export function buildConfigureUrl(intent: DeploymentIntent, dseq: string | undefined, bidStrategy: BidStrategy): string {
   if (intent.templateMode) {
@@ -1425,6 +1574,7 @@ export function buildConfigureUrl(intent: DeploymentIntent, dseq: string | undef
     gpuCount: intent.gpu?.count,
     gpuMemory: intent.gpu?.memory,
     gpuInterface: intent.gpu?.interface,
-    org: intent.organizationId
+    org: intent.organizationId,
+    reservation: intent.reservationId
   });
 }

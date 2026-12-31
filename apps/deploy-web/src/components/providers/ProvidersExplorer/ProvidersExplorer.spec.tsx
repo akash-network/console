@@ -31,6 +31,14 @@ describe("ProvidersExplorer", () => {
     expect(globe.props().providers).toEqual([{ id: "akash1located", lat: 38.6, lng: -90.2, location: "Missouri, US", gpuCount: 0, vcpuCount: 8 }]);
   });
 
+  it("counts the located providers and their countries, in the singular for one", () => {
+    setup({ locations: [createLocation({ owner: "akash1a", ipCountryCode: "US" })] });
+    expect(screen.getByText("1 provider · 1 country")).toBeInTheDocument();
+
+    setup({ locations: [createLocation({ owner: "akash1b", ipCountryCode: "US" }), createLocation({ owner: "akash1c", ipCountryCode: "DE" })] });
+    expect(screen.getByText("2 providers · 2 countries")).toBeInTheDocument();
+  });
+
   it("lists every provider at a picked pin and turns the globe to it", () => {
     const { globe } = setup({
       locations: [createLocation({ owner: "akash1first", name: "provider.first.com" }), createLocation({ owner: "akash1second", name: "provider.second.com" })]

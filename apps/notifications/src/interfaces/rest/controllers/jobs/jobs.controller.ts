@@ -7,7 +7,7 @@ import { z } from "zod";
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService, PublishOptions } from "@src/infrastructure/broker/services/broker/broker.service";
 import { isoDateTimeSchema } from "@src/lib/http-schema/http-schema";
-import { EmailRecipientSchema, EmailUnsubscribeSchema } from "@src/modules/notifications/dto/NotificationCommand.dto";
+import { EmailRecipientSchema, EmailUnsubscribeSchema, PreRenderedEmailHtmlSchema } from "@src/modules/notifications/dto/NotificationCommand.dto";
 import { NotificationChannelRepository } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import { AuthService } from "../../services/auth/auth.service";
 
@@ -20,6 +20,7 @@ class NotificationJobDto extends createZodDto(
       summary: z.string(),
       description: z.string(),
       code: z.string().optional(),
+      html: PreRenderedEmailHtmlSchema.optional(),
       actions: z
         .array(
           z.object({
@@ -49,6 +50,15 @@ export class JobsController {
   @UsePipes(ZodValidationPipe)
   @ApiNoContentResponse({ description: "Creates a notification job" })
   async createNotification(@Body() job: NotificationJobDto): Promise<Result<void, BadRequestException>> {
+    if (job.payload.html && !job.unsubscribe) {
+      return Err(
+        new BadRequestException({
+          message: "A pre-rendered email must come with its unsubscribe links",
+          code: "PRE_RENDERED_EMAIL_WITHOUT_UNSUBSCRIBE"
+        })
+      );
+    }
+
     const notificationChannelRepository = this.notificationChannelRepository.accessibleBy(this.authService.ability, "read");
     const notificationChannel = job.notificationChannelId
       ? await notificationChannelRepository.findById(job.notificationChannelId)

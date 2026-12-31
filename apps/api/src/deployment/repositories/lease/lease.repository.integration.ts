@@ -581,7 +581,7 @@ async function seedDeploymentWithLeases(leaseCount: number) {
 
 async function seedLease(
   deployment: { id: string; owner: string; dseq: string },
-  overrides: { providerAddress: string; gseq?: number; oseq?: number; closedHeight?: number; price?: number; denom?: string }
+  overrides: { providerAddress: string; gseq?: number; oseq?: number; closedHeight?: number; price?: number; denom?: string; gpuUnits?: number }
 ) {
   const gseq = overrides.gseq ?? 1;
   const group = await createDeploymentGroup({ deploymentId: deployment.id, owner: deployment.owner, dseq: deployment.dseq, gseq });
@@ -596,6 +596,7 @@ async function seedLease(
     providerAddress: overrides.providerAddress,
     closedHeight: overrides.closedHeight,
     price: overrides.price,
-    denom: overrides.denom
+    denom: overrides.denom,
+    ...(overrides.gpuUnits !== undefined && { gpuUnits: overrides.gpuUnits })
   });
 }

@@ -51,6 +51,13 @@ describe(AppCard.name, () => {
     expect(screen.getByText("release")).toBeInTheDocument();
   });
 
+  it("shows the root directory an App is built from next to its repository", () => {
+    setup({ app: buildApp({ repository: "acme/monorepo", rootDirectory: "apps/web" }) });
+
+    expect(screen.getByText("acme/monorepo")).toBeInTheDocument();
+    expect(screen.getByText("apps/web")).toBeInTheDocument();
+  });
+
   it("shows the status, commit title and age of the latest build", () => {
     setup({
       app: buildApp({
@@ -68,7 +75,7 @@ describe(AppCard.name, () => {
   });
 
   it("leaves the build details out of an App that has never been built", () => {
-    setup({ app: buildApp({ repository: "acme/storefront", productionBranch: "main", latestBuild: null }) });
+    setup({ app: buildApp({ repository: "acme/storefront", productionBranch: "main", rootDirectory: null, latestBuild: null }) });
 
     expect(screen.getByRole("article")).toHaveTextContent(/acme\/storefrontmain$/);
     expect(screen.queryByText(/ago$/)).not.toBeInTheDocument();

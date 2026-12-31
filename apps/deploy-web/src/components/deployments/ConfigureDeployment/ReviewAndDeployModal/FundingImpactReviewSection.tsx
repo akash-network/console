@@ -8,6 +8,7 @@ import Link from "next/link";
 import { BalanceBreakdownBar } from "@src/components/billing-usage/AccountBalanceOverview/BalanceBreakdownBar";
 import { UsdValue } from "@src/components/billing-usage/UsdValue/UsdValue";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import type { TrialGpuPick } from "@src/store/addCreditsStore";
 import { UrlService } from "@src/utils/urlUtils";
 import type { FundingImpact } from "./useFundingImpact";
 
@@ -24,6 +25,7 @@ const ADD_CREDITS_DESCRIPTION = "Add credits to keep this deployment funded and 
 type Props = {
   impact: FundingImpact;
   runtimeLimitHours: number | undefined;
+  trialGpu?: TrialGpuPick;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -42,7 +44,6 @@ type StateActions = {
 const STATE_BADGES: Partial<Record<VisibleImpact["state"], Badge>> = {
   "crosses-threshold": { label: "Buys credits", tone: "warning" },
   trial: { label: "Trial", tone: "neutral" },
-  "no-payment-method": { label: "No payment method", tone: "warning" },
   "not-enough-available": { label: "Not enough available", tone: "warning" }
 };
 
@@ -56,7 +57,7 @@ const BADGE_TONES: Record<Badge["tone"], string> = {
  * of, and whether it triggers an automatic credit purchase. Purely informative — it never blocks the
  * deploy, and it renders nothing at all when the estimate can't be made.
  */
-export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHours, dependencies: d = DEPENDENCIES }) => {
+export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHours, trialGpu, dependencies: d = DEPENDENCIES }) => {
   const openAddCredits = d.useAddCredits();
   const [isExpanded, setIsExpanded] = useState(false);
   const usd = (value: number) => <d.UsdValue value={value} />;
@@ -95,7 +96,8 @@ export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHour
           description: ADD_CREDITS_DESCRIPTION,
           context: "review_funding_impact",
           deploymentDailyCostUsd: impact.dailyCostUsd,
-          suggestFirstDeployment: false
+          suggestFirstDeployment: false,
+          trialGpu
         })
       }
     >
@@ -106,7 +108,7 @@ export const FundingImpactReviewSection: FC<Props> = ({ impact, runtimeLimitHour
     addCredits: renderAddCredits("default"),
     addCreditsSecondary: renderAddCredits("outline"),
     setUpAutoTopUp: (
-      <Button size="sm" asChild>
+      <Button size="sm" variant="outline" asChild>
         <d.Link href={UrlService.billing({ setupAutoTopUp: true })} target="_blank" rel="noopener noreferrer">
           Add Payment Method
         </d.Link>
@@ -206,9 +208,7 @@ function renderStateDetails(impact: VisibleImpact, usd: (value: number) => React
     case "no-payment-method":
       return (
         <Callout tone="neutral">
-          <span className="flex-1">
-            No payment method on file, so nothing is charged automatically. Add a card and turn on Auto Top-Up to keep this deployment funded.
-          </span>
+          <span className="flex-1">Optional: add a card and turn on Auto Top-Up to keep this deployment funded when your credits run low.</span>
           {actions.setUpAutoTopUp}
         </Callout>
       );

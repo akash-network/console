@@ -1,0 +1,1 @@
+ALTER TABLE "akash"."leases" ADD COLUMN "unsettled_amount" numeric(38, 18) DEFAULT '0' NOT NULL;

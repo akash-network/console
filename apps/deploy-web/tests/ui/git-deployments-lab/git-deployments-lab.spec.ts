@@ -54,10 +54,14 @@ test.describe("Git deployments, from repository to running app", () => {
     await shot("import-connect-github");
 
     await page.getByRole("button", { name: "Connect GitHub" }).click();
-    await expect(page.getByRole("heading", { name: "Install Akash Console" })).toBeVisible();
-    await shot("github-install-screen");
+    await expect(page.getByRole("heading", { name: "Authorize Akash Console" })).toBeVisible();
+    await shot("github-authorize-screen");
 
-    await page.getByRole("link", { name: "Install & Authorize" }).click();
+    await page.getByRole("link", { name: "Authorize" }).click();
+    await expect(page.getByRole("heading", { name: "Choose a GitHub account" })).toBeVisible({ timeout: 180_000 });
+    await shot("github-choose-account");
+
+    await page.getByRole("button", { name: "Connect acme" }).click();
     await expect(page.getByRole("button", { name: "Import acme/hello-akash" })).toBeVisible({ timeout: 180_000 });
     await expect(page.getByRole("button", { name: "Import acme/public-site" })).toBeVisible();
     await shot("import-repositories");

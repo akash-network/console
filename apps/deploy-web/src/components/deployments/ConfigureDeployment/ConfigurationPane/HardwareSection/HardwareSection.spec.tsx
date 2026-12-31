@@ -3,6 +3,7 @@ import { forwardRef } from "react";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 
+import { UnhostableConfigurationProvider } from "../../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { DEPENDENCIES, HardwareSection } from "./HardwareSection";
 
 import { render, screen } from "@testing-library/react";
@@ -219,6 +220,15 @@ describe(HardwareSection.name, () => {
     expect(openAddCredits).toHaveBeenCalledExactlyOnceWith({ initialTab: "purchase", suggestFirstDeployment: false, context, description });
   });
 
+  it("has the add credits sheet say when no provider can host the configuration", () => {
+    const TrialResourceLimitHint = vi.fn<typeof DEPENDENCIES.TrialResourceLimitHint>(() => null);
+    const { openAddCredits } = setup({ isUnhostable: true, dependencies: { TrialResourceLimitHint } });
+
+    TrialResourceLimitHint.mock.lastCall?.[0].onUnlock?.();
+
+    expect(openAddCredits).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ context: "configure_unlock_size_limit", isUnhostable: true }));
+  });
+
   it("states the trial size cap with an unlock handler while the pane is editable", () => {
     const TrialResourceLimitHint = vi.fn(() => null);
 
@@ -289,7 +299,13 @@ describe(HardwareSection.name, () => {
     expect(TrialGpuBlockHint).not.toHaveBeenCalled();
   });
 
-  function setup(input: { serviceIndex?: number; locked?: boolean; showsDeploymentLimit?: boolean; dependencies?: Partial<typeof DEPENDENCIES> }) {
+  function setup(input: {
+    serviceIndex?: number;
+    locked?: boolean;
+    showsDeploymentLimit?: boolean;
+    isUnhostable?: boolean;
+    dependencies?: Partial<typeof DEPENDENCIES>;
+  }) {
     const openAddCredits = vi.fn();
     const dependencies = MockComponents(DEPENDENCIES, {
       useTrialGate: () => ({ isRestricted: false, isWalletReady: false, isGpuLocked: false }),
@@ -297,12 +313,14 @@ describe(HardwareSection.name, () => {
       ...input.dependencies
     });
     render(
-      <HardwareSection
-        serviceIndex={input.serviceIndex ?? 0}
-        locked={input.locked}
-        showsDeploymentLimit={input.showsDeploymentLimit}
-        dependencies={dependencies}
-      />
+      <UnhostableConfigurationProvider value={{ isUnhostable: input.isUnhostable ?? false, onRequestHardware: vi.fn() }}>
+        <HardwareSection
+          serviceIndex={input.serviceIndex ?? 0}
+          locked={input.locked}
+          showsDeploymentLimit={input.showsDeploymentLimit}
+          dependencies={dependencies}
+        />
+      </UnhostableConfigurationProvider>
     );
 
     return { openAddCredits };

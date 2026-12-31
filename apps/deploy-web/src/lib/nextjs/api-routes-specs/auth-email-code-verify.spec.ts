@@ -39,6 +39,17 @@ describe("POST /api/auth/email-code-verify", () => {
     expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: "Europe/Paris", referralCode: undefined });
   });
 
+  it("hands the browser id from its cookie to register-user", async () => {
+    const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
+    const { sessionService } = await callHandler({
+      body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
+      verifyResult: Ok(session),
+      cookies: { "unleash-session-id": "browser-1" }
+    });
+
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, expect.objectContaining({ browserId: "browser-1" }));
+  });
+
   it("merges the local user settings into the session before persisting it", async () => {
     const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
     const { setSession } = await callHandler({

@@ -104,7 +104,13 @@ describe("Marketplace template insights", () => {
         { kind: "page_view", viewedOn: dayOf(subDays(today, 9)), viewers: 4 },
         { kind: "page_view", viewedOn: dayOf(today), viewers: 5, network: "sandbox" }
       ]);
-      await seedDeployment(template.id, { versionId: first.id, organizationId: outsider.organizationId, deployedAt: subDays(today, 3), leasedAt: subDays(today, 3), stillRunning: true });
+      await seedDeployment(template.id, {
+        versionId: first.id,
+        organizationId: outsider.organizationId,
+        deployedAt: subDays(today, 3),
+        leasedAt: subDays(today, 3),
+        stillRunning: true
+      });
       await seedDeployment(template.id, { versionId: second.id, organizationId: outsider.organizationId, deployedAt: today, leasedAt: today });
       await seedDeployment(template.id, { versionId: second.id, organizationId: outsider.organizationId, deployedAt: today });
       await seedDeployment(template.id, { versionId: second.id, organizationId: team.id, deployedAt: today, leasedAt: today });
@@ -118,7 +124,20 @@ describe("Marketplace template insights", () => {
         days: 7,
         from: dayOf(subDays(today, 6)),
         to: dayOf(today),
-        current: { views: 3, configureOpens: 2, deploys: 3, leases: 2, decidedLeases: 1, stillRunning: 1, forks: 0, leaseRate: null, stillRunningRate: null },
+        current: {
+          views: 3,
+          configureOpens: 2,
+          deploys: 3,
+          leases: 2,
+          decidedLeases: 1,
+          stillRunning: 1,
+          weekDecidedLeases: 0,
+          stillRunning7d: 0,
+          forks: 0,
+          leaseRate: null,
+          stillRunningRate: null,
+          stillRunning7dRate: null
+        },
         previous: { views: 4, deploys: 1, leases: 0 },
         versions: [
           { version: 1, deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 1 },

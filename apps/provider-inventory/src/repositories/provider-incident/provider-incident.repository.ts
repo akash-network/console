@@ -1,6 +1,7 @@
-import { and, eq, getTableName, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, getTableName, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
+import type { IncidentHistory } from "@src/domain/provider-uptime/provider-uptime";
 import { providerIncidents } from "@src/model-schemas/provider-incident/provider-incident.schema";
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";
 import { type Database, PG_CLIENT } from "@src/providers/postgres.provider";
@@ -32,6 +33,10 @@ export interface DailyDowntimeRow {
   hasOpenIncident: boolean; // true if the provider has ANY currently-open incident
   incidentCount: number; // incident intervals overlapping that day
   downtimeSeconds: number; // clipped-to-day downtime in seconds (max 86400/day)
+}
+
+export interface ProviderIncidentHistory extends IncidentHistory {
+  owner: string;
 }
 
 @singleton()
@@ -143,6 +148,40 @@ export class ProviderIncidentRepository {
       .innerJoin(providerInventory, eq(providerInventory.owner, providerIncidents.provider))
       .where(and(isNull(providerIncidents.endedAt), lte(providerIncidents.startedAt, sql`now() - make_interval(days => ${minAgeDays})`)))
       .orderBy(providerIncidents.startedAt);
+  }
+
+  /** One row per tracked provider, carrying only the incidents that overlap `[since, until)`; a provider with none gets an empty list. */
+  async findIncidentHistories(input: { since: Date; until: Date; owner?: string }): Promise<ProviderIncidentHistory[]> {
+    const rows = await this.driver
+      .getDb()
+      .select({
+        owner: providerInventory.owner,
+        trackedSince: providerInventory.createdAt,
+        startedAt: providerIncidents.startedAt,
+        endedAt: providerIncidents.endedAt
+      })
+      .from(providerInventory)
+      .leftJoin(
+        providerIncidents,
+        and(
+          eq(providerIncidents.provider, providerInventory.owner),
+          lt(providerIncidents.startedAt, input.until),
+          or(isNull(providerIncidents.endedAt), gt(providerIncidents.endedAt, input.since))
+        )
+      )
+      .where(input.owner === undefined ? undefined : eq(providerInventory.owner, input.owner))
+      .orderBy(asc(providerInventory.owner), asc(providerIncidents.startedAt));
+
+    const historyByOwner = new Map<string, ProviderIncidentHistory>();
+    for (const row of rows) {
+      const history = historyByOwner.get(row.owner) ?? { owner: row.owner, trackedSince: row.trackedSince, incidents: [] };
+      historyByOwner.set(row.owner, history);
+      if (row.startedAt) {
+        history.incidents.push({ startedAt: row.startedAt, endedAt: row.endedAt });
+      }
+    }
+
+    return [...historyByOwner.values()];
   }
 
   async deleteEndedBefore(retentionDays: number): Promise<number> {

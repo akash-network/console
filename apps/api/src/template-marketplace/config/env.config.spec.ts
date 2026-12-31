@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { envSchema } from "./env.config";
 
 describe("envSchema", () => {
-  it("defaults to hourly limits on creating and saving and daily limits on publishing and reporting", () => {
+  it("defaults to hourly limits on creating and saving, daily limits on publishing and reporting, and lower caps until an organization pays", () => {
     expect(envSchema.parse({})).toEqual({
       TEMPLATE_CREATE_LIMIT_PER_USER: 20,
       TEMPLATE_CREATE_LIMIT_PER_ORGANIZATION: 60,
@@ -17,12 +17,17 @@ describe("envSchema", () => {
       TEMPLATE_REPORT_LIMIT_PER_USER: 10,
       TEMPLATE_REPORT_LIMIT_PER_ORGANIZATION: 30,
       TEMPLATE_REPORT_LIMIT_WINDOW_SECONDS: 86400,
+      TEMPLATE_MAX_PER_PAID_ORGANIZATION: 500,
+      TEMPLATE_MAX_PER_UNPAID_ORGANIZATION: 20,
+      TEMPLATE_VERSION_MAX_PER_PAID_ORGANIZATION: 10_000,
+      TEMPLATE_VERSION_MAX_PER_UNPAID_ORGANIZATION: 200,
       TEMPLATE_POPULAR_WEEKLY_DEPLOYERS: 25,
       TEMPLATE_IMAGE_WATCH_MAX_TEMPLATES: 200,
       TEMPLATE_IMAGE_WATCH_INTERVAL_SECONDS: 21600,
       TEMPLATE_SCORE_RECOMPUTE_INTERVAL_SECONDS: 3600,
       TEMPLATE_SCORE_MAX_TEMPLATES: 2000,
       TEMPLATE_SCORE_TRIAL_WEIGHT: 0.25,
+      TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: 2,
       TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS: 30,
       TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: 180,
       TEMPLATE_SCORE_TRENDING_WINDOW_DAYS: 7,
@@ -52,11 +57,16 @@ describe("envSchema", () => {
         TEMPLATE_SCORE_RECOMPUTE_INTERVAL_SECONDS: "16",
         TEMPLATE_SCORE_MAX_TEMPLATES: "17",
         TEMPLATE_SCORE_TRIAL_WEIGHT: "0.5",
+        TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: "1.5",
         TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS: "18",
         TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: "19",
         TEMPLATE_SCORE_TRENDING_WINDOW_DAYS: "20",
         TEMPLATE_SCORE_TRENDING_MIN_VOLUME: "21",
-        TEMPLATE_TRENDING_ROW_MIN_TEMPLATES: "22"
+        TEMPLATE_TRENDING_ROW_MIN_TEMPLATES: "22",
+        TEMPLATE_MAX_PER_PAID_ORGANIZATION: "23",
+        TEMPLATE_MAX_PER_UNPAID_ORGANIZATION: "24",
+        TEMPLATE_VERSION_MAX_PER_PAID_ORGANIZATION: "25",
+        TEMPLATE_VERSION_MAX_PER_UNPAID_ORGANIZATION: "26"
       })
     ).toEqual({
       TEMPLATE_CREATE_LIMIT_PER_USER: 1,
@@ -71,12 +81,17 @@ describe("envSchema", () => {
       TEMPLATE_REPORT_LIMIT_PER_USER: 10,
       TEMPLATE_REPORT_LIMIT_PER_ORGANIZATION: 11,
       TEMPLATE_REPORT_LIMIT_WINDOW_SECONDS: 12,
+      TEMPLATE_MAX_PER_PAID_ORGANIZATION: 23,
+      TEMPLATE_MAX_PER_UNPAID_ORGANIZATION: 24,
+      TEMPLATE_VERSION_MAX_PER_PAID_ORGANIZATION: 25,
+      TEMPLATE_VERSION_MAX_PER_UNPAID_ORGANIZATION: 26,
       TEMPLATE_POPULAR_WEEKLY_DEPLOYERS: 13,
       TEMPLATE_IMAGE_WATCH_MAX_TEMPLATES: 14,
       TEMPLATE_IMAGE_WATCH_INTERVAL_SECONDS: 15,
       TEMPLATE_SCORE_RECOMPUTE_INTERVAL_SECONDS: 16,
       TEMPLATE_SCORE_MAX_TEMPLATES: 17,
       TEMPLATE_SCORE_TRIAL_WEIGHT: 0.5,
+      TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: 1.5,
       TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS: 18,
       TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: 19,
       TEMPLATE_SCORE_TRENDING_WINDOW_DAYS: 20,
@@ -121,9 +136,20 @@ describe("envSchema", () => {
     expect(() => envSchema.parse({ TEMPLATE_SCORE_TRIAL_WEIGHT: value })).toThrow();
   });
 
-  it.each(["", "   "])("falls back to the default for a trial weight or a score window set to %j", blank => {
-    expect(envSchema.parse({ TEMPLATE_SCORE_TRIAL_WEIGHT: blank, TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: blank })).toMatchObject({
+  it.each(["0", "0.5", "10"])("accepts %j as the bonus weight of a deployment still running after 7 days, 0 turning the bonus off", value => {
+    expect(envSchema.parse({ TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: value }).TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT).toBe(Number(value));
+  });
+
+  it.each(["-0.1", "10.01", "double"])("refuses %j as the bonus weight of a deployment still running after 7 days", value => {
+    expect(() => envSchema.parse({ TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: value })).toThrow();
+  });
+
+  it.each(["", "   "])("falls back to the default for a trial weight, a bonus weight or a score window set to %j", blank => {
+    expect(
+      envSchema.parse({ TEMPLATE_SCORE_TRIAL_WEIGHT: blank, TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: blank, TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: blank })
+    ).toMatchObject({
       TEMPLATE_SCORE_TRIAL_WEIGHT: 0.25,
+      TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: 2,
       TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: 180
     });
   });

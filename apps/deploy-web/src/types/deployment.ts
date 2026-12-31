@@ -265,6 +265,10 @@ export interface DeploymentDto {
 
 export type ListDeploymentsItem = paths["/v1/deployments"]["get"]["responses"][200]["content"]["application/json"]["data"]["deployments"][number];
 
+export type DeploymentTemplateVersion = NonNullable<
+  NonNullable<paths["/v1/deployments/{dseq}"]["get"]["responses"][200]["content"]["application/json"]["data"]["consoleSettings"]>["templateVersion"]
+>;
+
 /** What the console observed running inside a lease's containers, as distinct from the model its group requested on chain. */
 export type DetectedLeaseGpus = NonNullable<ListDeploymentsItem["leases"][number]["detectedGpus"]>;
 

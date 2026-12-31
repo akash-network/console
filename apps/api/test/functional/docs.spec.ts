@@ -15,6 +15,8 @@ const NOTIFICATIONS_SWAGGER_PATH = fileURLToPath(new URL("../../../notifications
 const WITHHELD_ROUTES = [
   "GET /v1/billing-details",
   "PUT /v1/billing-details",
+  "GET /v1/reservations",
+  "GET /v1/reservations/invoices",
   "POST /v1/stripe-webhook",
   "GET /v1/stripe/first-purchase-bonus",
   "POST /v1/stripe/coupons/apply",
@@ -32,7 +34,8 @@ const WITHHELD_ROUTES = [
   "POST /v1/stripe/transactions/{id}/invoice",
   "POST /v1/app-builds/{buildId}/logs",
   "POST /v1/app-builds/{buildId}/result",
-  "POST /v1/github/webhooks"
+  "POST /v1/github/webhooks",
+  "GET /v1/registry/token"
 ];
 const WITHHELD_FEEDBACK_ROUTES = [
   "POST /v1/feedback",
@@ -82,6 +85,8 @@ const UNRELEASED_GIT_DEPLOYMENT_ROUTES = [
   "POST /v1/apps",
   "POST /v1/apps/{id}/builds",
   "POST /v1/apps/{id}/builds/{buildId}/rollback",
+  "POST /v1/github/authorizations",
+  "POST /v1/github/authorize-urls",
   "POST /v1/github/install-urls",
   "POST /v1/github/installations"
 ];

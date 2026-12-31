@@ -92,6 +92,24 @@ describe("AddCreditsHost", () => {
     expect(AddCreditsSheet.mock.lastCall?.[0]).toMatchObject({ open: true, deploymentDailyCostUsd: 12 });
   });
 
+  it("tells the sheet which locked GPU it was opened over", () => {
+    const AddCreditsSheet = vi.fn((_props: Parameters<typeof DEPENDENCIES.AddCreditsSheet>[0]) => <></>);
+    const { open } = setup({ AddCreditsSheet });
+
+    open({ trialGpu: { hourlyPriceUsd: 1.5 } });
+
+    expect(AddCreditsSheet.mock.lastCall?.[0]).toMatchObject({ open: true, trialGpu: { hourlyPriceUsd: 1.5 } });
+  });
+
+  it("tells the sheet when no provider can host the configuration it was opened from", () => {
+    const AddCreditsSheet = vi.fn((_props: Parameters<typeof DEPENDENCIES.AddCreditsSheet>[0]) => <></>);
+    const { open } = setup({ AddCreditsSheet });
+
+    open({ isUnhostable: true });
+
+    expect(AddCreditsSheet.mock.lastCall?.[0]).toMatchObject({ open: true, isUnhostable: true });
+  });
+
   it("lets the call site pick up where the user left off once a purchase is confirmed", () => {
     const { open } = setup();
     const onCreditsAdded = vi.fn();

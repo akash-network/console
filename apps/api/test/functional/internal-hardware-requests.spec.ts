@@ -1,10 +1,13 @@
 import { faker } from "@faker-js/faker";
+import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { JOB_NAME } from "@src/core";
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { HardwareRequestRepository } from "@src/hardware-request/repositories/hardware-request/hardware-request.repository";
 import { HardwareRequestEventRepository } from "@src/hardware-request/repositories/hardware-request-event/hardware-request-event.repository";
 import { HardwareRequestOfferRepository } from "@src/hardware-request/repositories/hardware-request-offer/hardware-request-offer.repository";
@@ -17,7 +20,9 @@ import { UserRepository } from "@src/user/repositories";
 import { createAkashAddress, createProvider } from "@test/seeders";
 import { seedHardwareRequest } from "@test/seeders/db/hardware-request.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
+import { createProviderUptimeDetail } from "@test/seeders/provider-state.seeder";
 import { findJobRows } from "@test/services/job-queue-harness";
+import { interceptProviderInventoryProviders, interceptProviderInventoryProvidersFailure } from "@test/services/provider-inventory-providers-intercept";
 
 type QueueItem = { id: string; organizationName: string | null; lastRepliedAt: string | null; owner: string | null };
 
@@ -347,6 +352,41 @@ describe("Internal hardware requests", () => {
   });
 
   describe("POST /internal/hardware-requests/{id}/offers", () => {
+    beforeEach(() => {
+      useProviderInventory(false);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      nock.cleanAll();
+    });
+
+    it("drafts an offer with the 7-day uptime provider inventory reports while the flag is on", async () => {
+      useProviderInventory(true);
+      const { seed } = await setup();
+      const hardwareRequest = await seed({});
+      const provider = await createProvider({ uptime7d: 0.5 });
+      interceptProviderInventoryProviders({ uptimes: [createProviderUptimeDetail({ owner: provider.owner, uptime7d: 0.91 })] });
+
+      const { status, data } = await offerRequest("POST", `/internal/hardware-requests/${hardwareRequest.id}/offers`, anOffer(provider.owner));
+
+      expect(status).toBe(201);
+      expect(data).toMatchObject({ providerAddress: provider.owner, providerUptime7d: 0.91 });
+    });
+
+    it("drafts an offer with the chain database's uptime when provider inventory fails while the flag is on", async () => {
+      useProviderInventory(true);
+      const { seed } = await setup();
+      const hardwareRequest = await seed({});
+      const provider = await createProvider({ uptime7d: 0.5 });
+      interceptProviderInventoryProvidersFailure();
+
+      const { status, data } = await offerRequest("POST", `/internal/hardware-requests/${hardwareRequest.id}/offers`, anOffer(provider.owner));
+
+      expect(status).toBe(201);
+      expect(data).toMatchObject({ providerAddress: provider.owner, providerUptime7d: 0.5 });
+    });
+
     it("drafts an offer with the provider's audit and uptime, and lists it on the request", async () => {
       const { seed } = await setup();
       const hardwareRequest = await seed({});
@@ -613,5 +653,13 @@ describe("Internal hardware requests", () => {
       await seedHardwareRequest({ userId: user.id, organizationId: organization.id, gpuModel, ...overrides });
 
     return { seed, organization, gpuModel };
+  }
+
+  function useProviderInventory(enabled: boolean) {
+    const featureFlagsService = container.resolve(FeatureFlagsService);
+    const isEnabled = featureFlagsService.isEnabled.bind(featureFlagsService);
+    vi.spyOn(featureFlagsService, "isEnabled").mockImplementation((flag, context) =>
+      flag === FeatureFlags.PROVIDER_INVENTORY_PROVIDERS ? enabled : isEnabled(flag, context)
+    );
   }
 });

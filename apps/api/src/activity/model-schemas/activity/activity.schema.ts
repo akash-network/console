@@ -36,6 +36,7 @@ export type DeploymentServiceSetting = (typeof DEPLOYMENT_SERVICE_SETTINGS)[numb
 export type DeploymentServiceChanges = {
   service: string;
   image?: string;
+  previousImage?: string;
   addedEnv?: string[];
   changedEnv?: string[];
   removedEnv?: string[];

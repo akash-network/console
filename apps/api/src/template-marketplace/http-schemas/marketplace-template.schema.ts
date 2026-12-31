@@ -103,6 +103,11 @@ export const StillUpAfter24hSchema = z.number().min(0).max(1).nullable().openapi
   description: "The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases"
 });
 
+export const StillUpAfter7dSchema = z.number().min(0).max(1).nullable().openapi({
+  description:
+    "The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases"
+});
+
 export const PublisherCountsSchema = z
   .object({
     templates: z.number().int().nonnegative().openapi({ description: "The templates the publisher page lists" }),
@@ -178,6 +183,7 @@ export const MarketplaceTemplateSchema = z
       deploys: DeploysSchema,
       lastDeployedAt: LastDeployedAtSchema,
       stillUpAfter24h: StillUpAfter24hSchema,
+      stillUpAfter7d: StillUpAfter7dSchema,
       forks: ForksSchema,
       favorites: z.number().int().nonnegative().openapi({ description: "The people who keep the template among their favorites" })
     })

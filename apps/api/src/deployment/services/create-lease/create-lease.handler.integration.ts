@@ -13,6 +13,7 @@ import { ActivityRepository } from "@src/activity/repositories/activity/activity
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { type ApiPgDatabase, type EnqueueOptions, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import type { DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { AutoLeaseHandler } from "@src/deployment/services/auto-lease/auto-lease.handler";
 import { AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
@@ -25,7 +26,11 @@ import {
   reconcileLeaseCreateOptionsFor
 } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
-import { ProviderService } from "@src/provider/services/provider/provider.service";
+import {
+  PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE,
+  PROVIDER_MANIFEST_VERSION_STALE_MESSAGE,
+  ProviderService
+} from "@src/provider/services/provider/provider.service";
 import { CreateLeaseHandler } from "./create-lease.handler";
 import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf, type OneClickPick } from "./create-lease.job";
 
@@ -79,6 +84,63 @@ describe(CreateLeaseHandler.name, () => {
     const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "onboarding_lease_created");
     expect(leaseReports).toEqual([
       [actorId, "onboarding_lease_created", { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider], pickedBy: "console" }]
+    ]);
+  });
+
+  it("reports a lease the member picked the provider for as created once, run the way a worker runs it", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, actorId, leases, activityId } = await setup();
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_created");
+    expect(leaseReports).toEqual([
+      [
+        actorId,
+        "lease_created",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider] },
+        { insertId: `lease_created:${activityId}` }
+      ]
+    ]);
+  });
+
+  it("reports a manifest the provider refused as a lease that failed at the manifest stage", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(422, "refused", { errorCode: "provider_manifest_invalid", data: { reason: "invalid manifest" } })
+    );
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "provider_manifest_invalid", failureStage: "manifest" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
+    ]);
+  });
+
+  it("reports a provider still behind the chain as a manifest it did not receive, failed at the provider stage", async () => {
+    const { createInBackground, waitForJobIn, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(409, PROVIDER_MANIFEST_VERSION_STALE_MESSAGE, { errorCode: PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE })
+    );
+
+    await createInBackground({ retryLimit: 0 });
+
+    await waitForJobIn("failed");
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "manifest_not_delivered", failureStage: "provider" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
     ]);
   });
 
@@ -261,6 +323,30 @@ describe(CreateLeaseHandler.name, () => {
     ]);
   });
 
+  it("ends a one-click match quietly when the deployment was closed before Console's lease landed", async () => {
+    const { createInBackground, findActivity, awaitCompleted, bidHttpService, deploymentReaderService, analyticsService, wallet, actorId, leases } =
+      await setup({ oneClickPick: "console" });
+    const closedBid = createBid({ owner: wallet.address!, ...leases[0] });
+    closedBid.bid.state = "closed";
+    bidHttpService.list.mockResolvedValue([closedBid]);
+    deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+      mock<DeploymentResponse>({ deployment: mock<DeploymentResponse["deployment"]>({ state: "closed" }) })
+    );
+
+    await createInBackground();
+
+    const job = await awaitCompleted();
+    expect(job.retry_count).toBe(0);
+    expect(await findActivity()).toMatchObject({
+      status: "failed",
+      meta: { dseq: leases[0].dseq, providers: [], error: { code: "deployment_closed" } }
+    });
+    expect(analyticsService.track.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
+      [actorId, "lease_create_failed"],
+      [actorId, "onboarding_match_cancelled"]
+    ]);
+  });
+
   it("keeps the activity pending while the lease still has retries to come", async () => {
     const { createInBackground, findActivity, waitForJobIn, providerService } = await setup();
     providerService.sendManifest.mockRejectedValue(createError(503, "Provider service is temporarily unavailable"));
@@ -299,6 +385,9 @@ describe(CreateLeaseHandler.name, () => {
     const analyticsService = container.resolve(AnalyticsService);
     vi.spyOn(analyticsService, "track").mockReturnValue(undefined);
     const deploymentReaderService = container.resolve(DeploymentReaderService);
+    vi.spyOn(deploymentReaderService, "findByWalletAndDseqWithoutProviderStatus").mockResolvedValue(
+      mock<DeploymentResponse>({ deployment: mock<DeploymentResponse["deployment"]>({ state: "active" }) })
+    );
     vi.spyOn(deploymentReaderService, "findListedByOwnerAndDseq").mockResolvedValue({
       deployment: mock<DeploymentInfo>({ groups: [{ id: { owner: wallet.address!, dseq, gseq: 1 }, state: "paused" }] as DeploymentInfo["groups"] }),
       leases: []
@@ -312,6 +401,7 @@ describe(CreateLeaseHandler.name, () => {
       leaseHttpService: vi.mocked(leaseHttpService),
       bidHttpService: vi.mocked(bidHttpService),
       signerService: vi.mocked(signerService),
+      deploymentReaderService: vi.mocked(deploymentReaderService),
       providerService: vi.mocked(providerService),
       analyticsService: vi.mocked(analyticsService),
       awaitCompleted: () => expectJobCompleted(CreateLease[JOB_NAME], { singletonKey }),

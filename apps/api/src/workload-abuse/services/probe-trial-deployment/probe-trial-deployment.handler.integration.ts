@@ -32,6 +32,14 @@ const ISOLATED_ACCELERATED_EVIDENCE = [
   "1234 ppid=1 starttime=100 accel=1 comm=python3"
 ].join("\n");
 
+const SSH_SCAN_EVIDENCE = [
+  "--netl",
+  ...Array.from({ length: 10 }, (_, index) => {
+    const lastOctet = (index + 1).toString(16).padStart(2, "0").toUpperCase();
+    return `      1 ${(40_000 + index).toString(16).toUpperCase()} ${lastOctet}6433C6:0016 02`;
+  })
+].join("\n");
+
 const jobWorkers = useJobWorkers(() => [container.resolve(ProbeTrialDeploymentHandler)]);
 
 describe(ProbeTrialDeploymentHandler.name, () => {
@@ -239,6 +247,34 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
   });
 
+  it("confirms a service dialling ssh on many hosts at once and stops probing", async () => {
+    const { probeDeployment, findDetections, findNextProbe } = await setup({
+      verdict: "clean",
+      outboundScanMode: "enforce",
+      shellEvidence: [{ service: "web", provider: "akash1provider", status: "completed", evidence: SSH_SCAN_EVIDENCE }]
+    });
+
+    await probeDeployment();
+
+    expect(await findDetections()).toMatchObject([
+      { verdict: "behavioural", evidenceExcerpt: expect.stringContaining("[outbound-scan] service:web provider:akash1provider port:22 hosts:10") }
+    ]);
+    expect(await findNextProbe()).toBeUndefined();
+  });
+
+  it("keeps probing a service dialling ssh on many hosts while the rule only reports", async () => {
+    const { probeDeployment, findDetections, findNextProbe } = await setup({
+      verdict: "clean",
+      outboundScanMode: "report",
+      shellEvidence: [{ service: "web", provider: "akash1provider", status: "completed", evidence: SSH_SCAN_EVIDENCE }]
+    });
+
+    await probeDeployment();
+
+    expect(await findDetections()).toHaveLength(0);
+    expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
+  });
+
   it.each(["hard", "behavioural"] as const)("records nothing more for a deployment already confirmed with a %s detection", async verdict => {
     const { probeDeployment, findDetections, probe, seedExistingDetection } = await setup({ verdict: "clean" });
     await seedExistingDetection(verdict);
@@ -259,6 +295,7 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     behaviouralEnforcementEnabled?: boolean;
     unreadableGpuServices?: string[];
     unreadableGpuServiceMode?: "off" | "report" | "enforce";
+    outboundScanMode?: "off" | "report" | "enforce";
   }) {
     const { enqueue, startWorkers } = await jobWorkers();
     const detectionRepository = container.resolve(WorkloadAbuseDetectionRepository);
@@ -272,7 +309,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
       WORKLOAD_ABUSE_PROBE_ENABLED: true,
       WORKLOAD_ABUSE_BEHAVIOURAL_SIGNALS_ENABLED: input.behaviouralSignalsEnabled ?? false,
       WORKLOAD_ABUSE_BEHAVIOURAL_ENFORCEMENT_ENABLED: input.behaviouralEnforcementEnabled ?? false,
-      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: input.unreadableGpuServiceMode ?? "report"
+      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: input.unreadableGpuServiceMode ?? "report",
+      WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE: input.outboundScanMode ?? "report"
     };
     vi.spyOn(config, "get").mockImplementation((key => (key in overrides ? overrides[key] : readConfig(key))) as typeof config.get);
 

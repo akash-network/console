@@ -1,15 +1,22 @@
 import type { AkashBlock as Block, Lease, Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { Day } from "@akashnetwork/database/dbSchemas/base";
 import type { CosmosHttpService } from "@akashnetwork/http-sdk";
+import type { LoggerService } from "@akashnetwork/logging";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { SinkMigrationMilestone } from "@src/dashboard/config/sink-migration-milestones.config";
 import type { LeasesDurationQuery } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
+import type { DashboardConfig } from "@src/dashboard/providers/config.provider";
 import type { DayRepository } from "@src/gpu/repositories/day.repository";
+import type { ProviderInventoryCapacityHttpService } from "@src/provider/services/provider-inventory-capacity-http/provider-inventory-capacity-http.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import type { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
 import type { StatsRepository } from "../../repositories/stats";
 import type { SinkDashboardTotalsRow, SinkTransferRow } from "../../repositories/stats/stats.repository";
 import type { TrialCreditSpendDayRepository } from "../../repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
@@ -19,6 +26,7 @@ import { StatsService } from "./stats.service";
 import { isValidGraphDataName } from "./stats.types";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
+import { createInventoryNetworkCapacity } from "@test/seeders/provider-inventory-capacity.seeder";
 
 describe(StatsService.name, () => {
   describe("getNetworkCapacity", () => {
@@ -348,6 +356,64 @@ describe(StatsService.name, () => {
       await service.getNetworkCapacity();
 
       expect(statsRepository.findActiveProvidersWithSnapshots).toHaveBeenCalledOnce();
+    });
+
+    it("reads the chain database without asking provider inventory while the flag is off", async () => {
+      const { service, providerInventoryCapacityHttpService, featureFlagsService } = setup();
+
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(0);
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY);
+      expect(providerInventoryCapacityHttpService.findNetworkCapacity).not.toHaveBeenCalled();
+    });
+
+    it("serves provider inventory's network capacity without its node count while the flag is on", async () => {
+      const { service, statsRepository, providerInventoryCapacityHttpService } = setup({
+        isProviderInventoryNetworkCapacityEnabled: true,
+        providerUptimeGracePeriodMinutes: 45
+      });
+      const capacity = createInventoryNetworkCapacity({ activeProviderCount: 80 });
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockResolvedValue(capacity);
+
+      expect(await service.getNetworkCapacity()).toEqual({ activeProviderCount: 80, resources: capacity.resources });
+      expect(providerInventoryCapacityHttpService.findNetworkCapacity).toHaveBeenCalledExactlyOnceWith({ graceMinutes: 45 });
+      expect(statsRepository.findActiveProvidersWithSnapshots).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database without caching its answer as provider inventory's", async () => {
+      const { service, providerInventoryCapacityHttpService, logger } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryCapacityHttpService.findNetworkCapacity
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue(createInventoryNetworkCapacity({ activeProviderCount: 80 }));
+
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(0);
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(80);
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/network-capacity", error });
+    });
+  });
+
+  describe("getLegacyNetworkCapacity", () => {
+    it("flattens provider inventory's network capacity for the dashboard while the flag is on", async () => {
+      const { service, providerInventoryCapacityHttpService } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const capacity = createInventoryNetworkCapacity({ activeProviderCount: 80 });
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockResolvedValue(capacity);
+
+      const result = await service.getLegacyNetworkCapacity();
+
+      expect(result).toMatchObject({
+        activeProviderCount: 80,
+        activeGPU: capacity.resources.gpu.active,
+        totalStorage: capacity.resources.storage.total.total
+      });
+    });
+
+    it("logs the dashboard route when it falls back to the chain database", async () => {
+      const { service, providerInventoryCapacityHttpService, logger } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const error = new Error("Provider inventory timed out");
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockRejectedValue(error);
+
+      expect((await service.getLegacyNetworkCapacity()).activeProviderCount).toBe(0);
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/dashboard-data", error });
     });
   });
 
@@ -882,6 +948,66 @@ describe(StatsService.name, () => {
       expect(frozenWalletStatsService.getGraphData).toHaveBeenCalledExactlyOnceWith(dataName);
       expect(statsRepository.findDailyBlockSnapshots).not.toHaveBeenCalled();
     });
+  });
+
+  describe("getGraphData for gpuUtilization", () => {
+    const day1 = new Date("2026-11-09T00:00:00.000Z");
+    const day2 = new Date("2026-11-10T00:00:00.000Z");
+
+    it("reads the utilization from the chain database while the provider inventory flag is off", async () => {
+      const { service, statsRepository, providerInventoryGraphDataService } = setup();
+      statsRepository.findGpuUtilization.mockResolvedValue([
+        aGpuUtilizationRow({ date: day1, gpuUtilization: 40 }),
+        aGpuUtilizationRow({ date: day2, gpuUtilization: 55.5 })
+      ]);
+
+      const result = await service.getGraphData("gpuUtilization");
+
+      expect(result).toEqual({
+        currentValue: 55.5,
+        compareValue: 40,
+        snapshots: [
+          { date: day1, value: 40 },
+          { date: day2, value: 55.5 }
+        ]
+      });
+      expect(providerInventoryGraphDataService.getGpuUtilization).not.toHaveBeenCalled();
+    });
+
+    it("reads the utilization from provider inventory while the flag is on", async () => {
+      const { service, statsRepository, providerInventoryGraphDataService, featureFlagsService } = setup({ isProviderInventoryGraphDataEnabled: true });
+      const graph = {
+        currentValue: 62.5,
+        compareValue: 50,
+        snapshots: [
+          { date: day1, value: 50 },
+          { date: day2, value: 62.5 }
+        ]
+      };
+      providerInventoryGraphDataService.getGpuUtilization.mockResolvedValue(graph);
+
+      const result = await service.getGraphData("gpuUtilization");
+
+      expect(result).toEqual(graph);
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA);
+      expect(statsRepository.findGpuUtilization).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database and logs the route when provider inventory fails", async () => {
+      const { service, statsRepository, providerInventoryGraphDataService, logger } = setup({ isProviderInventoryGraphDataEnabled: true });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryGraphDataService.getGpuUtilization.mockRejectedValue(error);
+      statsRepository.findGpuUtilization.mockResolvedValue([aGpuUtilizationRow({ date: day1, gpuUtilization: 40 })]);
+
+      const result = await service.getGraphData("gpuUtilization");
+
+      expect(result).toEqual({ currentValue: 40, compareValue: 0, snapshots: [{ date: day1, value: 40 }] });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/graph-data/gpuUtilization", error });
+    });
+
+    function aGpuUtilizationRow(overrides: { date: Date; gpuUtilization: number }) {
+      return { cpuUtilization: 0, cpu: 0, gpu: 0, provider_count: 1, node_count: 1, ...overrides };
+    }
   });
 
   describe("getGraphData for the sink totals", () => {
@@ -1655,7 +1781,15 @@ describe(StatsService.name, () => {
     };
   }
 
-  function setup(input: { sinkMigrationMilestones?: SinkMigrationMilestone[]; network?: "mainnet" | "sandbox" | "testnet" } = {}) {
+  function setup(
+    input: {
+      sinkMigrationMilestones?: SinkMigrationMilestone[];
+      network?: "mainnet" | "sandbox" | "testnet";
+      isProviderInventoryGraphDataEnabled?: boolean;
+      isProviderInventoryNetworkCapacityEnabled?: boolean;
+      providerUptimeGracePeriodMinutes?: number;
+    } = {}
+  ) {
     cacheEngine.clearAllKeyInCache();
 
     const statsRepository = mock<StatsRepository>();
@@ -1666,6 +1800,15 @@ describe(StatsService.name, () => {
     const consoleTrialCreditSpendService = mock<ConsoleTrialCreditSpendService>();
     const dayRepository = mock<DayRepository>();
     const frozenWalletStatsService = mock<FrozenWalletStatsService>();
+    const providerInventoryGraphDataService = mock<ProviderInventoryGraphDataService>();
+    const featureFlagsService = mock<FeatureFlagsService>();
+    featureFlagsService.isEnabled.mockImplementation(
+      flag =>
+        (flag === FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA && !!input.isProviderInventoryGraphDataEnabled) ||
+        (flag === FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY && !!input.isProviderInventoryNetworkCapacityEnabled)
+    );
+    const providerInventoryCapacityHttpService = mock<ProviderInventoryCapacityHttpService>();
+    const logger = mock<LoggerService>();
 
     statsRepository.findActiveProvidersWithSnapshots.mockResolvedValue([]);
 
@@ -1678,7 +1821,11 @@ describe(StatsService.name, () => {
       coreConfig,
       consoleTrialCreditSpendService,
       dayRepository,
-      frozenWalletStatsService
+      frozenWalletStatsService,
+      providerInventoryGraphDataService,
+      new ProviderInventoryDelegationService(featureFlagsService, () => logger),
+      providerInventoryCapacityHttpService,
+      mock<DashboardConfig>({ PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: input.providerUptimeGracePeriodMinutes ?? 180 })
     );
 
     return {
@@ -1689,7 +1836,11 @@ describe(StatsService.name, () => {
       trialCreditSpendDayRepository,
       consoleTrialCreditSpendService,
       dayRepository,
-      frozenWalletStatsService
+      frozenWalletStatsService,
+      providerInventoryGraphDataService,
+      providerInventoryCapacityHttpService,
+      featureFlagsService,
+      logger
     };
   }
 

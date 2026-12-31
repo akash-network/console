@@ -22,7 +22,7 @@ export const UNMATCHED_LEASE_ERRORS = {
     code: "no_reachable_provider",
     message: "No provider that bid on this deployment answered in time, so it was closed. Deploy it again to try once more."
   },
-  deploymentClosed: { code: "deployment_closed", message: "The deployment was closed before a provider was picked for it." },
+  deploymentClosed: { code: "deployment_closed", message: "The deployment was closed while Console was still matching it with a provider." },
   failed: { code: "auto_lease_failed", message: "Console couldn't pick a provider for this deployment. Choose one from its bids, or deploy it again." }
 } as const;
 

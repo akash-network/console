@@ -6,6 +6,9 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 
 import type { QuoteRequestSource } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteCatalog";
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
+import { useReservedProviderPick } from "@src/components/reservations/ReservationDeployContext";
+import { ReservationProvidersPane } from "@src/components/reservations/ReservationProvidersPane";
+import { ReservationUnavailableNotice } from "@src/components/reservations/ReservationUnavailableNotice";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import { useServices } from "@src/context/ServicesProvider";
 import { useGpuModels } from "@src/queries/useGpuQuery";
@@ -23,10 +26,12 @@ import type { ImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvid
 import { ImageFieldCueProvider } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { ImportedDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { MarketplacePane } from "../MarketplacePane/MarketplacePane";
+import { SaveAsTemplateButton } from "../SaveAsTemplateButton/SaveAsTemplateButton";
 import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
 import { SdlPreviewPane } from "../SdlPreviewPane/SdlPreviewPane";
 import { useSdlPreviewPanel } from "../SdlPreviewPane/useSdlPreviewPanel";
 import { firstInvalidServiceId, serviceIdOfPlacement } from "../serviceSelection/serviceSelection";
+import { UnhostableConfigurationProvider } from "../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { useConfigurationStatus } from "../useConfigurationStatus/useConfigurationStatus";
 import { useDeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
@@ -51,6 +56,8 @@ export const DEPENDENCIES = {
   ConfigureWorkspaceHeader,
   ConfigureEditor,
   AvailabilityPane,
+  ReservationProvidersPane,
+  ReservationUnavailableNotice,
   MarketplacePane,
   LockedDeploymentRail,
   PlacementProviderChips,
@@ -60,6 +67,7 @@ export const DEPENDENCIES = {
   BackgroundCloseToast,
   NoBidsNotice,
   SdlImportExport,
+  SaveAsTemplateButton,
   ResetConfigurationButton,
   SdlPreviewPane,
   GpuQuoteRequestFlow,
@@ -73,6 +81,7 @@ export const DEPENDENCIES = {
   useConfigurationStatus,
   useScreenedProviders,
   useHasPlacementWithoutProviders,
+  useReservedProviderPick,
   useServices
 };
 
@@ -80,11 +89,12 @@ const PANEL_TRANSITION = { duration: 0.3, ease: "easeOut" } as const;
 
 type View = "configure" | "pick";
 
-type ComputeRequestSource = "footer" | "no_fit_notice" | "no_bids_notice" | "not_bidding_notice";
+type ComputeRequestSource = "footer" | "no_fit_notice" | "trial_gpu_prompt" | "no_bids_notice" | "not_bidding_notice";
 
 const QUOTE_SOURCE_OF: Record<ComputeRequestSource, QuoteRequestSource> = {
   footer: "configure_reserve",
   no_fit_notice: "no_fit",
+  trial_gpu_prompt: "no_fit",
   no_bids_notice: "no_bids",
   not_bidding_notice: "no_bids"
 };
@@ -150,8 +160,10 @@ export const ConfigureWorkspace: FC<Props> = ({
   const retryDeploy = d.useRetryDeploy({ flow });
   const requestQuotes = d.useRequestQuotes({ flow, deploymentName: typedDeploymentName, onInvalid: revealFirstInvalidService });
   const { data: gpuCatalog } = d.useGpuModels();
+  const reservedProviderPick = d.useReservedProviderPick();
   const hasPlacementWithoutProviders = d.useHasPlacementWithoutProviders(sdl, placements);
-  const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders;
+  const isReservedProviderMissing = !!reservedProviderPick && !reservedProviderPick.picked;
+  const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders || isReservedProviderMissing;
   const noBidsGpu = placements.map(placement => notifiableGpuOf(services, placement.id)).find(gpu => gpu !== null) ?? null;
   const [quoteSource, setQuoteSource] = useState<QuoteRequestSource | null>(null);
   const [isProvidersSheetOpen, setIsProvidersSheetOpen] = useState(false);
@@ -159,6 +171,10 @@ export const ConfigureWorkspace: FC<Props> = ({
   const [hasDeclinedSshKeyStep, setHasDeclinedSshKeyStep] = useState(false);
   const [imageFieldCue, setImageFieldCue] = useState(() => arrivalImageFieldCue(getValues("services"), selectedServiceId));
   const imageFieldCueContext = useMemo(() => ({ cue: imageFieldCue, onCueFollowed: () => setImageFieldCue(null) }), [imageFieldCue]);
+  const recommendedBidIds = useMemo(
+    () => [...flow.recommendedBidIds, ...Object.values(flow.recommendedPicks)],
+    [flow.recommendedBidIds, flow.recommendedPicks]
+  );
   const isHeldForSshKey = !blockedReason && hasDeclinedSshKeyStep && services.some(lacksRequiredSshKey);
   const chooseProviderBlockedReason = isHeldForSshKey ? SSH_KEY_REQUIRED_REASON : blockedReason;
   const chooseProviderBlockedAction = isHeldForSshKey ? { label: "Add SSH key", onClick: addSshKeyFromBlockedNotice } : undefined;
@@ -242,7 +258,16 @@ export const ConfigureWorkspace: FC<Props> = ({
     if (serviceId) onSelectService(serviceId);
   }
 
-  const availabilityPane = (
+  const availabilityPane = reservedProviderPick ? (
+    <d.ReservationProvidersPane
+      pick={reservedProviderPick}
+      isReady={isReady}
+      isDeployDisabled={isChooseProviderDisabled}
+      onDeploy={chooseProvider}
+      blockedReason={chooseProviderBlockedReason}
+      blockedAction={chooseProviderBlockedAction}
+    />
+  ) : (
     <d.AvailabilityPane
       sdl={sdl}
       placement={selectedPlacement}
@@ -283,6 +308,7 @@ export const ConfigureWorkspace: FC<Props> = ({
           blockedReason={blockedReason}
           onBlockedAttempt={onBlockedAttempt}
         />
+        <d.ReservationUnavailableNotice className="mt-4" />
       </div>
       {placements.map(placement => (
         <PlacementScreening key={placement.id} sdl={sdl} placement={placement} isEnabled={isEditable} useScreenedProviders={d.useScreenedProviders} />
@@ -316,22 +342,27 @@ export const ConfigureWorkspace: FC<Props> = ({
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -32 }}
                 >
-                  <ImageFieldCueProvider value={imageFieldCueContext}>
-                    <d.ConfigureEditor
-                      selectedServiceId={selectedServiceId}
-                      activePlacementId={selectedPlacement.id}
-                      onSelectService={onSelectService}
-                      deploymentName={deploymentName}
-                      onDeploymentNameChange={onDeploymentNameChange}
-                      header={editorHeader}
-                      toolbar={
-                        <div className="flex items-center gap-1">
-                          <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
-                          <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
-                        </div>
-                      }
-                    />
-                  </ImageFieldCueProvider>
+                  <UnhostableConfigurationProvider
+                    value={{ isUnhostable: hasPlacementWithoutProviders, onRequestHardware: () => requestCompute("trial_gpu_prompt") }}
+                  >
+                    <ImageFieldCueProvider value={imageFieldCueContext}>
+                      <d.ConfigureEditor
+                        selectedServiceId={selectedServiceId}
+                        activePlacementId={selectedPlacement.id}
+                        onSelectService={onSelectService}
+                        deploymentName={deploymentName}
+                        onDeploymentNameChange={onDeploymentNameChange}
+                        header={editorHeader}
+                        toolbar={
+                          <div className="flex items-center gap-1">
+                            <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
+                            <d.SaveAsTemplateButton sdl={sdl} deploymentName={deploymentName} disabled={!isEditable} />
+                            <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
+                          </div>
+                        }
+                      />
+                    </ImageFieldCueProvider>
+                  </UnhostableConfigurationProvider>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -352,6 +383,7 @@ export const ConfigureWorkspace: FC<Props> = ({
                         dseq={flow.dseq}
                         placements={placements}
                         selections={flow.selections}
+                        recommendedBidIds={recommendedBidIds}
                         activePlacementId={selectedPlacement.id}
                         onSelectPlacement={pickForPlacement}
                       />
@@ -363,6 +395,8 @@ export const ConfigureWorkspace: FC<Props> = ({
                     dseq={flow.dseq}
                     selectedPlacementId={selectedPlacement.id}
                     selectedBidId={flow.selections[selectedPlacement.id]}
+                    recommendedBidIds={recommendedBidIds}
+                    cheapestRecommendedBidId={flow.recommendedPicks[selectedPlacement.id]}
                     onSelectProvider={onSelectProvider}
                     notice={
                       flow.noBidsReceived ? (

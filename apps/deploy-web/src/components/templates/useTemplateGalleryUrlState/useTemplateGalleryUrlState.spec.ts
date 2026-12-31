@@ -43,6 +43,15 @@ describe(useTemplateGalleryUrlState.name, () => {
     expect(router.replace).toHaveBeenCalledWith("/templates?category=Games&search=craft");
   });
 
+  it("keeps the reservation the link carries when it writes the gallery's state", () => {
+    const { result, router } = setup({ url: { search: "craft", reservation: "r1" } });
+
+    act(() => result.current.selectCategory("Games"));
+
+    expect(result.current.reservation).toBe("r1");
+    expect(router.replace).toHaveBeenCalledWith("/templates?category=Games&search=craft&reservation=r1");
+  });
+
   it("updates the search right away and puts it in the link once typing stops", async () => {
     const { result, router } = setup({ url: { category: "Games" } });
 
@@ -351,14 +360,14 @@ describe(useTemplateGalleryUrlState.name, () => {
     expect(router.replace).toHaveBeenLastCalledWith("/template-publishers/second?sort=newest");
   });
 
-  function setup(input: { url: { category?: string; search?: string; source?: string; sort?: string } | null; toUrl?: (state: GalleryUrlState) => string }) {
+  function setup(input: { url: { category?: string; search?: string; source?: string; sort?: string; reservation?: string } | null; toUrl?: (state: GalleryUrlState) => string }) {
     const router = mock<ReturnType<typeof DEPENDENCIES.useRouter>>();
     let searchParams = toSearchParams(input.url);
     const dependencies = { useRouter: () => router, useSearchParams: () => searchParams };
 
     const { result, rerender, unmount } = renderHook(() => useTemplateGalleryUrlState(dependencies, input.toUrl));
 
-    const rerenderWithUrl = (url: { category?: string; search?: string; source?: string; sort?: string }) => {
+    const rerenderWithUrl = (url: { category?: string; search?: string; source?: string; sort?: string; reservation?: string }) => {
       searchParams = toSearchParams(url);
       rerender();
     };
@@ -366,13 +375,14 @@ describe(useTemplateGalleryUrlState.name, () => {
     return { result, router, rerenderWithUrl, unmount };
   }
 
-  function toSearchParams(url: { category?: string; search?: string; source?: string; sort?: string } | null) {
+  function toSearchParams(url: { category?: string; search?: string; source?: string; sort?: string; reservation?: string } | null) {
     if (!url) return null;
 
     const params = new URLSearchParams();
     if (url.category) params.set("category", url.category);
     if (url.search) params.set("search", url.search);
     if (url.source) params.set("source", url.source);
+    if (url.reservation) params.set("reservation", url.reservation);
     if (url.sort) params.set("sort", url.sort);
     return new ReadonlyURLSearchParams(params);
   }

@@ -215,7 +215,11 @@ describe(SessionService.name, () => {
     it("returns account_unavailable pointing to log in, another email or support when the email cannot be used and sign-in fails", async () => {
       const { service, consoleApiHttpClient, externalHttpClient } = setup();
       consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
-      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Wrong email or password." },
+        headers: {}
+      });
 
       const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
 
@@ -233,7 +237,11 @@ describe(SessionService.name, () => {
     it("returns signup_failed with the sign-in message when the account is created but sign-in fails", async () => {
       const { service, consoleApiHttpClient, externalHttpClient } = setup();
       consoleApiHttpClient.post.mockResolvedValueOnce({ status: 204, data: undefined, headers: {} });
-      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Wrong email or password." },
+        headers: {}
+      });
 
       const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
 
@@ -250,7 +258,11 @@ describe(SessionService.name, () => {
       });
       const existingEmail = setup();
       existingEmail.consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
-      existingEmail.externalHttpClient.post.mockResolvedValueOnce({ status: 401, data: { error: "unauthorized", error_description: "user is blocked" }, headers: {} });
+      existingEmail.externalHttpClient.post.mockResolvedValueOnce({
+        status: 401,
+        data: { error: "unauthorized", error_description: "user is blocked" },
+        headers: {}
+      });
 
       const refusedResult = await refusedEmail.service.signUp({ email: "user@refused.example", password: "Password123!" });
       const existingResult = await existingEmail.service.signUp({ email: "user@example.com", password: "Password123!" });
@@ -400,14 +412,11 @@ describe(SessionService.name, () => {
       externalHttpClient.get.mockResolvedValueOnce({ status: 200, data: {}, headers: {} });
       consoleApiHttpClient.post.mockResolvedValueOnce({ data: { data: createdUser } });
 
-      await service.signUp({ email, password, referralCode: "creator" });
+      await service.signUp({ email, password, referralCode: "creator", browserId: "browser-1" });
 
-      expect(consoleApiHttpClient.post).toHaveBeenNthCalledWith(
-        2,
-        "/v1/register-user",
-        expect.objectContaining({ referralCode: "creator" }),
-        expect.anything()
-      );
+      expect(consoleApiHttpClient.post).toHaveBeenNthCalledWith(2, "/v1/register-user", expect.objectContaining({ referralCode: "creator" }), {
+        headers: expect.objectContaining({ cookie: "unleash-session-id=browser-1" })
+      });
     });
   });
 
@@ -449,6 +458,20 @@ describe(SessionService.name, () => {
         }
       );
       expect(result).toEqual({ userSettings: expectedSettings, isNewUser: true });
+    });
+
+    it("sends the browser id as the cookie the API reads it from", async () => {
+      const claims = { sub: "auth0|user-789", nickname: "PreferredName", email: "local@example.com", email_verified: true };
+      const session = new Session(claims);
+      Object.assign(session, { accessToken: "local-access-token", user: { ...claims } });
+      const { service, consoleApiHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({ data: { data: { username: "PreferredName" }, isNewUser: false } });
+
+      await service.createLocalUser(session, { browserId: "3f2b1c9a; other=1" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith("/v1/register-user", expect.anything(), {
+        headers: { Authorization: "Bearer local-access-token", cookie: "unleash-session-id=3f2b1c9a%3B%20other%3D1" }
+      });
     });
 
     it("sends the browser's timezone with the registration", async () => {

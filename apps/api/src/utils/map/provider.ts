@@ -1,28 +1,29 @@
-import type { Provider, ProviderSnapshot, ProviderSnapshotNode } from "@akashnetwork/database/dbSchemas/akash";
+import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import semver from "semver";
 
 import type { Auditor } from "@src/provider/http-schemas/auditor.schema";
 import type { ProviderList, StatsItem } from "@src/types/provider";
 import { describeProviderCpus } from "@src/utils/cpu-model/cpu-model";
+import type { ProviderResources, ProviderStatus, ProviderStatusNode } from "@src/utils/map/provider-status";
 
 export const mapProviderToList = (
   provider: Provider,
   providerAttributeSchema: ProviderAttributesSchema,
   auditors: Array<Auditor>,
-  lastSuccessfulSnapshot?: ProviderSnapshot
+  status: ProviderStatus
 ): ProviderList => {
-  const isValidSdkVersion = provider.cosmosSdkVersion ? semver.gte(provider.cosmosSdkVersion, "v0.45.9") : false;
-  const name = provider.isOnline ? new URL(provider.hostUri).hostname : null;
-  const gpuModels = getDistinctGpuModelsFromNodes(lastSuccessfulSnapshot?.nodes || []);
+  const isValidSdkVersion = status.cosmosSdkVersion ? semver.gte(status.cosmosSdkVersion, "v0.45.9") : false;
+  const name = status.isOnline ? new URL(provider.hostUri).hostname : null;
+  const gpuModels = getDistinctGpuModelsFromNodes(status.nodes);
   const storage = {
-    ephemeral: buildStatsItem("EphemeralStorage", lastSuccessfulSnapshot, isValidSdkVersion),
-    persistent: buildStatsItem("PersistentStorage", lastSuccessfulSnapshot, isValidSdkVersion)
+    ephemeral: buildStatsItem("ephemeralStorage", status.resources, isValidSdkVersion),
+    persistent: buildStatsItem("persistentStorage", status.resources, isValidSdkVersion)
   };
   const stats: ProviderList["stats"] = {
-    cpu: buildStatsItem("CPU", lastSuccessfulSnapshot, isValidSdkVersion),
-    gpu: buildStatsItem("GPU", lastSuccessfulSnapshot, isValidSdkVersion),
-    memory: buildStatsItem("Memory", lastSuccessfulSnapshot, isValidSdkVersion),
+    cpu: buildStatsItem("cpu", status.resources, isValidSdkVersion),
+    gpu: buildStatsItem("gpu", status.resources, isValidSdkVersion),
+    memory: buildStatsItem("memory", status.resources, isValidSdkVersion),
     storage: {
       ...storage,
       total: {
@@ -54,26 +55,26 @@ export const mapProviderToList = (
     createdHeight: provider.createdHeight,
     email: provider.email || attrMap.get(providerAttributeSchema["email"].key) || null,
     website: provider.website || attrMap.get(providerAttributeSchema["website"].key) || null,
-    lastCheckDate: provider.lastCheckDate || null,
-    deploymentCount: lastSuccessfulSnapshot?.deploymentCount,
-    leaseCount: lastSuccessfulSnapshot?.leaseCount,
-    cosmosSdkVersion: provider.cosmosSdkVersion!,
-    akashVersion: provider.akashVersion!,
-    ipRegion: provider.ipRegion || null,
-    ipRegionCode: provider.ipRegionCode || null,
-    ipCountry: provider.ipCountry || null,
-    ipCountryCode: provider.ipCountryCode || null,
-    ipLat: provider.ipLat || null,
-    ipLon: provider.ipLon || null,
+    lastCheckDate: status.lastCheckDate,
+    deploymentCount: status.deploymentCount,
+    leaseCount: status.leaseCount,
+    cosmosSdkVersion: status.cosmosSdkVersion!,
+    akashVersion: status.akashVersion!,
+    ipRegion: status.ipRegion || null,
+    ipRegionCode: status.ipRegionCode || null,
+    ipCountry: status.ipCountry || null,
+    ipCountryCode: status.ipCountryCode || null,
+    ipLat: status.ipLat || null,
+    ipLon: status.ipLon || null,
     stats,
     gpuModels: gpuModels,
-    ...describeProviderCpus(lastSuccessfulSnapshot?.nodes || []),
-    uptime1d: provider.uptime1d || null,
-    uptime7d: provider.uptime7d || null,
-    uptime30d: provider.uptime30d || null,
+    ...describeProviderCpus(status.nodes),
+    uptime1d: status.uptime1d || null,
+    uptime7d: status.uptime7d || null,
+    uptime30d: status.uptime30d || null,
     isValidVersion: isValidSdkVersion,
-    isOnline: !!provider.isOnline,
-    lastOnlineDate: lastSuccessfulSnapshot?.checkDate || null,
+    isOnline: status.isOnline,
+    lastOnlineDate: status.lastOnlineDate,
     isAudited: provider.providerAttributeSignatures.some(a => auditorSet.has(a.auditor)),
     attributes: provider.providerAttributes.map(attr => ({
       key: attr.key,
@@ -139,11 +140,12 @@ function getNumberAttribute(key: keyof ProviderAttributesSchema, attrMap: Map<st
   return value ? parseFloat(value) : 0;
 }
 
-type StatsEntry = "CPU" | "GPU" | "Memory" | "PersistentStorage" | "EphemeralStorage";
-function buildStatsItem<T extends StatsEntry>(suffix: T, snapshot: ProviderSnapshot | undefined | null, isValidSdkVersion: boolean): StatsItem {
+function buildStatsItem(resource: keyof ProviderResources, resources: ProviderResources | null, isValidSdkVersion: boolean): StatsItem {
+  const usage = resources?.[resource];
+
   if (!isValidSdkVersion) {
     return {
-      active: snapshot?.[`active${suffix}`] || 0,
+      active: usage?.active || 0,
       available: 0,
       pending: 0,
       total: 0
@@ -151,9 +153,9 @@ function buildStatsItem<T extends StatsEntry>(suffix: T, snapshot: ProviderSnaps
   }
 
   const item: StatsItem = {
-    active: snapshot?.[`active${suffix}`] || 0,
-    available: snapshot?.[`available${suffix}`] || 0,
-    pending: snapshot?.[`pending${suffix}`] || 0,
+    active: usage?.active || 0,
+    available: usage?.available || 0,
+    pending: usage?.pending || 0,
     total: 0
   };
 
@@ -162,7 +164,7 @@ function buildStatsItem<T extends StatsEntry>(suffix: T, snapshot: ProviderSnaps
   return item;
 }
 
-function getDistinctGpuModelsFromNodes(nodes: ProviderSnapshotNode[]) {
+function getDistinctGpuModelsFromNodes(nodes: ProviderStatusNode[]) {
   const gpuModels = nodes
     .flatMap(x => x.gpus)
     .map(x => ({

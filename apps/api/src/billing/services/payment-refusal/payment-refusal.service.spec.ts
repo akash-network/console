@@ -1,8 +1,10 @@
 import { faker } from "@faker-js/faker";
 import Stripe from "stripe";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { AUTO_RECHARGE_METADATA_KEY } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import {
   MAX_REFUSALS_PER_WINDOW,
   PAYMENT_METHOD_REFUSED_ERROR_CODE,
@@ -190,6 +192,209 @@ describe(PaymentRefusalService.name, () => {
       expect(refusedPaymentMethodIds).toEqual([]);
       expect(pausedUntil).not.toBeNull();
     });
+
+    it("lists the customer's setup intents with their latest attempt", async () => {
+      const { service, stripe, customerId, autoPagingToArray } = setup({ paymentIntents: [] });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(stripe.setupIntents.list).toHaveBeenCalledWith({ customer: customerId, limit: 100, expand: ["data.latest_attempt"] });
+      expect(autoPagingToArray).toHaveBeenCalledWith({ limit: 1000 });
+    });
+
+    it("reads the attempts made within the refusal window on a setup intent", async () => {
+      const now = new Date("2026-11-08T12:00:00.500Z");
+      const intent = setupIntent({ attempts: [refusedAttempt({ createdAt: now.getTime() / 1000 - 60 })] });
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [intent], now });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(stripe.setupAttempts.list).toHaveBeenCalledWith({
+        setup_intent: intent.id,
+        created: { gt: Math.floor((now.getTime() - REFUSAL_WINDOW_MS) / 1000) },
+        limit: 100
+      });
+    });
+
+    it("pauses payments once enough new payment methods are refused, until the oldest counted refusal leaves the window", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const { service, customerId } = setup({ paymentIntents: [], setupIntents: [setupIntent({ attempts })] });
+
+      const refusals = await service.findRecentRefusals(customerId);
+
+      expect(refusals).toEqual({
+        refusedPaymentMethodIds: [],
+        pausedUntil: new Date(attempts[MAX_REFUSALS_PER_WINDOW - 1].created * 1000 + REFUSAL_WINDOW_MS)
+      });
+    });
+
+    it("counts refused new payment methods together with refused charges", async () => {
+      const { service, customerId } = setup({
+        paymentIntents: Array.from({ length: 2 }, (_, index) => refused({ paymentMethodId: `pm_${faker.string.alphanumeric(10)}`, secondsAgo: 60 + index })),
+        setupIntents: [
+          setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(30) }), refusedAttempt({ createdAt: secondsAgo(40) })] }),
+          setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(50) })] })
+        ]
+      });
+
+      const { pausedUntil } = await service.findRecentRefusals(customerId);
+
+      expect(pausedUntil).not.toBeNull();
+    });
+
+    it("counts a new payment method that failed its 3D Secure check", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
+        setupAttempt({
+          createdAt: secondsAgo(60 + index),
+          setupError: { type: "invalid_request_error", code: "setup_intent_authentication_failure" }
+        })
+      );
+      const { service, customerId } = setup({ paymentIntents: [], setupIntents: [setupIntent({ attempts })] });
+
+      const { pausedUntil } = await service.findRecentRefusals(customerId);
+
+      expect(pausedUntil).not.toBeNull();
+    });
+
+    it("does not count setup attempts the payment method did not fail", async () => {
+      const attempts = [
+        ...Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) =>
+          setupAttempt({ createdAt: secondsAgo(60 + index), setupError: { type: "invalid_request_error", code: "setup_intent_unexpected_state" } })
+        ),
+        ...Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => setupAttempt({ createdAt: secondsAgo(120 + index), setupError: null }))
+      ];
+      const { service, customerId } = setup({ paymentIntents: [], setupIntents: [setupIntent({ attempts })] });
+
+      expect(await service.findRecentRefusals(customerId)).toEqual({ refusedPaymentMethodIds: [], pausedUntil: null });
+    });
+
+    it("counts only the new payment methods refused since the last successful payment", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(120 + index) }));
+      const { service, customerId } = setup({ paymentIntents: [succeeded({ secondsAgo: 60 })], setupIntents: [setupIntent({ attempts })] });
+
+      expect(await service.findRecentRefusals(customerId)).toEqual({ refusedPaymentMethodIds: [], pausedUntil: null });
+    });
+
+    it("skips setup intents that were not attempted within the window", async () => {
+      const { service, stripe, customerId } = setup({
+        paymentIntents: [],
+        setupIntents: [setupIntent({ attempts: [] }), setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(REFUSAL_WINDOW_MS / 1000 + 60) })] })]
+      });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(stripe.setupAttempts.list).not.toHaveBeenCalled();
+    });
+
+    it("reads a refused setup intent ahead of more recent successful ones", async () => {
+      const refusedIntent = setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(600) })] });
+      const succeededIntents = Array.from({ length: 20 }, (_, index) =>
+        setupIntent({ status: "succeeded", attempts: [setupAttempt({ createdAt: secondsAgo(60 + index), setupError: null })] })
+      );
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [...succeededIntents, refusedIntent] });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(stripe.setupAttempts.list).toHaveBeenCalledTimes(20);
+      expect(stripe.setupAttempts.list).toHaveBeenCalledWith(expect.objectContaining({ setup_intent: refusedIntent.id }));
+    });
+
+    it("reads the attempts of only the most recently attempted setup intents", async () => {
+      const oldest = setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(600) })] });
+      const newer = Array.from({ length: 20 }, (_, index) => setupIntent({ attempts: [refusedAttempt({ createdAt: secondsAgo(60 + index) })] }));
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [oldest, ...newer] });
+
+      await service.findRecentRefusals(customerId);
+
+      expect(vi.mocked(stripe.setupAttempts.list).mock.calls.map(([params]) => params?.setup_intent)).toEqual(newer.map(intent => intent.id));
+    });
+  });
+
+  describe("assertMayAddPaymentMethod", () => {
+    it("allows a new payment method when payments are not paused", async () => {
+      const { service, customerId } = setup({ paymentIntents: [] });
+
+      await expect(service.assertMayAddPaymentMethod(customerId)).resolves.toBeUndefined();
+    });
+
+    it("refuses a new payment method while payments are paused and says when to retry", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const { service, customerId } = setup({ paymentIntents: [], setupIntents: [setupIntent({ attempts })] });
+
+      const error = await service.assertMayAddPaymentMethod(customerId).catch(caught => caught);
+
+      expect(error).toMatchObject({ status: 429, errorCode: PAYMENTS_PAUSED_ERROR_CODE, errorType: "payment_error" });
+      expect(Number(error.headers["Retry-After"])).toBeGreaterThan(0);
+    });
+  });
+
+  describe("cancelOpenSetupsWhilePaused", () => {
+    it("leaves open setup intents alone while payments are not paused", async () => {
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [setupIntent({ attempts: [] })] });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(stripe.setupIntents.cancel).not.toHaveBeenCalled();
+    });
+
+    it("cancels the setup intents that could still be confirmed once payments are paused", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const refusedIntent = setupIntent({ attempts });
+      const untouchedIntent = setupIntent({ attempts: [] });
+      const succeededIntent = setupIntent({ attempts: [], status: "succeeded" });
+      const canceledIntent = setupIntent({ attempts: [], status: "canceled" });
+      const { service, stripe, customerId } = setup({
+        paymentIntents: [],
+        setupIntents: [refusedIntent, untouchedIntent, succeededIntent, canceledIntent]
+      });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(vi.mocked(stripe.setupIntents.cancel).mock.calls).toEqual([[refusedIntent.id], [untouchedIntent.id]]);
+    });
+
+    it.each(["requires_confirmation", "requires_action"] as const)("also cancels a setup intent left in %s", async status => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const pendingIntent = setupIntent({ attempts, status });
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: [pendingIntent] });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(stripe.setupIntents.cancel).toHaveBeenCalledWith(pendingIntent.id);
+    });
+
+    it("cancels several setup intents at a time without sending them to Stripe all at once", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const openIntents = [setupIntent({ attempts }), ...Array.from({ length: 24 }, () => setupIntent({ attempts: [] }))];
+      const { service, stripe, customerId } = setup({ paymentIntents: [], setupIntents: openIntents });
+      let inFlight = 0;
+      let peakInFlight = 0;
+      vi.mocked(stripe.setupIntents.cancel).mockImplementation(async () => {
+        peakInFlight = Math.max(peakInFlight, ++inFlight);
+        await new Promise(resolve => setImmediate(resolve));
+        inFlight--;
+        return mock<Stripe.Response<Stripe.SetupIntent>>();
+      });
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(peakInFlight).toBe(10);
+      expect(vi.mocked(stripe.setupIntents.cancel).mock.calls).toEqual(openIntents.map(({ id }) => [id]));
+    });
+
+    it("keeps canceling and reports the setup intent Stripe would not cancel", async () => {
+      const attempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, (_, index) => refusedAttempt({ createdAt: secondsAgo(60 + index) }));
+      const refusedIntent = setupIntent({ attempts });
+      const untouchedIntent = setupIntent({ attempts: [] });
+      const { service, stripe, customerId, logger } = setup({ paymentIntents: [], setupIntents: [refusedIntent, untouchedIntent] });
+      const error = new Error("This SetupIntent's status changed");
+      vi.mocked(stripe.setupIntents.cancel).mockRejectedValueOnce(error);
+
+      await service.cancelOpenSetupsWhilePaused(customerId);
+
+      expect(stripe.setupIntents.cancel).toHaveBeenCalledWith(untouchedIntent.id);
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PAUSED_SETUP_INTENT_CANCEL_FAILED", setupIntentId: refusedIntent.id, error });
+    });
   });
 
   describe("assertMayCharge", () => {
@@ -255,7 +460,24 @@ describe(PaymentRefusalService.name, () => {
     });
   }
 
-  function setup(input: { paymentIntents: Stripe.PaymentIntent[]; now?: Date }) {
+  function setupIntent(input: { attempts: Stripe.SetupAttempt[]; status?: Stripe.SetupIntent.Status }) {
+    const id = `seti_${faker.string.alphanumeric(14)}`;
+    return {
+      intent: mock<Stripe.SetupIntent>({ id, status: input.status ?? "requires_payment_method", latest_attempt: input.attempts[0] ?? null }),
+      id,
+      attempts: input.attempts
+    };
+  }
+
+  function setupAttempt(input: { createdAt: number; setupError: Partial<Stripe.SetupAttempt.SetupError> | null }) {
+    return mock<Stripe.SetupAttempt>({ created: Math.floor(input.createdAt), setup_error: input.setupError as Stripe.SetupAttempt.SetupError | null });
+  }
+
+  function refusedAttempt(input: { createdAt: number }) {
+    return setupAttempt({ createdAt: input.createdAt, setupError: { type: "card_error", code: "card_declined" } });
+  }
+
+  function setup(input: { paymentIntents: Stripe.PaymentIntent[]; setupIntents?: ReturnType<typeof setupIntent>[]; now?: Date }) {
     if (input.now) {
       vi.useFakeTimers({ now: input.now, toFake: ["Date"] });
       onTestFinished(() => {
@@ -270,9 +492,19 @@ describe(PaymentRefusalService.name, () => {
       url: "/v1/payment_intents",
       lastResponse: { headers: {}, requestId: "req_test", statusCode: 200 }
     });
-    const service = new PaymentRefusalService(stripe);
+    const setupIntents = input.setupIntents ?? [];
+    const autoPagingToArray = vi.fn().mockResolvedValue(setupIntents.map(({ intent }) => intent));
+    const listSetupIntents: Pick<Stripe.ApiListPromise<Stripe.SetupIntent>, "autoPagingToArray"> = { autoPagingToArray };
+    vi.spyOn(stripe.setupIntents, "list").mockReturnValue(listSetupIntents as Stripe.ApiListPromise<Stripe.SetupIntent>);
+    vi.spyOn(stripe.setupAttempts, "list").mockImplementation(params => {
+      const attempts = setupIntents.find(({ id }) => id === params?.setup_intent)?.attempts ?? [];
+      return Promise.resolve(mock<Stripe.ApiList<Stripe.SetupAttempt>>({ data: attempts })) as Stripe.ApiListPromise<Stripe.SetupAttempt>;
+    });
+    vi.spyOn(stripe.setupIntents, "cancel").mockResolvedValue(mock<Stripe.Response<Stripe.SetupIntent>>());
+    const logger = mock<ReturnType<CreateLogger>>();
+    const service = new PaymentRefusalService(stripe, () => logger);
     const customerId = `cus_${faker.string.alphanumeric(14)}`;
 
-    return { service, stripe, customerId };
+    return { service, stripe, customerId, logger, autoPagingToArray };
   }
 });

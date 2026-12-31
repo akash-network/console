@@ -181,7 +181,22 @@ const ConsoleSettingsSchema = z.object({
   }),
   templateId: z.string().nullable().openapi({
     description: "ID of the gallery template the deployment was created from, or null when it was not created from one."
-  })
+  }),
+  templateVersion: z
+    .object({
+      templateId: z.guid().openapi({ description: "ID of the console template, as GET /v1/user-templates/{id} takes it." }),
+      title: z.string().openapi({ description: "The template's title as it reads now." }),
+      version: z
+        .number()
+        .int()
+        .positive()
+        .openapi({ description: "Number of the version the deployment was created from, which may be older than the template's current one." })
+    })
+    .nullable()
+    .openapi({
+      description:
+        "The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed."
+    })
 });
 
 export const GetDeploymentResponseSchema = z.object({
@@ -824,7 +839,7 @@ export const CreateDeploymentDefinitionRequestSchema = z.object({
 });
 
 export const CreateDeploymentDefinitionResponseSchema = z.object({
-  data: ConsoleSettingsSchema.omit({ templateId: true, definition: true })
+  data: ConsoleSettingsSchema.omit({ templateId: true, templateVersion: true, definition: true })
 });
 
 export const deploymentListMaxLimit = 100;

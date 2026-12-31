@@ -20,7 +20,10 @@ export class ProviderSearchService {
   ) {}
 
   async search(query: ProviderSearchQuery): Promise<{ providers: ProviderList[]; total: number }> {
-    const [providers, walletLeaseCounts] = await Promise.all([this.providerService.getProviderList(false), this.#countWalletLeases(query)]);
+    const [providers, walletLeaseCounts] = await Promise.all([
+      this.providerService.getProviderList(false, "/v1/provider-search"),
+      this.#countWalletLeases(query)
+    ]);
     const matchesQuery = createQueryMatcher(query);
     const matches = providers.filter(matchesQuery).sort(compareBy(query.sort, walletLeaseCounts));
 
@@ -28,7 +31,7 @@ export class ProviderSearchService {
   }
 
   async findOnlineLocations(): Promise<ProviderLocation[]> {
-    const providers = await this.providerService.getProviderList(false);
+    const providers = await this.providerService.getProviderList(false, "/v1/provider-locations");
 
     return providers.filter(provider => provider.isOnline).map(toLocation);
   }

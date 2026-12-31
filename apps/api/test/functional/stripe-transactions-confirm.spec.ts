@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { ConfirmPaymentResponse } from "@src/billing/http-schemas/stripe.schema";
 import { StripeTransactionRepository, UserWalletRepository } from "@src/billing/repositories";
-import { PAYMENT_METHOD_REFUSED_ERROR_CODE, REFUSALS_PER_PAYMENT_METHOD } from "@src/billing/services/payment-refusal/payment-refusal.service";
+import {
+  MAX_REFUSALS_PER_WINDOW,
+  PAYMENT_METHOD_REFUSED_ERROR_CODE,
+  PAYMENTS_PAUSED_ERROR_CODE,
+  REFUSALS_PER_PAYMENT_METHOD
+} from "@src/billing/services/payment-refusal/payment-refusal.service";
 import { app } from "@src/rest-app";
 import { AccountStatusEventRepository } from "@src/user/repositories/account-status-event/account-status-event.repository";
 import { UserRepository } from "@src/user/repositories/user/user.repository";
@@ -42,6 +47,7 @@ describe("Stripe transactions confirm", () => {
         .get("/v1/payment_intents")
         .query(true)
         .reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com").get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
       nock("https://api.stripe.com")
         .post("/v1/payment_intents")
         .matchHeader("idempotency-key", namespacedKey)
@@ -84,6 +90,7 @@ describe("Stripe transactions confirm", () => {
         .get("/v1/payment_intents")
         .query(true)
         .reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com").get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
       const paymentIntentCreateScope = nock("https://api.stripe.com").post("/v1/payment_intents").reply(500);
 
       const response = await confirmPayment(token, { userId: user.userId!, paymentMethodId, amount: 20, idempotencyKey: clientKey });
@@ -121,6 +128,7 @@ describe("Stripe transactions confirm", () => {
         .get("/v1/payment_intents")
         .query(true)
         .reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com").get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
 
       const response = await confirmPayment(token, { userId: user.userId!, paymentMethodId, amount: 25, idempotencyKey: clientKey });
 
@@ -148,6 +156,7 @@ describe("Stripe transactions confirm", () => {
         .get("/v1/payment_intents")
         .query(query => query.customer === stripeCustomerId)
         .reply(200, { object: "list", data: refusedPaymentIntents, has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com").get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
       const paymentIntentCreateScope = nock("https://api.stripe.com").post("/v1/payment_intents").reply(200, {});
 
       const response = await confirmPayment(token, { userId: user.userId!, paymentMethodId, amount: 20, idempotencyKey: faker.string.uuid() });
@@ -156,6 +165,55 @@ describe("Stripe transactions confirm", () => {
       expect(await response.json()).toMatchObject({ code: PAYMENT_METHOD_REFUSED_ERROR_CODE });
       expect(paymentIntentCreateScope.isDone()).toBe(false);
       expect(await stripeTransactionRepository.find({ userId: user.id })).toEqual([]);
+    });
+
+    it("pauses new payment methods and top-ups once the bank refuses enough new cards", async () => {
+      const { user, token, stripeCustomerId, paymentMethodId } = await setup();
+      const setupIntentId = `seti_${faker.string.alphanumeric(24)}`;
+      const attemptedAt = Math.floor(Date.now() / 1000);
+      const refusedAttempts = Array.from({ length: MAX_REFUSALS_PER_WINDOW }, () => ({
+        id: `setatt_${faker.string.alphanumeric(24)}`,
+        object: "setup_attempt",
+        created: attemptedAt,
+        status: "failed",
+        setup_error: { type: "card_error", code: "card_declined" }
+      }));
+      nock("https://api.stripe.com")
+        .get(`/v1/payment_methods/${paymentMethodId}`)
+        .reply(200, { id: paymentMethodId, object: "payment_method", customer: stripeCustomerId });
+      nock("https://api.stripe.com")
+        .get("/v1/payment_intents")
+        .query(true)
+        .twice()
+        .reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com")
+        .get("/v1/setup_intents")
+        .query(query => query.customer === stripeCustomerId)
+        .twice()
+        .reply(200, {
+          object: "list",
+          data: [{ id: setupIntentId, object: "setup_intent", status: "requires_payment_method", latest_attempt: refusedAttempts[0] }],
+          has_more: false,
+          url: "/v1/setup_intents"
+        });
+      nock("https://api.stripe.com")
+        .get("/v1/setup_attempts")
+        .query(query => query.setup_intent === setupIntentId)
+        .twice()
+        .reply(200, { object: "list", data: refusedAttempts, has_more: false, url: "/v1/setup_attempts" });
+      const setupIntentCreateScope = nock("https://api.stripe.com").post("/v1/setup_intents").reply(200, {});
+
+      const setupResponse = await app.request("/v1/stripe/payment-methods/setup", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` }
+      });
+      const confirmResponse = await confirmPayment(token, { userId: user.userId!, paymentMethodId, amount: 20 });
+
+      expect(setupResponse.status).toBe(429);
+      expect(Number(setupResponse.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(await setupResponse.json()).toMatchObject({ code: PAYMENTS_PAUSED_ERROR_CODE });
+      expect(confirmResponse.status).toBe(429);
+      expect(setupIntentCreateScope.isDone()).toBe(false);
     });
 
     it("refuses a suspended user with account_suspended and the reason written for them, without charging", async () => {
@@ -196,6 +254,7 @@ describe("Stripe transactions confirm", () => {
         .get("/v1/payment_intents")
         .query(true)
         .reply(200, { object: "list", data: [], has_more: false, url: "/v1/payment_intents" });
+      nock("https://api.stripe.com").get("/v1/setup_intents").query(true).reply(200, { object: "list", data: [], has_more: false, url: "/v1/setup_intents" });
       nock("https://api.stripe.com")
         .post("/v1/payment_intents")
         .reply(200, { id: paymentIntentId, object: "payment_intent", status: "succeeded", amount: 2000, currency: "usd" });

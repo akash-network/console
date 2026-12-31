@@ -1,5 +1,5 @@
 import { GithubLogo } from "@akashnetwork/ui/components";
-import { ExternalLink, GitBranch, GitCommitHorizontal } from "lucide-react";
+import { ExternalLink, Folder, GitBranch, GitCommitHorizontal } from "lucide-react";
 import Link from "next/link";
 
 import { formatRelativeTime } from "@src/utils/relativeTime";
@@ -44,6 +44,12 @@ export function AppCard({ app }: Props) {
         <p className="flex items-center gap-1.5">
           <GithubLogo className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{app.repository}</span>
+          {app.rootDirectory && (
+            <>
+              <Folder className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate font-mono">{app.rootDirectory}</span>
+            </>
+          )}
         </p>
         {build && (
           <p className="flex items-center gap-1.5">

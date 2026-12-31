@@ -20,6 +20,7 @@ export type ConfigureDeploymentParams = {
   gpuMemory?: string;
   gpuInterface?: string;
   org?: string;
+  reservation?: string;
 };
 
 export const domainName = "https://console.akash.network";
@@ -68,6 +69,7 @@ export const UrlService = {
   userFavorites: () => `/user/settings/favorites`,
   userProfile: (username: string) => `/profile/${username}`,
   usage: () => "/usage",
+  reservation: (id?: string) => `/reservation${appendSearchParams({ id })}`,
   billing: ({ openPayment, setupAutoTopUp }: { openPayment?: boolean; setupAutoTopUp?: boolean } = {}) =>
     `/billing${appendSearchParams({ openPayment, setupAutoTopUp })}`,
   referrals: () => "/referrals",
@@ -89,10 +91,17 @@ export const UrlService = {
   deploymentList: () => `/deployments`,
   gpuRequest: (id: string) => `/gpu-requests/${id}`,
   activity: () => "/activity",
-  deploymentDetails: (dseq: string, tab?: string, logsMode?: string) => `/deployments/${dseq}${appendSearchParams({ tab, logsMode })}`,
-  templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort } = {}) =>
-    `/templates${appendSearchParams({ category, search, source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
-  templateDetails: (templateId: string) => `/templates/${templateId}`,
+  deploymentDetails: (dseq: string, tab?: string, logsMode?: string, reservation?: string) =>
+    `/deployments/${dseq}${appendSearchParams({ tab, logsMode, reservation })}`,
+  templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort; reservation?: string } = {}) =>
+    `/templates${appendSearchParams({
+      category,
+      search,
+      source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source,
+      sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort,
+      reservation: view.reservation
+    })}`,
+  templateDetails: (templateId: string, { reservation }: { reservation?: string } = {}) => `/templates/${templateId}${appendSearchParams({ reservation })}`,
   myTemplates: () => "/templates/mine",
   templatePublisher: (handle: string, view: { search?: string; sort?: GallerySort } = {}) =>
     `/template-publishers/${encodeURIComponent(handle)}${appendSearchParams({ search: view.search, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
@@ -100,6 +109,7 @@ export const UrlService = {
   providerDetail: (owner: string) => `/providers/${owner}${appendSearchParams({ network: networkStore.selectedNetworkId })}`,
   alerts: () => "/alerts",
   gpuRequests: () => "/gpu-requests",
+  newGpuRequestForReservation: (reservationId: string) => `/gpu-requests/new${appendSearchParams({ reservation: reservationId })}`,
   importApp: ({ projectId }: { projectId?: string } = {}) => `/apps/new${appendSearchParams({ projectId })}`,
   app: (appId: string) => `/apps/${appId}`,
   appDeployment: (appId: string, buildId: string) => `/apps/${appId}/deployments/${buildId}`,
@@ -108,10 +118,11 @@ export const UrlService = {
   organizationSettings: () => "/organization",
   members: () => "/members",
   invitations: () => "/invitations",
-  projects: () => "/projects",
+  projects: ({ intent }: { intent?: "tools" } = {}) => `/projects${appendSearchParams({ intent })}`,
   project: (projectId: string) => `/projects/${projectId}`,
 
-  newDeployment: ({ projectId }: { projectId?: string } = {}) => `/new-deployment${appendSearchParams({ projectId })}`,
+  newDeployment: ({ projectId, reservation }: { projectId?: string; reservation?: string } = {}) =>
+    `/new-deployment${appendSearchParams({ projectId, reservation })}`,
 
   configureDeployment: (params: ConfigureDeploymentParams = {}) => {
     const {
@@ -129,7 +140,8 @@ export const UrlService = {
       gpuCount,
       gpuMemory,
       gpuInterface,
-      org
+      org,
+      reservation
     } = params;
     const base = dseq ? `/new-deployment/configure/${dseq}` : "/new-deployment/configure";
     return `${base}${appendSearchParams({
@@ -146,7 +158,8 @@ export const UrlService = {
       gpuCount,
       gpuMemory,
       gpuInterface,
-      org
+      org,
+      reservation
     })}`;
   },
 

@@ -20,6 +20,7 @@ import type { OrganizationOutput } from "@src/organization/repositories/organiza
 import { PersonalOrganizationService } from "@src/organization/services/personal-organization/personal-organization.service";
 import { DataKeyService } from "@src/secret/services/data-key/data-key.service";
 import { AccountStatusService } from "@src/user/services/account-status/account-status.service";
+import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { toIanaTimeZone } from "@src/utils/date/date";
 import type { Browser } from "@src/workload-abuse/lib/account-hashes/account-hashes";
 import { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
@@ -47,7 +48,8 @@ export class UserService {
     private readonly accountStatusService: AccountStatusService,
     private readonly referralService: ReferralService,
     private readonly refusedSignupService: RefusedSignupService,
-    private readonly customerEmailSyncService: CustomerEmailSyncService
+    private readonly customerEmailSyncService: CustomerEmailSyncService,
+    private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService
   ) {
     this.logger = createLogger({ context: UserService.name });
   }
@@ -79,7 +81,8 @@ export class UserService {
       subscribedToNewsletter: data.subscribedToNewsletter,
       lastIp: data.ip,
       lastUserAgent: data.userAgent,
-      lastFingerprint: data.fingerprint
+      lastFingerprint: data.fingerprint,
+      lastBrowserId: data.browserId
     };
 
     const upserted = await this.upsertUser({
@@ -87,7 +90,7 @@ export class UserService {
       username: data.wantedUsername
     });
     const { wasInserted, emailChanged, organization } = upserted;
-    const user = await this.#rememberDetectedTimezone(upserted.user, data.timezone);
+    const user = await this.sanctionedRegionScreeningService.screen(await this.#rememberDetectedTimezone(upserted.user, data.timezone), "sign_in");
 
     if (emailChanged) {
       await this.customerEmailSyncService.scheduleForUser(user).catch(error => {
@@ -344,6 +347,7 @@ type UpdateUserInput = Partial<{
   lastIp: string;
   lastUserAgent: string;
   lastFingerprint: string;
+  lastBrowserId: string;
 }>;
 
 export interface RegisterUserInput {
@@ -354,5 +358,6 @@ export interface RegisterUserInput {
   ip: string;
   userAgent: string;
   fingerprint: string;
+  browserId?: string;
   referralCode?: string;
 }

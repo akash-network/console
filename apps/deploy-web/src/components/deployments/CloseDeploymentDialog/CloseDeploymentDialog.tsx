@@ -23,8 +23,11 @@ import {
 } from "@akashnetwork/ui/components";
 import { TriangleAlertIcon } from "lucide-react";
 
+import { useDeploymentNames } from "@src/hooks/useDeploymentNames/useDeploymentNames";
 import type { DeploymentCloseReason, DeploymentCloseReasonInput } from "./closeDeploymentReasons";
 import { DEPLOYMENT_CLOSE_REASONS, MAX_CLOSE_REASON_DETAILS_LENGTH, toCloseReasonInput } from "./closeDeploymentReasons";
+
+export const DEPENDENCIES = { useDeploymentNames };
 
 export type CloseDeploymentTarget = { dseqs: string[]; name?: string | null };
 
@@ -32,14 +35,18 @@ type Props = {
   target: CloseDeploymentTarget;
   onConfirm: (reason: DeploymentCloseReasonInput) => void;
   onCancel: () => void;
+  dependencies?: typeof DEPENDENCIES;
 };
 
-export const CloseDeploymentDialog: FC<Props> = ({ target, onConfirm, onCancel }) => {
+export const CloseDeploymentDialog: FC<Props> = ({ target, onConfirm, onCancel, dependencies: d = DEPENDENCIES }) => {
   const [closeReason, setCloseReason] = useState<DeploymentCloseReason>();
   const [details, setDetails] = useState("");
   const fieldIds = { reason: useId(), details: useId() };
   const count = target.dseqs.length;
   const isClosingSeveral = count > 1;
+  const [onlyDseq] = target.dseqs;
+  const { getDeploymentName } = d.useDeploymentNames(target.name || isClosingSeveral ? [] : target.dseqs);
+  const name = target.name || getDeploymentName(onlyDseq);
 
   function confirmWithReason() {
     if (closeReason) onConfirm(toCloseReasonInput(closeReason, details));
@@ -55,8 +62,8 @@ export const CloseDeploymentDialog: FC<Props> = ({ target, onConfirm, onCancel }
               <>Closing these {count} deployments settles their leases and permanently tears them down. This can&apos;t be undone.</>
             ) : (
               <>
-                Closing <span className="font-semibold text-foreground">{target.name || `deployment ${target.dseqs[0]}`}</span> settles its leases and
-                permanently tears it down. This can&apos;t be undone.
+                Closing <span className="font-semibold text-foreground">{name || `deployment ${onlyDseq}`}</span> settles its leases and permanently tears it
+                down. This can&apos;t be undone.
               </>
             )}
           </DialogV2Description>

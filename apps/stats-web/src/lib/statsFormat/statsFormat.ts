@@ -6,6 +6,11 @@ export function formatNumber(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : Math.round(value).toLocaleString("en-US");
 }
 
+/** For counts that can fall between two whole ones, such as a daily average or the ticks of an axis. */
+export function formatCountTick(value: number) {
+  return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
 /** Values that would round up to "1000.00M" or "1000.0K" move to the next suffix instead. */
 const MIN_BILLIONS = 999_995_000;
 const MIN_MILLIONS = 999_950;
@@ -22,14 +27,53 @@ export function formatCompact(value: number | undefined) {
   return formatNumber(value);
 }
 
+/** Keeps the ticks of a small amount apart, where whole numbers would repeat. */
+export function formatAxisAmount(value: number) {
+  return Math.abs(value) >= 100 ? formatCompact(value) : value.toLocaleString("en-US", { maximumSignificantDigits: 3 });
+}
+
+const UAKT_PER_AKT = 1_000_000;
+
+export function formatAkt(uakt: number | string) {
+  const akt = Number(uakt) / UAKT_PER_AKT;
+  const magnitude = Math.abs(akt);
+
+  return `${magnitude >= 1e4 ? formatCompact(akt) : akt.toLocaleString("en-US", { maximumFractionDigits: magnitude >= 1 ? 2 : 6 })} AKT`;
+}
+
+/** With its sign, for an amount that came or went. */
+export function formatAktChange(uakt: number | string) {
+  return `${Number(uakt) > 0 ? "+" : ""}${formatAkt(uakt)}`;
+}
+
 export function formatUsd(value: number | undefined, { compact = false } = {}) {
   if (value === undefined) return EMPTY_VALUE;
 
   return `$${compact ? formatCompact(value) : formatNumber(value)}`;
 }
 
+/** For what somebody holds, where the cents count. */
+export function formatUsdAmount(value: number | undefined) {
+  if (value === undefined) return EMPTY_VALUE;
+  if (value > 0 && value < 0.01) return "< $0.01";
+
+  return value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+/** For a list of values far apart, where the small ones need their cents and the large ones have no room for them. */
+export function formatUsdValue(value: number | undefined) {
+  return value !== undefined && value >= 10_000 ? formatUsd(value, { compact: true }) : formatUsdAmount(value);
+}
+
 export function formatUsdPrice(value: number | undefined) {
   return value === undefined ? EMPTY_VALUE : `$${value.toFixed(2)}`;
+}
+
+/** Many tokens are worth a small part of a cent, so a price keeps its first digits wherever they start. */
+export function formatTokenPrice(value: number | undefined) {
+  if (value === undefined) return EMPTY_VALUE;
+
+  return value < 1 ? `$${value.toLocaleString("en-US", { maximumSignificantDigits: 4 })}` : formatUsdAmount(value);
 }
 
 export function formatBytes(value: number | undefined) {
@@ -46,6 +90,14 @@ export function formatPercent(value: number | undefined, { signed = false } = {}
   return `${signed && value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
+/** A share from 0 to 1, as a percentage. */
+export function formatShare(share: number | undefined) {
+  if (share === undefined) return EMPTY_VALUE;
+  if (share > 0 && share < 0.0001) return "< 0.01%";
+
+  return `${(share * 100).toFixed(2)}%`;
+}
+
 export function formatDelta(percent: number, period: string) {
   return `${percent >= 0 ? "↗ +" : "↘ "}${percent.toFixed(1)}% · ${period}`;
 }
@@ -56,6 +108,14 @@ export function formatShortDate(time: number) {
 
 export function formatLongDate(time: number) {
   return new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+export function formatMonth(time: number) {
+  return new Date(time).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+export function formatDateTime(time: number) {
+  return `${formatLongDate(time)}, ${new Date(time).toISOString().slice(11, 16)} UTC`;
 }
 
 export function formatAgo(time: number, now = Date.now()) {
@@ -86,6 +146,14 @@ export function formatDuration(seconds: number | null | undefined) {
 
 function joinUnits(major: number, majorUnit: string, minor: number, minorUnit: string) {
   return minor ? `${major}${majorUnit} ${minor}${minorUnit}` : `${major}${majorUnit}`;
+}
+
+const SHORTENED_ADDRESS_LENGTH = 19;
+
+export function formatAddress(address: string) {
+  if (address.length <= SHORTENED_ADDRESS_LENGTH) return address;
+
+  return `${address.slice(0, 12)}…${address.slice(-6)}`;
 }
 
 export function formatHash(hash: string) {

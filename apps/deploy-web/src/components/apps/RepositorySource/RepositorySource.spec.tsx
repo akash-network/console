@@ -1,3 +1,4 @@
+import { ApiError } from "@akashnetwork/openapi-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -11,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 type Connection = NonNullable<ReturnType<typeof DEPENDENCIES.useGithubInstallationsQuery>["data"]>;
 type Repository = NonNullable<ReturnType<typeof DEPENDENCIES.useGithubRepositoriesQuery>["data"]>[number];
 
-const INSTALL_URL = "https://github.com/apps/akash-console/installations/new?state=abc";
+const AUTHORIZE_URL = "https://github.com/login/oauth/authorize?client_id=console&state=abc";
 const NOT_CONFIGURED = "GitHub is not connected to this Console environment yet, so only public repositories can be imported, by their address.";
 const CONNECT_EXPLANATION =
   "Connect a GitHub account and pick the repositories Console may read. Console gets read-only access to those repositories and nothing else.";
@@ -27,6 +28,23 @@ describe(RepositorySource.name, () => {
     expect(screen.queryByRole("combobox", { name: "GitHub account" })).not.toBeInTheDocument();
   });
 
+  it("explains that importing needs write access to a project when the API refuses the GitHub accounts for that reason", () => {
+    setup({
+      connectionError: new ApiError(403, { code: "app_import_forbidden", message: "Importing a repository needs write access" }, "GET /v1/github/installations → 403")
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Importing a repository needs write access to a project in this organization. Ask an owner or admin for access."
+    );
+    expect(screen.queryByRole("button", { name: /Connect GitHub/ })).not.toBeInTheDocument();
+  });
+
+  it("says when the GitHub accounts could not be loaded", () => {
+    setup({ connectionError: new ApiError(500, { message: "Internal Server Error" }, "GET /v1/github/installations → 500") });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your GitHub accounts. Try again in a moment.");
+  });
+
   it("explains that only public repositories can be imported where GitHub is not set up", () => {
     setup({ connection: { isConfigured: false, installations: [] } });
 
@@ -37,7 +55,7 @@ describe(RepositorySource.name, () => {
   });
 
   it("sends the user to GitHub to connect a first account", async () => {
-    const { user, createInstallUrl, redirectTo } = setup({ connection: { isConfigured: true, installations: [] } });
+    const { user, createAuthorizeUrl, redirectTo } = setup({ connection: { isConfigured: true, installations: [] } });
 
     expect(screen.getByText(CONNECT_EXPLANATION)).toBeInTheDocument();
     expect(screen.queryByText(NOT_CONFIGURED)).not.toBeInTheDocument();
@@ -46,8 +64,8 @@ describe(RepositorySource.name, () => {
 
     await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
 
-    expect(createInstallUrl).toHaveBeenCalledWith(undefined);
-    expect(redirectTo).toHaveBeenCalledWith(INSTALL_URL);
+    expect(createAuthorizeUrl).toHaveBeenCalledWith(undefined);
+    expect(redirectTo).toHaveBeenCalledWith(AUTHORIZE_URL);
   });
 
   it("remembers the project the import started in before leaving for GitHub", async () => {
@@ -71,13 +89,13 @@ describe(RepositorySource.name, () => {
   });
 
   it("disables Connect GitHub while the GitHub address is being prepared", () => {
-    setup({ connection: { isConfigured: true, installations: [] }, installUrlStatus: "pending" });
+    setup({ connection: { isConfigured: true, installations: [] }, authorizeUrlStatus: "pending" });
 
     expect(screen.getByRole("button", { name: /Connect GitHub/ })).toBeDisabled();
   });
 
   it("says when connecting GitHub could not start", () => {
-    setup({ connection: { isConfigured: true, installations: [] }, installUrlStatus: "error" });
+    setup({ connection: { isConfigured: true, installations: [] }, authorizeUrlStatus: "error" });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't start connecting GitHub. Try again in a moment.");
   });
@@ -113,12 +131,12 @@ describe(RepositorySource.name, () => {
   });
 
   it("sends the user to GitHub to add another account", async () => {
-    const { user, createInstallUrl, redirectTo } = setup({ connection: CONNECTED, repositories: { "inst-1": [] } });
+    const { user, createAuthorizeUrl, redirectTo } = setup({ connection: CONNECTED, repositories: { "inst-1": [] } });
 
     await user.click(screen.getByRole("button", { name: "Add GitHub account" }));
 
-    expect(createInstallUrl).toHaveBeenCalledWith(undefined);
-    expect(redirectTo).toHaveBeenCalledWith(INSTALL_URL);
+    expect(createAuthorizeUrl).toHaveBeenCalledWith(undefined);
+    expect(redirectTo).toHaveBeenCalledWith(AUTHORIZE_URL);
   });
 
   it("filters the repositories by name, ignoring case and surrounding spaces", async () => {
@@ -226,10 +244,11 @@ describe(RepositorySource.name, () => {
 
   function setup(input: {
     connection?: Connection;
+    connectionError?: ApiError;
     isLoadingConnection?: boolean;
     repositories?: Record<string, Repository[]>;
     repositoriesStatus?: keyof typeof REPOSITORIES_STATUSES;
-    installUrlStatus?: "pending" | "error";
+    authorizeUrlStatus?: "pending" | "error";
     readingRepository?: string;
     error?: string;
     projectId?: string;
@@ -237,9 +256,9 @@ describe(RepositorySource.name, () => {
     window.sessionStorage.clear();
     const onChoose = vi.fn();
     const redirectTo = vi.fn();
-    const createInstallUrl = vi
-      .fn<ReturnType<typeof DEPENDENCIES.useCreateGithubInstallUrlMutation>["mutateAsync"]>()
-      .mockResolvedValue({ data: { url: INSTALL_URL } });
+    const createAuthorizeUrl = vi
+      .fn<ReturnType<typeof DEPENDENCIES.useCreateGithubAuthorizeUrlMutation>["mutateAsync"]>()
+      .mockResolvedValue({ data: { url: AUTHORIZE_URL } });
     const useGithubRepositoriesQuery = vi.fn<typeof DEPENDENCIES.useGithubRepositoriesQuery>(installationId =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGithubRepositoriesQuery>>({ ...REPOSITORIES_STATUSES[input.repositoriesStatus ?? "success"] }), {
         data: input.repositories?.[installationId ?? ""]
@@ -248,14 +267,16 @@ describe(RepositorySource.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useGithubInstallationsQuery: () =>
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGithubInstallationsQuery>>({ isLoading: input.isLoadingConnection ?? false }), {
-          data: input.connection
+          data: input.connection,
+          isError: !!input.connectionError,
+          error: input.connectionError ?? null
         }),
       useGithubRepositoriesQuery,
-      useCreateGithubInstallUrlMutation: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useCreateGithubInstallUrlMutation>>(
-          input.installUrlStatus === "error"
-            ? { mutateAsync: createInstallUrl, isPending: false, isError: true }
-            : { mutateAsync: createInstallUrl, isPending: input.installUrlStatus === "pending", isError: false }
+      useCreateGithubAuthorizeUrlMutation: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useCreateGithubAuthorizeUrlMutation>>(
+          input.authorizeUrlStatus === "error"
+            ? { mutateAsync: createAuthorizeUrl, isPending: false, isError: true }
+            : { mutateAsync: createAuthorizeUrl, isPending: input.authorizeUrlStatus === "pending", isError: false }
         )
     };
 
@@ -270,7 +291,7 @@ describe(RepositorySource.name, () => {
       />
     );
 
-    return { user: userEvent.setup(), onChoose, redirectTo, createInstallUrl, useGithubRepositoriesQuery };
+    return { user: userEvent.setup(), onChoose, redirectTo, createAuthorizeUrl, useGithubRepositoriesQuery };
   }
 });
 

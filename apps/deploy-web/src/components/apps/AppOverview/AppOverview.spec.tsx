@@ -77,6 +77,20 @@ describe(AppOverview.name, () => {
     expect(within(production).getByText("release")).toBeInTheDocument();
   });
 
+  it("shows the root directory production is built from under its branch", () => {
+    setup({ app: buildOverviewApp({ rootDirectory: "apps/web" }) });
+
+    const production = screen.getByRole("region", { name: "Production" });
+    expect(within(production).getByText("apps/web")).toBeInTheDocument();
+  });
+
+  it("names no root directory for an App built from the repository root", () => {
+    setup({ app: buildOverviewApp({ rootDirectory: null }) });
+
+    const production = screen.getByRole("region", { name: "Production" });
+    expect(within(production).getByText("release").closest("dd")).toHaveTextContent(/^release$/);
+  });
+
   it("leaves out the link to the deployment production runs as", () => {
     setup({});
 

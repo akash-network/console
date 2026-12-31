@@ -14,7 +14,9 @@ describe(CommunityTemplateController.name, () => {
   describe("listTemplates", () => {
     it("answers the gallery with its dates as text", async () => {
       const card = createCard();
-      const officialUsage = { nginx: { deploys: 3, stillUpAfter24h: null, forks: 0, scores: { popular: 2.5, trending: -0.2, isTrending: false } } };
+      const officialUsage = {
+        nginx: { deploys: 3, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, scores: { popular: 2.5, trending: -0.2, isTrending: false } }
+      };
       const { controller, communityTemplateService } = setup();
       communityTemplateService.getGallery.mockResolvedValue({ templates: [card], officialUsage, trendingRowMinTemplates: 4 });
 
@@ -98,7 +100,7 @@ describe(CommunityTemplateController.name, () => {
       versionCount: 1,
       publishedAt: faker.date.past(),
       updatedAt: faker.date.recent(),
-      usage: { deploys: faker.number.int({ min: 1, max: 100 }), stillUpAfter24h: 0.9, forks: 2 },
+      usage: { deploys: faker.number.int({ min: 1, max: 100 }), stillUpAfter24h: 0.9, stillUpAfter7d: null, forks: 2 },
       scores: { popular: null, trending: null, isTrending: false }
     };
   }

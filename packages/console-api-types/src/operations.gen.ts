@@ -1064,11 +1064,36 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    createGithubAuthorizeUrl: {
+      path: "/v1/github/authorize-urls",
+      method: "post",
+      operationId: "createGithubAuthorizeUrl",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createGithubAuthorization: {
+      path: "/v1/github/authorizations",
+      method: "post",
+      operationId: "createGithubAuthorization",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
     listGithubInstallationRepositories: {
       path: "/v1/github/installations/{id}/repositories",
       method: "get",
       operationId: "listGithubInstallationRepositories",
       pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listReservations: { path: "/v1/reservations", method: "get", operationId: "listReservations", pathParams: [], queryParams: [], hasBody: false },
+    listReservationInvoices: {
+      path: "/v1/reservations/invoices",
+      method: "get",
+      operationId: "listReservationInvoices",
+      pathParams: [],
       queryParams: [],
       hasBody: false
     }

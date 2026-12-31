@@ -47,7 +47,8 @@ jobs:
 
   deploy:
     needs: [release, build]
-    if: needs.release.outputs.git_tag != ''
+    # chain-indexer is deployed from the ovrclk/k8s-console manifests, so reusable-deploy-app.yml has no entry for it.
+    if: needs.release.outputs.git_tag != '' && inputs.app != 'chain-indexer'
     runs-on: ubuntu-latest
     permissions:
       actions: write

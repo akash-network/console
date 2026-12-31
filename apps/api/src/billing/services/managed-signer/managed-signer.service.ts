@@ -26,6 +26,7 @@ import {
 import { type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
 import type { SignAndBroadcastFundingOptions } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
+import { ReservationProviderLockService } from "@src/billing/services/reservation-provider-lock/reservation-provider-lock.service";
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { type WalletReloadImmediateInput, WalletReloadJobService } from "@src/billing/services/wallet-reload-job/wallet-reload-job.service";
@@ -109,6 +110,7 @@ export class ManagedSignerService {
     private readonly deploymentOrganizationActivityService: DeploymentOrganizationActivityService,
     private readonly depositLedger: DeploymentDepositLedgerService,
     private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly reservationProviderLock: ReservationProviderLockService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: ManagedSignerService.name });
@@ -116,6 +118,7 @@ export class ManagedSignerService {
 
   @Trace()
   async executeDerivedTx(walletIndex: number, messages: readonly EncodeObject[], options?: DepositRecordingOptions) {
+    await this.reservationProviderLock.assertMayLease(walletIndex, messages);
     const deposits = await this.depositLedger.recordPending(walletIndex, messages, options);
     let tx: Awaited<ReturnType<TxManagerService["signAndBroadcastWithDerivedWallet"]>>;
 
@@ -386,6 +389,7 @@ export class ManagedSignerService {
   }
 
   async #assertBroadcastable(userWallet: UserWalletOutput, messages: EncodeObject[], actingUserId?: string): Promise<void> {
+    await this.reservationProviderLock.assertMayLease(userWallet.id, messages);
     await this.assertDeploymentsInProjectScope(userWallet, existingDeploymentDseqsOf(messages));
     await this.#assertActingUserMaySpend(userWallet, messages, actingUserId);
     await this.#assertActivatedForSpending(userWallet, messages);

@@ -22,8 +22,8 @@ import type { UnaskableSecret } from "../buildAskedValues";
 import { countOf, summarizeTemplateServices } from "../templateServicesSummary";
 import { UnaskableSecretsAlert } from "../UnaskableSecretsAlert/UnaskableSecretsAlert";
 
-const TITLE_MAX_LENGTH = 80;
-const SUMMARY_MAX_LENGTH = 200;
+export const TITLE_MAX_LENGTH = 80;
+export const SUMMARY_MAX_LENGTH = 200;
 
 export type TemplateDetails = { title: string; summary: string };
 

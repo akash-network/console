@@ -1,7 +1,8 @@
 "use client";
-import type { ComponentProps, FC } from "react";
+import type { ComponentProps, FC, ReactNode } from "react";
 import { useState } from "react";
 import {
+  Badge,
   Button,
   DialogV2,
   DialogV2Body,
@@ -13,22 +14,29 @@ import {
   Snackbar,
   Spinner
 } from "@akashnetwork/ui/components";
-import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket } from "lucide-react";
+import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useSnackbar } from "notistack";
 
+import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
+import { describeHardware } from "@src/components/reservations/reservationFormat";
+import { useTabReservationId } from "@src/components/reservations/useTabReservationId";
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
 import type { AppError, PlacementType } from "@src/types";
+import { parseBidId } from "@src/utils/bids/bidId";
 import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
+import { UrlService } from "@src/utils/urlUtils";
 import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { useDeploymentHasGpu } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
+import { formatUsd } from "../depositShortfall/depositShortfall";
 import { FundingImpactReviewSection } from "./FundingImpactReviewSection";
 import { RuntimeLimitReviewSection } from "./RuntimeLimitReviewSection";
-import type { FundingImpactState } from "./useFundingImpact";
+import type { FundingImpactState, TrialShortfall } from "./useFundingImpact";
 import { useFundingImpact } from "./useFundingImpact";
 import type { ReviewRow } from "./useReviewRows";
 import { useReviewRows } from "./useReviewRows";
@@ -46,13 +54,17 @@ export const DEPENDENCIES = {
   useDeploymentSettingQuery,
   useUpdateDeploymentSettingMutation,
   useSnackbar,
-  Snackbar
+  Snackbar,
+  useReservationDeploy,
+  useTabReservationId
 };
 
 interface Props {
   open: boolean;
   isDeploying: boolean;
   isDeployTakingLong: boolean;
+  /** False while a step of the deploy still runs in this page and would stop when it closes. */
+  continuesWithoutPage: boolean;
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
@@ -61,7 +73,7 @@ interface Props {
   onRuntimeLimitHoursChange: (value: number | undefined) => void;
   onConfirm: () => void;
   /** Receives the funding state the review showed, or null while it was still unknown. */
-  onBack: (fundingState: FundingImpactState | null) => void;
+  onBack: (fundingState: FundingImpactState | null, shown: { needsCreditsForGpu: boolean }) => void;
   /** Re-sends the deploy for the same deployment and never creates another, since the slow request may still lease this one. */
   onRetryDeploy: () => void;
   onBackToBids: () => void;
@@ -76,6 +88,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
   open,
   isDeploying,
   isDeployTakingLong,
+  continuesWithoutPage,
   dseq,
   placements,
   selections,
@@ -90,6 +103,13 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const { rows, pricedCount, totalCount } = d.useReviewRows({ dseq, placements, selections });
   /** Match the marketplace's cost unit: hourly for GPU (meaningful at that scale), monthly for CPU-only (so a cheap deployment reads as e.g. `$30/month` rather than rounding to `$0.00/hr`). */
   const showAsHourly = d.useDeploymentHasGpu();
+  const reservation = d.useReservationDeploy()?.reservation;
+  const selectedBidIds = Object.values(selections);
+  const isOnReservedProvider =
+    !!reservation && selectedBidIds.length > 0 && selectedBidIds.every(bidId => parseBidId(bidId).provider === reservation.providerAddress);
+  /** Only a deploy whose calls name the reservation is paid from its wallet. */
+  const isPaidByReservation = d.useTabReservationId() === reservation?.id;
+  const isIncludedInReservation = isOnReservedProvider && isPaidByReservation;
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
   /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
@@ -119,12 +139,17 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const isRuntimeLimitIncomplete = isRuntimeLimitOffered && isRuntimeLimitOn && runtimeLimitHours === undefined;
   const fundingImpact = d.useFundingImpact({ rows, runtimeLimitHours: effectiveRuntimeLimitHours });
   const isCoveredByTrial = fundingImpact.kind === "visible" && fundingImpact.state === "trial";
-  const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null);
+  const isCoveredWithoutCard = fundingImpact.kind === "visible" && fundingImpact.state === "no-payment-method" && !isIncludedInReservation;
+  const trialShortfall = fundingImpact.kind === "visible" ? fundingImpact.trialShortfall : null;
+  const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null, { needsCreditsForGpu });
   /**
    * Only deployable once every placement is selected and still has a live (priced) bid: a closed or stale
    * bid leaves a row unpriced and would fail at create-lease.
    */
-  const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const isEveryPlacementPriced = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount;
+  const canConfirm = isEveryPlacementPriced && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
+  const hourlyPriceUsd = isEveryPlacementPriced && fundingImpact.kind === "visible" ? fundingImpact.dailyCostUsd / HOURS_PER_DAY : undefined;
+  const trialGpu = needsCreditsForGpu ? { hourlyPriceUsd } : undefined;
   const preventDefault = (e: Event) => e.preventDefault();
 
   /**
@@ -189,7 +214,17 @@ export const ReviewAndDeployModal: FC<Props> = ({
 
         <DialogV2Body className="space-y-4">
           {needsCreditsForGpu && <GpuNeedsCreditsNotice />}
-          {isCoveredByTrial && !needsCreditsForGpu && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+          {isCoveredByTrial && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your free trial credit">
+              Confirming uses trial credit and needs no payment. Trial deployments close automatically after {fundingImpact.trialDurationHours} hours.
+            </CoverageNotice>
+          )}
+          {isCoveredWithoutCard && !needsCreditsForGpu && (
+            <CoverageNotice title="Covered by your credits">You don&apos;t need a card to confirm.</CoverageNotice>
+          )}
+          {trialShortfall && !needsCreditsForGpu && (
+            <TrialShortfallNotice shortfall={trialShortfall} onAddCredits={() => openAddCredits(TRIAL_SHORTFALL_CREDITS_REQUEST)} />
+          )}
 
           <ul className="divide-y">
             {rows.map((row, index) => (
@@ -231,7 +266,16 @@ export const ReviewAndDeployModal: FC<Props> = ({
             <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
           </div>
 
-          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} />
+          {reservation &&
+            (isOnReservedProvider ? (
+              <ReservationPaymentNote hardware={describeHardware(reservation)} isIncluded={isIncludedInReservation} />
+            ) : (
+              <OffReservationNote hardware={describeHardware(reservation)} />
+            ))}
+
+          {!isIncludedInReservation && (
+            <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} trialGpu={trialGpu} />
+          )}
 
           {isRuntimeLimitOffered && (
             <d.RuntimeLimitReviewSection
@@ -245,7 +289,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
         </DialogV2Body>
 
         {isDeployTakingLong ? (
-          <TakingLongFooter onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
+          <TakingLongFooter continuesWithoutPage={continuesWithoutPage} onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
         ) : (
           <DialogV2Footer>
             <Button variant="ghost" onClick={goBack} disabled={updateSetting.isPending || isDeploying}>
@@ -257,7 +301,7 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
               </Button>
             ) : needsCreditsForGpu ? (
-              <Button onClick={() => openAddCredits(GPU_CREDITS_REQUEST)}>Add credits to deploy</Button>
+              <Button onClick={() => openAddCredits({ ...GPU_CREDITS_REQUEST, trialGpu })}>Add credits to deploy</Button>
             ) : (
               <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
                 Confirm and deploy
@@ -271,12 +315,75 @@ export const ReviewAndDeployModal: FC<Props> = ({
   );
 };
 
+const HOURS_PER_DAY = 24;
+
 const GPU_CREDITS_REQUEST: AddCreditsRequest = {
   initialTab: "purchase",
   description: "GPUs aren't included in your free trial. Add credits to deploy on the GPU you picked, along with longer runtimes and the full Console.",
   context: "review_trial_gpu_locked",
   suggestFirstDeployment: false
 };
+
+const TRIAL_SHORTFALL_CREDITS_REQUEST: AddCreditsRequest = {
+  initialTab: "purchase",
+  description: "Add credits to keep this deployment running for longer than your trial credit allows.",
+  context: "review_trial_credit_short",
+  suggestFirstDeployment: false
+};
+
+function TrialShortfallNotice({ shortfall, onAddCredits }: { shortfall: TrialShortfall; onAddCredits: () => void }) {
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4">
+      <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+      <div className="flex-1 space-y-1">
+        <p className="text-sm font-medium">{formatUsd(shortfall.overUsd)} more than your trial credit covers</p>
+        <p className="text-sm text-muted-foreground">
+          Running this for {formatWholeHours(shortfall.neededHours)} takes about {formatUsd(shortfall.requiredUsd)} and your trial credit covers{" "}
+          {formatUsd(shortfall.coveredUsd)}. You can still deploy it now, and it runs for {formatWholeHours(shortfall.coveredHours)} before it stops.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onAddCredits}>
+        Add credits
+      </Button>
+    </div>
+  );
+}
+
+/** Deploying draws on the reservation only once its billing is live; until then the deposit and the price above are what this deploy pays. */
+function ReservationPaymentNote({ hardware, isIncluded }: { hardware: string; isIncluded: boolean }) {
+  return (
+    <div role="note" className="flex flex-col gap-1 rounded-lg border p-4">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        On your {hardware} reservation
+        {!isIncluded && <Badge variant="outline">Preview data</Badge>}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {isIncluded
+          ? "Included in your reservation, no deposit: your reservation's monthly fee covers this deploy."
+          : "This deploy isn't billed to your reservation, so it takes a deposit and pays the price above."}
+      </p>
+    </div>
+  );
+}
+
+/** A provider other than the reservation's was picked, so nothing about this deploy involves the reservation. */
+function OffReservationNote({ hardware }: { hardware: string }) {
+  return (
+    <div role="note" className="flex flex-col gap-1 rounded-lg border p-4">
+      <p className="text-sm font-medium">Not on your {hardware} reservation</p>
+      <p className="text-xs text-muted-foreground">
+        The provider you picked isn&apos;t your reservation&apos;s, so this deploy runs on the open market and pays the price above.
+      </p>
+    </div>
+  );
+}
+
+/** Rounds down, so a deployment is never promised more time than its credit buys. */
+function formatWholeHours(hours: number): string {
+  if (hours < 1) return "less than an hour";
+  const wholeHours = Math.floor(hours);
+  return wholeHours === 1 ? "1 hour" : `about ${wholeHours} hours`;
+}
 
 function GpuNeedsCreditsNotice() {
   return (
@@ -290,25 +397,41 @@ function GpuNeedsCreditsNotice() {
   );
 }
 
-function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: number }) {
+function CoverageNotice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-lg border border-success/40 bg-success/5 p-4">
       <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
       <div className="space-y-1">
-        <p className="text-sm font-medium">Covered by your free trial credit</p>
-        <p className="text-sm text-muted-foreground">
-          Confirming uses trial credit and needs no payment. Trial deployments close automatically after {trialDurationHours} hours.
-        </p>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{children}</p>
       </div>
     </div>
   );
 }
 
-function TakingLongFooter({ onRetryDeploy, onBackToBids }: { onRetryDeploy: () => void; onBackToBids: () => void }) {
+function TakingLongFooter({
+  continuesWithoutPage,
+  onRetryDeploy,
+  onBackToBids
+}: {
+  continuesWithoutPage: boolean;
+  onRetryDeploy: () => void;
+  onBackToBids: () => void;
+}) {
   return (
     <DialogV2Footer className="sm:justify-between">
       <p role="status" className="self-center text-sm text-muted-foreground">
-        Taking longer than usual
+        {continuesWithoutPage ? (
+          <>
+            Still deploying. It keeps going if you leave this page, and you can follow it in{" "}
+            <Link href={UrlService.deploymentList()} className="underline">
+              Deployments
+            </Link>
+            .
+          </>
+        ) : (
+          "Still deploying. Keep this page open until it finishes."
+        )}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         <Button variant="ghost" onClick={onBackToBids}>

@@ -1,15 +1,30 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
+import { useTrialStatus } from "@src/components/billing-usage/TrialStatusPanel/useTrialStatus";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
+import { useAccountStatus } from "@src/hooks/useAccountStatus/useAccountStatus";
+import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
+import { useTrialActivation } from "@src/hooks/useTrialActivation/useTrialActivation";
 import { useUser } from "@src/hooks/useUser";
 import { useUserApiKeys } from "@src/queries/useApiKeysQuery";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
 import { SKIP_REPORTING_HANDLED_BY_CALLER } from "@src/services/query-error-policy/query-error-policy";
 
-export const DEPENDENCIES = { useWallet, useActiveOrganization, useUser, useLeaseExistenceQuery, useUserApiKeys, useServices };
+export const DEPENDENCIES = {
+  useWallet,
+  useActiveOrganization,
+  useUser,
+  useLeaseExistenceQuery,
+  useUserApiKeys,
+  useServices,
+  useTrialActivation,
+  useTrialStatus,
+  useIsOutOfDeployCredit,
+  useAccountStatus
+};
 
 export const SET_UP_STATE_DURATION_MS = 4000;
 
@@ -21,6 +36,10 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const { activeOrganization } = d.useActiveOrganization();
   const { user, checkSession } = d.useUser();
   const { consoleApiHttpClient, analyticsService, errorHandler } = d.useServices();
+  const { isActivating, isSlow: isTrialActivationSlow } = d.useTrialActivation();
+  const { isExpired: isTrialExpired } = d.useTrialStatus();
+  const isOutOfDeployCredit = d.useIsOutOfDeployCredit();
+  const { canSpend } = d.useAccountStatus();
   const [isDismissedHere, setIsDismissedHere] = useState(false);
   const [hasCopiedAgentSetupHere, setHasCopiedAgentSetupHere] = useState(false);
   const [wasIncomplete, setWasIncomplete] = useState(false);
@@ -35,6 +54,7 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
     hasApiKey: !!apiKeysQuery.data?.length,
     hasConnectedAgent: hasCopiedAgentSetupHere || !!user?.agentSetupCopiedAt
   };
+  const isFirstDeployFree = isEligible && canSpend && !isTrialExpired && !isOutOfDeployCredit && leaseExistenceQuery.data === false;
   const hasSetUpTools = steps.hasApiKey && steps.hasConnectedAgent;
   const progress = [steps.hasDeployed, hasSetUpTools];
   const stepCount = progress.length;
@@ -85,5 +105,19 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const isFreshlyComplete = isComplete && wasIncomplete && !isSetUpStateOver;
   const isVisible = isEligible && isProgressKnown && !isDismissed && (!isComplete || isFreshlyComplete);
 
-  return { isVisible, steps, hasSetUpTools, doneCount, stepCount, isComplete, dismiss, markAgentSetupCopied };
+  const isAwaitingTrial = isActivating && activeOrganization?.type === "personal" && !isDismissed;
+
+  return {
+    isVisible,
+    isAwaitingTrial,
+    isTrialActivationSlow,
+    isFirstDeployFree,
+    steps,
+    hasSetUpTools,
+    doneCount,
+    stepCount,
+    isComplete,
+    dismiss,
+    markAgentSetupCopied
+  };
 }

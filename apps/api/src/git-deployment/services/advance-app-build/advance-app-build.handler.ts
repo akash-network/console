@@ -14,10 +14,12 @@ export class AdvanceAppBuildHandler implements JobHandler<AdvanceAppBuild> {
     return [];
   }
 
-  async handle({ buildId, step, deadline }: JobPayload<AdvanceAppBuild>): Promise<void> {
+  async handle({ buildId, step, deadline, buildRef }: JobPayload<AdvanceAppBuild>): Promise<void> {
     if (step === "start") return await this.appBuildService.start(buildId);
+    if (step === "check") return await this.appBuildService.check(buildId);
     if (step === "deploy") return await this.appBuildService.deploy(buildId);
     if (step === "expire") return await this.appBuildService.expire(buildId);
+    if (step === "stop") return await this.appBuildService.stop(buildId, buildRef);
 
     await this.appBuildService.watch(buildId, deadline);
   }

@@ -6,12 +6,13 @@ import type { UserWalletRepository } from "@src/billing/repositories";
 import type { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 import type { TemplateUsageService } from "@src/template-marketplace/services/template-usage/template-usage.service";
 import { CheckTemplateDeploymentStillRunningHandler } from "./check-template-deployment-still-running.handler";
+import type { StillRunningCheckpoint } from "./check-template-deployment-still-running.job";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
-  it("records a deployment still holding an active lease", async () => {
+  it("records a deployment still holding an active lease as a 24-hour survivor", async () => {
     const { handler, wallet, payload, userWalletRepository, leaseRepository, templateUsageService } = setup({
       activeLeaseCount: 1,
       trialAtLease: true,
@@ -25,9 +26,19 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
     expect(templateUsageService.recordStillRunning).toHaveBeenCalledTimes(1);
     expect(templateUsageService.recordStillRunning).toHaveBeenCalledWith({
       deploymentSettingId: payload.deploymentSettingId,
+      walletId: wallet.id,
       dseq: payload.dseq,
-      isTrial: true
+      isTrial: true,
+      checkpoint: "24h"
     });
+  });
+
+  it("records a deployment still holding an active lease at the checkpoint the job names", async () => {
+    const { handler, payload, templateUsageService } = setup({ activeLeaseCount: 1, checkpoint: "7d" });
+
+    await handler.handle(payload);
+
+    expect(templateUsageService.recordStillRunning).toHaveBeenCalledWith(expect.objectContaining({ checkpoint: "7d" }));
   });
 
   it("records the trial state of the lease rather than of the wallet now", async () => {
@@ -92,13 +103,21 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
     expect({ policy: handler.policy, concurrency: handler.concurrency }).toEqual({ policy: "exclusive", concurrency: 2 });
   });
 
-  function setup(input: { activeLeaseCount: number; walletFound?: boolean; address?: string | null; trialAtLease?: boolean; trialNow?: boolean }) {
+  function setup(input: {
+    activeLeaseCount: number;
+    walletFound?: boolean;
+    address?: string | null;
+    trialAtLease?: boolean;
+    trialNow?: boolean;
+    checkpoint?: StillRunningCheckpoint;
+  }) {
     const wallet = createUserWallet({ address: input.address === undefined ? createAkashAddress() : input.address, isTrialing: input.trialNow ?? false });
     const payload = {
       deploymentSettingId: faker.string.uuid(),
       walletId: wallet.id,
       dseq: faker.string.numeric(8),
       isTrial: input.trialAtLease ?? false,
+      ...(input.checkpoint && { checkpoint: input.checkpoint }),
       version: 1 as const
     };
     const userWalletRepository = mock<UserWalletRepository>();

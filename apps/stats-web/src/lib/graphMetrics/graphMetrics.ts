@@ -413,7 +413,7 @@ function frozenWalletsMetrics(): GraphMetric[] {
   }));
 }
 
-export function selectEnabledGraphMetrics(metrics: GraphMetric[], isFlagEnabled: Record<FeatureFlag, boolean>) {
+export function selectEnabledGraphMetrics(metrics: GraphMetric[], isFlagEnabled: Partial<Record<FeatureFlag, boolean>>) {
   return metrics.filter(metric => !metric.featureFlag || isFlagEnabled[metric.featureFlag]);
 }
 

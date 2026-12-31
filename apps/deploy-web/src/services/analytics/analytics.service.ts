@@ -3,6 +3,7 @@
 import * as amplitude from "@amplitude/analytics-browser";
 import { sessionReplayPlugin } from "@amplitude/plugin-session-replay-browser";
 
+import { createLinkTokenRedactionPlugin } from "./link-token-redaction.plugin";
 import { createMarketplacePageTitlePlugin } from "./marketplace-page-title.plugin";
 
 declare global {
@@ -86,6 +87,7 @@ export type AnalyticsEvent =
   | "builder_mode_btn_clk"
   | "yml_mode_btn_clk"
   | "bid_selected"
+  | "bid_recommended"
   | "bids_received"
   | "bids_not_received"
   | "bids_received_after_timeout"
@@ -141,6 +143,7 @@ export type AnalyticsEvent =
   | "add_credits_cancelled"
   | "add_credits_resumed_deploy"
   | "add_credits_next_step_clicked"
+  | "add_credits_trial_fallback_clicked"
   | "configure_page_viewed"
   | "deployment_copies_checked"
   | "configure_preset_selected"
@@ -171,6 +174,7 @@ export type AnalyticsEvent =
   | "cancel_during_create"
   | "close_deployment_failed"
   | "deploy_failed"
+  | "deploy_slow"
   | "review_deploy_opened"
   | "review_deploy_confirmed"
   | "review_deploy_dismissed"
@@ -432,6 +436,7 @@ export class AnalyticsService {
     const { serverUrl } = this.options.amplitude;
     const initOptions = serverUrl ? { serverUrl } : undefined;
 
+    this.amplitudeClient.add(createLinkTokenRedactionPlugin());
     const sessionReplayTracking = sessionReplayPlugin();
     this.amplitudeClient.add(sessionReplayTracking);
     this.amplitudeClient.add(createStaticDeploymentPageViewPlugin());

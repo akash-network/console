@@ -15,6 +15,7 @@ import {
   stripePricesRouter,
   stripeTransactionsRouter,
   stripeWebhook,
+  teamReservationRouter,
   usageRouter,
   walletBalancesRouter,
   walletSettingRouter
@@ -99,6 +100,7 @@ export const openApiHonoHandlers: OpenApiHonoHandler[] = [
   stripePaymentMethodsRouter,
   stripeTransactionsRouter,
   billingDetailsRouter,
+  teamReservationRouter,
   firstPurchaseBonusRouter,
   usageRouter,
   registerUserRouter,

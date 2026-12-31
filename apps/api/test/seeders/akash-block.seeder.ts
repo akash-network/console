@@ -17,7 +17,7 @@ export const createAkashBlock = async (input: Partial<CreationAttributes<AkashBl
     totalUAktSpent: input.totalUAktSpent ?? faker.number.int({ min: 0, max: 10000000 }),
     totalUUsdcSpent: input.totalUUsdcSpent ?? faker.number.int({ min: 0, max: 10000000 }),
     totalUActSpent: input.totalUActSpent ?? faker.number.int({ min: 0, max: 10000000 }),
-    totalUUsdSpent: input.totalUUsdSpent ?? faker.number.int({ min: 0, max: 10000000 }),
+    totalUUsdSpent: input.totalUUsdSpent === undefined ? faker.number.int({ min: 0, max: 10000000 }) : input.totalUUsdSpent,
     activeLeaseCount: input.activeLeaseCount ?? faker.number.int({ min: 0, max: 10000000 }),
     totalLeaseCount: input.totalLeaseCount ?? faker.number.int({ min: 0, max: 10000000 }),
     activeCPU: input.activeCPU ?? faker.number.int({ min: 0, max: 10000000 }),

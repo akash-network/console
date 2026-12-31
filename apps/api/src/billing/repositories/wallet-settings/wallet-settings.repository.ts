@@ -92,7 +92,8 @@ export class WalletSettingRepository extends OrgScopedRepository<Table, WalletSe
           columns: {
             address: true,
             userId: true,
-            organizationId: true
+            organizationId: true,
+            reservationId: true
           }
         },
         user: true

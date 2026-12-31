@@ -3,8 +3,12 @@ import type { ReactNode } from "react";
 import { formatDelta } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
 
-export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cn("min-w-0 rounded-lg border bg-card text-card-foreground", className)}>{children}</section>;
+export function Panel({ className, children, label }: { className?: string; children: ReactNode; label?: string }) {
+  return (
+    <section aria-label={label} className={cn("min-w-0 rounded-lg border bg-card text-card-foreground", className)}>
+      {children}
+    </section>
+  );
 }
 
 export function Eyebrow({ className, children }: { className?: string; children: ReactNode }) {
@@ -54,7 +58,7 @@ export function LoadError({ subject, onRetry, className }: { subject: string; on
 
 export function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <Panel className="flex flex-col gap-2 px-5 py-4">
+    <Panel label={label} className="flex flex-col gap-2 px-5 py-4">
       <Eyebrow className="text-[10px]">{label}</Eyebrow>
       <span className="text-[22px] font-semibold tabular-nums leading-none tracking-[-0.02em]">{value}</span>
     </Panel>

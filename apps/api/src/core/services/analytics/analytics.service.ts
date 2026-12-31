@@ -22,6 +22,7 @@ type AnalyticsEvent =
   | "account_deletion_failed"
   | "bids_received"
   | "onboarding_match_failed"
+  | "onboarding_match_cancelled"
   | "onboarding_lease_created"
   | "onboarding_lease_rematched"
   | "gpu_request_created"
@@ -38,7 +39,10 @@ type AnalyticsEvent =
   | "template_deployed"
   | "template_lease_created"
   | "template_still_running_24h"
-  | "template_forked";
+  | "template_still_running_7d"
+  | "template_forked"
+  | "lease_created"
+  | "lease_create_failed";
 
 @singleton()
 export class AnalyticsService {

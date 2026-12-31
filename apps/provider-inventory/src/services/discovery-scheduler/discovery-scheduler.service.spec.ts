@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { providersGauge } from "@src/metrics/metrics";
 import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { LoggerFactory } from "@src/providers/logger-factory.provider";
 import type { OpenIncident, ProviderIncidentRepository } from "@src/repositories/provider-incident/provider-incident.repository";
@@ -12,7 +13,9 @@ import type { TimerService } from "../timer/timer.service";
 import { DiscoverySchedulerService } from "./discovery-scheduler.service";
 
 const DEAD_PROVIDER_UPDATED_THRESHOLD_MS = 10 * 24 * 60 * 60 * 1000;
-const DEAD_PROVIDER_RETRY_INTERVAL_MS = 60 * 60 * 1000;
+const ONE_MINUTE = 60 * 1000;
+const OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS = ONE_MINUTE;
+const OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS = 120 * ONE_MINUTE;
 
 describe(DiscoverySchedulerService.name, () => {
   beforeEach(() => {
@@ -84,12 +87,83 @@ describe(DiscoverySchedulerService.name, () => {
 
   it("forwards the provider's offline-since timestamp to lifecycle.start", async () => {
     const offline = createProvider({ owner: "offline", hostUri: "https://offline:8443" });
-    const offlineSince = new Date(Date.now() - 60_000);
-    const { lifecycle } = setup({ providers: [offline], openIncidents: openIncidents({ offline: { startedAt: offlineSince } }) });
+    const offlineSince = new Date(Date.now() - OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS);
+    const { lifecycle } = setup({ providers: [offline], openIncidents: openIncidents({ offline: { startedAt: offlineSince, lastAttemptAt: offlineSince } }) });
 
     await vi.advanceTimersByTimeAsync(0);
 
     expect(lifecycle.start).toHaveBeenCalledWith({ ...offline, offlineSince }, expect.any(AbortSignal));
+  });
+
+  it("backs off an offline provider for as long as its outage had lasted at the last attempt", async () => {
+    const offline = createProvider({ owner: "offline", hostUri: "https://offline:8443" });
+    const startedAt = new Date(Date.now() - 40 * ONE_MINUTE);
+    const lastAttemptAt = new Date(Date.now() - 10 * ONE_MINUTE);
+    const { lifecycle, logger } = setup({ providers: [offline], openIncidents: openIncidents({ offline: { startedAt, lastAttemptAt } }) });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lifecycle.start).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledWith({ event: "DISCOVERY_SKIP_PROVIDER", owner: "offline", reason: "offline provider is backing off" });
+  });
+
+  it("redials an offline provider once its backoff has elapsed", async () => {
+    const offline = createProvider({ owner: "offline", hostUri: "https://offline:8443" });
+    const startedAt = new Date(Date.now() - 40 * ONE_MINUTE);
+    const lastAttemptAt = new Date(Date.now() - 30 * ONE_MINUTE);
+    const { lifecycle, logger } = setup({ providers: [offline], openIncidents: openIncidents({ offline: { startedAt, lastAttemptAt } }) });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lifecycle.start).toHaveBeenCalledWith({ ...offline, offlineSince: startedAt }, expect.any(AbortSignal));
+    expect(logger.debug).toHaveBeenCalledWith({ event: "DISCOVERY_REDIAL_OFFLINE_PROVIDER", owner: "offline", lastAttemptAt });
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "DISCOVERY_TICK_COMPLETE", reverifiedCount: 1, startedCount: 0 }));
+  });
+
+  it("records offline providers past the dead threshold as dead", async () => {
+    const recordGauge = vi.spyOn(providersGauge, "record");
+    const deadStartedAt = new Date(Date.now() - DEAD_PROVIDER_UPDATED_THRESHOLD_MS);
+    const recentStartedAt = new Date(Date.now() - DEAD_PROVIDER_UPDATED_THRESHOLD_MS + 1_000);
+    setup({
+      providers: [
+        createProvider({ owner: "dead" }),
+        createProvider({ owner: "dead-too" }),
+        createProvider({ owner: "recent" }),
+        createProvider({ owner: "changed" })
+      ],
+      openIncidents: openIncidents({
+        dead: { startedAt: deadStartedAt },
+        "dead-too": { startedAt: deadStartedAt },
+        recent: { startedAt: recentStartedAt },
+        changed: { startedAt: deadStartedAt }
+      }),
+      changedOwners: ["changed"]
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(recordGauge).toHaveBeenCalledWith(2, { state: "dead" });
+    recordGauge.mockRestore();
+  });
+
+  it("still redials a due offline provider when upserting the chain records fails", async () => {
+    const offline = createProvider({ owner: "offline", hostUri: "https://offline:8443" });
+    const startedAt = new Date(Date.now() - 40 * ONE_MINUTE);
+    const { writer, lifecycle } = setup({ providers: [offline], openIncidents: openIncidents({ offline: { startedAt, lastAttemptAt: startedAt } }) });
+    writer.bulkUpsertProviders.mockRejectedValueOnce(new Error("DB down"));
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lifecycle.start).toHaveBeenCalledWith({ ...offline, offlineSince: startedAt }, expect.any(AbortSignal));
+  });
+
+  it("restarts an observed provider without an open incident as online when its hostUri changes", async () => {
+    const updated = createProvider({ owner: "moving", hostUri: "https://new:8443" });
+    const { lifecycle } = setup({ providers: [updated], watched: new Map([["moving", { hostUri: "https://old:8443" }]]) });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lifecycle.restart).toHaveBeenCalledWith({ ...updated, offlineSince: null }, expect.any(AbortSignal));
   });
 
   it("skips a dead provider that was dialled within the retry interval", async () => {
@@ -109,19 +183,19 @@ describe(DiscoverySchedulerService.name, () => {
   it("re-verifies a dead provider that has not been dialled for the retry interval", async () => {
     const dead = createProvider({ owner: "dead", hostUri: "https://dead:8443" });
     const startedAt = new Date(Date.now() - DEAD_PROVIDER_UPDATED_THRESHOLD_MS - 1_000);
-    const lastAttemptAt = new Date(Date.now() - DEAD_PROVIDER_RETRY_INTERVAL_MS - 1_000);
+    const lastAttemptAt = new Date(Date.now() - OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS - 1_000);
     const { lifecycle, logger } = setup({ providers: [dead], openIncidents: openIncidents({ dead: { startedAt, lastAttemptAt } }) });
 
     await vi.advanceTimersByTimeAsync(0);
 
     expect(lifecycle.start).toHaveBeenCalledWith({ ...dead, offlineSince: startedAt }, expect.any(AbortSignal));
-    expect(logger.debug).toHaveBeenCalledWith(expect.objectContaining({ event: "DISCOVERY_REVERIFY_DEAD_PROVIDER", owner: "dead" }));
+    expect(logger.debug).toHaveBeenCalledWith(expect.objectContaining({ event: "DISCOVERY_REDIAL_OFFLINE_PROVIDER", owner: "dead" }));
   });
 
   it("does not re-verify a dead provider that is already being dialled", async () => {
     const dead = createProvider({ owner: "dead", hostUri: "https://dead:8443" });
     const startedAt = new Date(Date.now() - DEAD_PROVIDER_UPDATED_THRESHOLD_MS - 1_000);
-    const lastAttemptAt = new Date(Date.now() - DEAD_PROVIDER_RETRY_INTERVAL_MS - 1_000);
+    const lastAttemptAt = new Date(Date.now() - OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS - 1_000);
     const { lifecycle } = setup({
       providers: [dead],
       watched: new Map([["dead", { hostUri: "https://dead:8443" }]]),
@@ -313,6 +387,14 @@ describe(DiscoverySchedulerService.name, () => {
     expect(incidentRepository.deleteEndedBefore).toHaveBeenCalledWith(config.INCIDENT_RETENTION_DAYS);
   });
 
+  it("keeps ended incidents for the whole 30-day uptime window even when a shorter retention is configured", async () => {
+    const { incidentRepository } = setup({ incidentRetentionDays: 7 });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(incidentRepository.deleteEndedBefore).toHaveBeenCalledWith(31);
+  });
+
   it("does not prune again on subsequent ticks within the cleanup interval", async () => {
     const { incidentRepository, config } = setup();
 
@@ -450,6 +532,8 @@ describe(DiscoverySchedulerService.name, () => {
     watched?: Map<string, { hostUri: string }>;
     openIncidents?: Map<string, OpenIncident>;
     knownOwners?: string[];
+    changedOwners?: string[];
+    incidentRetentionDays?: number;
   }) {
     const poller = mock<ChainProviderPollerService>();
     const writer = mock<ProviderInventoryRepository>();
@@ -458,7 +542,7 @@ describe(DiscoverySchedulerService.name, () => {
     lifecycle.getRegistry.mockReturnValue(input?.watched ?? new Map());
     lifecycle.stopAndDelete.mockResolvedValue();
     lifecycle.waitForPendingConnections.mockResolvedValue();
-    writer.bulkUpsertProviders.mockResolvedValue([]);
+    writer.bulkUpsertProviders.mockResolvedValue((input?.changedOwners ?? []).map(owner => ({ owner })));
     writer.findAllOwners.mockResolvedValue(input?.knownOwners ?? []);
     incidentRepository.getOpenIncidents.mockResolvedValue(input?.openIncidents ?? new Map());
     incidentRepository.deleteEndedBefore.mockResolvedValue(0);
@@ -483,9 +567,10 @@ describe(DiscoverySchedulerService.name, () => {
       STREAM_RECONNECT_MAX_DELAY_MS: 300_000,
       STREAM_FIRST_MESSAGE_TIMEOUT_MS: 10_000,
       DEAD_PROVIDER_UPDATED_THRESHOLD_MS,
-      DEAD_PROVIDER_RETRY_INTERVAL_MS,
+      OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS,
+      OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS,
       REST_API_NODE_URL: "http://localhost:1317",
-      INCIDENT_RETENTION_DAYS: 31,
+      INCIDENT_RETENTION_DAYS: input?.incidentRetentionDays ?? 45,
       INCIDENT_CLEANUP_INTERVAL_MS: 24 * 60 * 60 * 1000
     } as EnvConfig;
 

@@ -11,9 +11,6 @@ export class ApiUrlService {
   static marketData() {
     return `${this.baseApiUrl}/v1/market-data`;
   }
-  static proposals() {
-    return `${this.baseApiUrl}/v1/proposals`;
-  }
   static validators() {
     return `${this.baseApiUrl}/v1/validators`;
   }

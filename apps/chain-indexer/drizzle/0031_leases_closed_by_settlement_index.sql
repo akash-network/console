@@ -1,0 +1,1 @@
+CREATE INDEX "leases_closed_by_settlement_idx" ON "akash"."leases" USING btree ("deployment_id") WHERE "akash"."leases"."closed_by_settlement";

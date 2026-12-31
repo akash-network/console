@@ -164,15 +164,29 @@ describe(findInsightHints.name, () => {
       leases: 0,
       decidedLeases: 0,
       stillRunning: 0,
+      weekDecidedLeases: 0,
+      stillRunning7d: 0,
       forks: 0,
       leaseRate: null,
       stillRunningRate: null,
+      stillRunning7dRate: null,
       viewToDeployRate: null,
       ...overrides
     };
   }
 
   function version(overrides: Partial<VersionInsight> & Pick<VersionInsight, "version">): VersionInsight {
-    return { deploys: 10, leases: 0, decidedLeases: 0, stillRunning: 0, leaseRate: null, stillRunningRate: null, ...overrides };
+    return {
+      deploys: 10,
+      leases: 0,
+      decidedLeases: 0,
+      stillRunning: 0,
+      weekDecidedLeases: 0,
+      stillRunning7d: 0,
+      leaseRate: null,
+      stillRunningRate: null,
+      stillRunning7dRate: null,
+      ...overrides
+    };
   }
 });

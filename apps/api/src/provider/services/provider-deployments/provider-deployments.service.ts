@@ -36,7 +36,7 @@ export class ProviderDeploymentsService {
        INNER JOIN "lease" l ON l."deploymentId" = d."id"
          AND l."providerAddress" = $1
          ${statusCondition}
-       GROUP BY d."id"
+       GROUP BY d."id", d."dseq", d."createdHeight"
        ORDER BY d."createdHeight" DESC, d."dseq" DESC
        LIMIT $2 OFFSET $3`,
       {

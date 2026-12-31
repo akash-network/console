@@ -487,6 +487,7 @@ export class JobQueueService implements Disposable {
                 lastIp: null,
                 lastUserAgent: null,
                 lastFingerprint: null,
+                lastBrowserId: null,
                 youtubeUsername: null,
                 twitterUsername: null,
                 githubUsername: null,

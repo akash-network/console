@@ -192,7 +192,7 @@ export const ProvidersExplorer: FC<Props> = ({ dependencies: d = DEPENDENCIES })
           </span>
           {model.locations.length > 0 && (
             <span className="hidden whitespace-nowrap font-mono text-[11px] text-muted-foreground sm:inline">
-              {model.locations.length} providers · {countryCount} countries
+              {model.locations.length} {model.locations.length === 1 ? "provider" : "providers"} · {countryCount} {countryCount === 1 ? "country" : "countries"}
             </span>
           )}
         </div>

@@ -27,15 +27,34 @@ const DayCountsSchema = {
   stillRunning: z.number().int().nonnegative().openapi({ description: "Of those deployments, the ones still running a day after they got a provider" })
 };
 
-const RateSchema = (description: string) => z.number().min(0).max(1).nullable().openapi({ description: `${description}, null while too few are behind it` });
+const RateSchema = (description: string) =>
+  z
+    .number()
+    .min(0)
+    .max(1)
+    .nullable()
+    .openapi({ description: `${description}, null while too few are behind it` });
+
+const WeekCountsSchema = {
+  weekDecidedLeases: z.number().int().nonnegative().openapi({
+    description: "Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known"
+  }),
+  stillRunning7d: z.number().int().nonnegative().openapi({ description: "Of those deployments, the ones still running 7 days after they got a provider" })
+};
 
 const TotalsSchema = z
   .object({
     ...DayCountsSchema,
-    decidedLeases: z.number().int().nonnegative().openapi({ description: "Deployments that got a provider at least a day ago, so whether they kept running is known" }),
+    decidedLeases: z
+      .number()
+      .int()
+      .nonnegative()
+      .openapi({ description: "Deployments that got a provider at least a day ago, so whether they kept running is known" }),
+    ...WeekCountsSchema,
     forks: z.number().int().nonnegative(),
     leaseRate: RateSchema("Share of deployments that got a provider"),
     stillRunningRate: RateSchema("Share of the decided deployments still running a day later"),
+    stillRunning7dRate: RateSchema("Share of the deployments decided at a week still running 7 days after they got a provider"),
     viewToDeployRate: RateSchema("Deployments per view")
   })
   .openapi("TemplateInsightTotals");
@@ -48,7 +67,9 @@ export const GetTemplateInsightsResponseSchema = z
       to: z.string().date().openapi({ description: "Last UTC day covered, today" }),
       current: TotalsSchema,
       previous: TotalsSchema.openapi({ description: "The same numbers for the period of the same length just before" }),
-      daily: z.array(z.object({ day: z.string().date(), ...DayCountsSchema })).openapi({ description: "One entry per day, deployments counted on the day they were made" }),
+      daily: z
+        .array(z.object({ day: z.string().date(), ...DayCountsSchema }))
+        .openapi({ description: "One entry per day, deployments counted on the day they were made" }),
       versions: z
         .array(
           z.object({
@@ -57,8 +78,10 @@ export const GetTemplateInsightsResponseSchema = z
             leases: z.number().int().nonnegative(),
             decidedLeases: z.number().int().nonnegative(),
             stillRunning: z.number().int().nonnegative(),
+            ...WeekCountsSchema,
             leaseRate: RateSchema("Share of the version's deployments that got a provider"),
-            stillRunningRate: RateSchema("Share of the version's decided deployments still running a day later")
+            stillRunningRate: RateSchema("Share of the version's decided deployments still running a day later"),
+            stillRunning7dRate: RateSchema("Share of the version's deployments decided at a week still running 7 days later")
           })
         )
         .openapi({ description: "Every version ever deployed, over all time" }),

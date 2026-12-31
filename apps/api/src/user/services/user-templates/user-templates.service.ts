@@ -18,6 +18,7 @@ import { TemplateRemovalRepository } from "@src/template-marketplace/repositorie
 import { TemplateVersionRepository } from "@src/template-marketplace/repositories/template-version/template-version.repository";
 import { PublishChecksService } from "@src/template-marketplace/services/publish-checks/publish-checks.service";
 import { TemplateImageDigestJobService } from "@src/template-marketplace/services/template-image-digest-job/template-image-digest-job.service";
+import { TemplateQuotaService } from "@src/template-marketplace/services/template-quota/template-quota.service";
 import { TemplateRateLimiterService } from "@src/template-marketplace/services/template-rate-limiter/template-rate-limiter.service";
 import { TemplateUsageService } from "@src/template-marketplace/services/template-usage/template-usage.service";
 import { TemplateVersionHoldService } from "@src/template-marketplace/services/template-version-hold/template-version-hold.service";
@@ -53,6 +54,7 @@ export class UserTemplatesService {
   readonly #publishChecksService: PublishChecksService;
   readonly #featureFlagsService: FeatureFlagsService;
   readonly #templateRateLimiterService: TemplateRateLimiterService;
+  readonly #templateQuotaService: TemplateQuotaService;
   readonly #executionContextService: ExecutionContextService;
   readonly #templateRemovalRepository: TemplateRemovalRepository;
   readonly #templateVersionHoldService: TemplateVersionHoldService;
@@ -71,7 +73,8 @@ export class UserTemplatesService {
     executionContextService: ExecutionContextService,
     templateRemovalRepository: TemplateRemovalRepository,
     templateVersionHoldService: TemplateVersionHoldService,
-    templateImageDigestJobService: TemplateImageDigestJobService
+    templateImageDigestJobService: TemplateImageDigestJobService,
+    templateQuotaService: TemplateQuotaService
   ) {
     this.#userTemplateRepository = userTemplateRepository;
     this.#authService = authService;
@@ -86,6 +89,7 @@ export class UserTemplatesService {
     this.#templateRemovalRepository = templateRemovalRepository;
     this.#templateVersionHoldService = templateVersionHoldService;
     this.#templateImageDigestJobService = templateImageDigestJobService;
+    this.#templateQuotaService = templateQuotaService;
   }
 
   async getTemplateById(id: string, userId: string = ""): Promise<(TemplateOutput & { isFavorite?: boolean }) | null> {
@@ -125,8 +129,11 @@ export class UserTemplatesService {
     const resources = summarizeTemplateHardware(template.sdl);
     const authorId = this.#authService.currentUser.id;
 
+    const organizationId = this.#executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
+    assert(organizationId, 403, "You cannot create templates");
+
     return await this.#txService.transaction(async () => {
-      await this.#assertWithinRateLimits("create", this.#executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId);
+      await this.#recordWithinLimits("create", organizationId);
       const templateId = await repository.createTemplate(userId, template, { projectId: filingProjectId, copiedFromId: id, authorId });
       const firstVersion = await this.#templateVersionRepository.appendVersion({ templateId, sdl: template.sdl, resources, createdById: authorId });
       await this.#resolveImageDigestsOf(firstVersion.id);
@@ -201,7 +208,7 @@ export class UserTemplatesService {
       const nextReadmeShown = readmeShownBy(isNewVersion ? carried.readme : stored.currentVersionReadme, template.description ?? stored.description);
 
       if (this.#wouldPublishOutsidePublishGate(template.isPublic, stored.visibility)) throw createPublishGateRequiredError();
-      if (isNewVersion) await this.#assertWithinRateLimits("version", stored.organizationId);
+      if (isNewVersion) await this.#recordWithinLimits("version", stored.organizationId);
 
       const checkResults = this.#staysPublicAfterPublishGate(template, stored)
         ? await this.#findPassingPublishChecks(template, stored.organizationId, {
@@ -238,11 +245,10 @@ export class UserTemplatesService {
     return stored.visibility === "public" && template.isPublic !== false && this.#wentThroughPublishGate(stored);
   }
 
-  /** The limits count rows whichever route wrote them, so without this the route would keep writing past them. */
-  async #assertWithinRateLimits(action: "create" | "version", organizationId: string | undefined): Promise<void> {
-    if (!organizationId || !this.#featureFlagsService.isEnabled(FeatureFlags.TEMPLATE_MARKETPLACE)) return;
-
-    await this.#templateRateLimiterService.assertWithinLimits(action, { userId: this.#authService.currentUser.id, organizationId });
+  /** Held to the same limits as the marketplace routes with the marketplace on or off, or this route would be the way around them. */
+  async #recordWithinLimits(action: "create" | "version", organizationId: string): Promise<void> {
+    await this.#templateQuotaService.assertRoomFor(action === "create" ? "template" : "version", organizationId);
+    await this.#templateRateLimiterService.recordWithinLimits(action, { userId: this.#authService.currentUser.id, organizationId });
   }
 
   /** This route makes every version it saves the current one, so a change that must wait for staff is refused here and saved from the editor instead, whatever the template's visibility: a risky version saved in private would go live unreviewed when it is published again. */

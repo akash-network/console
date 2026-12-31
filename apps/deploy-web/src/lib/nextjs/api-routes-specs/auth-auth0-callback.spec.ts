@@ -32,6 +32,12 @@ describe("GET /api/auth/[...auth0] callback", { timeout: 30_000 }, () => {
     expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: undefined, referralCode: "creator" });
   });
 
+  it("forwards the browser id cookie to createLocalUser", async () => {
+    const { sessionService, session } = await callCallback({ cookies: { "unleash-session-id": "browser-1" } });
+
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, expect.objectContaining({ browserId: "browser-1" }));
+  });
+
   it("omits the referral code when no cookie is present", async () => {
     const { sessionService, session } = await callCallback({ cookies: {} });
 

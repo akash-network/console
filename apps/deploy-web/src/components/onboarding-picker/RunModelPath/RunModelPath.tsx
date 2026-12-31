@@ -46,7 +46,13 @@ export function RunModelPath({ isOutOfCredit, onDeployTemplate, dependencies: d 
 
   function addCreditsForGpus() {
     analyticsService.track("trial_gpu_alternative_click", { category: "onboarding", option: "add_credits", placement: "onboarding_model" });
-    openAddCredits({ initialTab: "purchase", description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION, context: "trial_gpu_locked", suggestFirstDeployment: false });
+    openAddCredits({
+      initialTab: "purchase",
+      description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION,
+      context: "trial_gpu_locked",
+      suggestFirstDeployment: false,
+      trialGpu: {}
+    });
   }
 
   return (

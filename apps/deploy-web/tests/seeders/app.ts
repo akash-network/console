@@ -43,6 +43,7 @@ export const buildApp = (overrides: Partial<App> = {}): App => {
     repository: `${faker.internet.username()}/${name}`,
     repositoryAccess: "installation",
     productionBranch: "main",
+    rootDirectory: null,
     preset: null,
     port: 8080,
     cpu: 0.5,
@@ -67,6 +68,7 @@ export const buildRepositoryPreview = (overrides: Partial<RepositoryPreview> = {
     defaultBranch: "main",
     branches: ["main", "develop"],
     preset: { id: "node", label: "Node.js" },
+    readiness: [],
     suggestedName: name,
     ...overrides
   };

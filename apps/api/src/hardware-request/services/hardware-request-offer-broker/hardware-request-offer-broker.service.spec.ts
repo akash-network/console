@@ -1,6 +1,9 @@
+import type { LoggerService } from "@akashnetwork/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import type { HardwareRequestOfferStatus, HardwareRequestStatus } from "@src/hardware-request/model-schemas";
@@ -14,6 +17,11 @@ import type { HardwareRequestBrokerService } from "@src/hardware-request/service
 import { HardwareRequestFunnelJob } from "@src/hardware-request/services/hardware-request-funnel/hardware-request-funnel.handler";
 import type { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import type { AuditorService } from "@src/provider/services/auditors/auditors.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import type {
+  ProviderInventoryStateHttpService,
+  ProviderUptimeDetail
+} from "@src/provider/services/provider-inventory-state-http/provider-inventory-state-http.service";
 import { HardwareRequestOfferBrokerService, type HardwareRequestOfferDraft } from "./hardware-request-offer-broker.service";
 
 import { createHardwareRequest } from "@test/seeders/hardware-request.seeder";
@@ -54,6 +62,54 @@ describe(HardwareRequestOfferBrokerService.name, () => {
       await service.create(hardwareRequest.id, { ...draft, providerAddress: provider.owner });
 
       expect(hardwareRequestOfferRepository.create).toHaveBeenCalledWith(expect.objectContaining({ providerAudited: false, providerUptime7d: null }));
+    });
+
+    it("keeps a zero uptime as zero rather than unknown", async () => {
+      const { service, hardwareRequestOfferRepository, provider, hardwareRequest, draft } = setup();
+      provider.uptime7d = 0;
+
+      await service.create(hardwareRequest.id, draft);
+
+      expect(hardwareRequestOfferRepository.create).toHaveBeenCalledWith(expect.objectContaining({ providerUptime7d: 0 }));
+    });
+
+    it("drafts the offer with the 7-day uptime provider inventory reports while the flag is on", async () => {
+      const { service, hardwareRequestOfferRepository, providerInventoryStateHttpService, featureFlagsService, provider, hardwareRequest, draft } = setup({
+        isProviderInventoryEnabled: true
+      });
+      providerInventoryStateHttpService.findProviderUptime.mockResolvedValue(
+        mock<ProviderUptimeDetail>({ owner: provider.owner, uptime1d: 1, uptime7d: 0.91, uptime30d: 0.9 })
+      );
+
+      await service.create(hardwareRequest.id, draft);
+
+      expect(providerInventoryStateHttpService.findProviderUptime).toHaveBeenCalledWith(provider.owner);
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_PROVIDERS);
+      expect(hardwareRequestOfferRepository.create).toHaveBeenCalledWith(expect.objectContaining({ providerUptime7d: 0.91 }));
+    });
+
+    it("drafts the offer with an unknown uptime when provider inventory does not track the provider", async () => {
+      const { service, hardwareRequestOfferRepository, providerInventoryStateHttpService, hardwareRequest, draft } = setup({
+        isProviderInventoryEnabled: true
+      });
+      providerInventoryStateHttpService.findProviderUptime.mockResolvedValue(null);
+
+      await service.create(hardwareRequest.id, draft);
+
+      expect(hardwareRequestOfferRepository.create).toHaveBeenCalledWith(expect.objectContaining({ providerUptime7d: null }));
+    });
+
+    it("falls back to the chain database's uptime and logs the route when provider inventory fails", async () => {
+      const { service, hardwareRequestOfferRepository, providerInventoryStateHttpService, logger, hardwareRequest, draft } = setup({
+        isProviderInventoryEnabled: true
+      });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryStateHttpService.findProviderUptime.mockRejectedValue(error);
+
+      await service.create(hardwareRequest.id, draft);
+
+      expect(hardwareRequestOfferRepository.create).toHaveBeenCalledWith(expect.objectContaining({ providerUptime7d: 0.98 }));
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/internal/hardware-requests/{id}/offers", error });
     });
 
     it("counts a provider as audited when any of its signatures comes from a known auditor", async () => {
@@ -296,7 +352,15 @@ describe(HardwareRequestOfferBrokerService.name, () => {
     });
   });
 
-  function setup(input: { status?: HardwareRequestOfferStatus; expiresAt?: string; requestStatus?: HardwareRequestStatus; publishedOffersLeft?: number } = {}) {
+  function setup(
+    input: {
+      status?: HardwareRequestOfferStatus;
+      expiresAt?: string;
+      requestStatus?: HardwareRequestStatus;
+      publishedOffersLeft?: number;
+      isProviderInventoryEnabled?: boolean;
+    } = {}
+  ) {
     const hardwareRequest = createHardwareRequest({ status: input.requestStatus ?? "sourcing" });
     const provider = createProviderWithAttributeSignatures(AUDITOR_ADDRESS);
     provider.uptime7d = 0.98;
@@ -337,6 +401,10 @@ describe(HardwareRequestOfferBrokerService.name, () => {
     const hardwareRequestEventRepository = mock<HardwareRequestEventRepository>();
     const hardwareRequestBrokerService = mock<HardwareRequestBrokerService>();
     const jobQueueService = mock<JobQueueService>();
+    const providerInventoryStateHttpService = mock<ProviderInventoryStateHttpService>();
+    const featureFlagsService = mock<FeatureFlagsService>();
+    featureFlagsService.isEnabled.mockReturnValue(input.isProviderInventoryEnabled ?? false);
+    const logger = mock<LoggerService>();
     const service = new HardwareRequestOfferBrokerService(
       hardwareRequestRepository,
       hardwareRequestOfferRepository,
@@ -345,7 +413,9 @@ describe(HardwareRequestOfferBrokerService.name, () => {
       txService,
       hardwareRequestEventRepository,
       hardwareRequestBrokerService,
-      jobQueueService
+      jobQueueService,
+      providerInventoryStateHttpService,
+      new ProviderInventoryDelegationService(featureFlagsService, () => logger)
     );
 
     return {
@@ -356,6 +426,9 @@ describe(HardwareRequestOfferBrokerService.name, () => {
       hardwareRequestBrokerService,
       jobQueueService,
       providerRepository,
+      providerInventoryStateHttpService,
+      featureFlagsService,
+      logger,
       txService,
       hardwareRequest,
       provider,

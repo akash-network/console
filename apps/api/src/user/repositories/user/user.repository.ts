@@ -93,6 +93,7 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       throttleTimeSeconds: number;
       ip?: string;
       fingerprint?: string;
+      browserId?: string;
     }
   ): Promise<void> {
     const changes: PgUpdateSetSource<typeof this.table> = {
@@ -101,6 +102,7 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
 
     if (options.ip) changes.lastIp = options.ip;
     if (options.fingerprint) changes.lastFingerprint = options.fingerprint;
+    if (options.browserId) changes.lastBrowserId = options.browserId;
 
     await this.cursor
       .update(this.table)

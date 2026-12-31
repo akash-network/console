@@ -2,12 +2,13 @@ import type {
   CPUInfo,
   GPUInfo,
   Node as SdkNode,
+  ReservationsMetric,
   ResourcePair as SdkResourcePair,
   Status as ProviderStatus,
   Storage as SdkStorage
 } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
 
-import type { ClusterState, CpuInfo, GpuInfo, NodeState, RawPair } from "@src/types/inventory";
+import type { ClusterState, CpuInfo, GpuInfo, NodeState, RawPair, ReservedResources } from "@src/types/inventory";
 
 interface Quantity {
   string?: string | undefined;
@@ -89,7 +90,7 @@ function mapGpuInfo(info: GPUInfo): GpuInfo {
 }
 
 function mapCpuInfo(info: CPUInfo): CpuInfo {
-  return { vendor: info.vendor, model: info.model, arch: info.arch ?? "" };
+  return { vendor: info.vendor, model: info.model, arch: info.arch ?? "", vcores: info.vcores };
 }
 
 function mapNode(node: SdkNode): NodeState {
@@ -119,6 +120,17 @@ function mapClusterStorage(storage: SdkStorage[] | undefined): ClusterState["sto
   return result;
 }
 
+function mapReservedResources(reservations: ReservationsMetric | undefined): ReservedResources {
+  const resources = reservations?.resources;
+  return {
+    cpuMillicores: parseQuantity(resources?.cpu, 1000n),
+    memory: parseQuantity(resources?.memory),
+    gpu: parseQuantity(resources?.gpu),
+    ephemeralStorage: parseQuantity(resources?.ephemeralStorage),
+    persistentStorage: Object.values(resources?.storage ?? {}).reduce((total, quantity) => total + parseQuantity(quantity), 0n)
+  };
+}
+
 export function mapProviderStatusToClusterState(status: ProviderStatus): ClusterState {
   const inventory = status.cluster?.inventory;
   if (!inventory) return {};
@@ -127,6 +139,12 @@ export function mapProviderStatusToClusterState(status: ProviderStatus): Cluster
     nodes: inventory.cluster?.nodes.map(mapNode),
     storage: mapClusterStorage(inventory.cluster?.storage),
     leasedIp: pairFromSdk(inventory.leasedIp),
-    reclamationWindow: status.reclamationWindow ? Number(status.reclamationWindow.seconds ?? 0) : undefined
+    reclamationWindow: status.reclamationWindow ? Number(status.reclamationWindow.seconds ?? 0) : undefined,
+    leaseCount: status.cluster?.leases?.active ?? 0,
+    deploymentCount: status.manifest?.deployments ?? 0,
+    reservations: {
+      active: mapReservedResources(inventory.reservations?.active),
+      pending: mapReservedResources(inventory.reservations?.pending)
+    }
   };
 }

@@ -4,13 +4,17 @@ import { isPersonalWallet, isWalletInitialized, UserWalletRepository } from "@sr
 import { type CreateLogger, JOB_NAME, type JobHandler, type JobPayload, type JobPermissions, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { type BehaviouralAgreement, findBehaviouralAgreement } from "@src/workload-abuse/lib/behavioural-signals/agreement";
 import { withoutFileContents } from "@src/workload-abuse/lib/evidence-scanner/evidence-scanner";
+import { findOutboundScan, type OutboundScan } from "@src/workload-abuse/lib/outbound-scan/outbound-scan";
 import { findUnreadableGpuServiceStreak, type UnreadableGpuServiceStreak } from "@src/workload-abuse/lib/unreadable-gpu-service/unreadable-gpu-service";
 import { truncateToUtf8Bytes } from "@src/workload-abuse/lib/utf8-text/utf8-text";
 import {
   type WorkloadAbuseDetectionOutput,
   WorkloadAbuseDetectionRepository
 } from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
-import { WorkloadProbeEvidenceRepository } from "@src/workload-abuse/repositories/workload-probe-evidence/workload-probe-evidence.repository";
+import {
+  type WorkloadProbeEvidenceOutput,
+  WorkloadProbeEvidenceRepository
+} from "@src/workload-abuse/repositories/workload-probe-evidence/workload-probe-evidence.repository";
 import { EnforceTrialAbuse, enforceTrialAbuseKeyFor } from "@src/workload-abuse/services/enforce-trial-abuse/enforce-trial-abuse.handler";
 import { ProbeEvidenceService } from "@src/workload-abuse/services/probe-evidence/probe-evidence.service";
 import { type ProbeReport, TrialWorkloadProbeService } from "@src/workload-abuse/services/trial-workload-probe/trial-workload-probe.service";
@@ -28,6 +32,10 @@ function toShapeExcerpt(agreement: BehaviouralAgreement, excerpt: string): strin
 
 function toUnreadableGpuServiceExcerpt(streak: UnreadableGpuServiceStreak, excerpt: string): string {
   return [`[unreadable-gpu-service] service:${streak.service} provider:${streak.provider} probes:${streak.probes}`, excerpt].join("\n");
+}
+
+function toOutboundScanExcerpt(scan: OutboundScan, excerpt: string): string {
+  return [`[outbound-scan] service:${scan.service} provider:${scan.provider} port:${scan.port} hosts:${scan.hosts}`, excerpt].join("\n");
 }
 
 type ProbedWallet = { id: number; userId: string; address: string };
@@ -162,6 +170,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       return;
     }
 
+    if (await this.#enforceOnOutboundScan(wallet, dseq, report, evidenceRows, context)) return;
     if (await this.#enforceOnRepeatedShape(wallet, dseq, report, context)) return;
     if (await this.#enforceOnUnreadableGpuService(wallet, dseq, report, context)) return;
 
@@ -260,7 +269,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       return false;
     }
 
-    const detectionId = await this.#recordUnreadableGpuServiceDetection(wallet, dseq, report, streak);
+    const detectionId = await this.#recordBehaviouralDetection(wallet, dseq, report, toUnreadableGpuServiceExcerpt(streak, report.excerpt));
 
     this.logger.warn({ event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_CONFIRMED", ...streakContext, detectionId });
     await this.#enforce(wallet, detectionId, context);
@@ -268,7 +277,39 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
     return true;
   }
 
-  async #recordUnreadableGpuServiceDetection(wallet: ProbedWallet, dseq: string, report: ProbeReport, streak: UnreadableGpuServiceStreak): Promise<string> {
+  /** A workload dialling remote-login ports on many hosts at once is attacking them, so a single probe settles it without reading back history. */
+  async #enforceOnOutboundScan(
+    wallet: ProbedWallet,
+    dseq: string,
+    report: ProbeReport,
+    evidenceRows: WorkloadProbeEvidenceOutput[],
+    context: Record<string, unknown>
+  ): Promise<boolean> {
+    const mode = this.config.get("WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE");
+    if (mode === "off") return false;
+
+    const scan = findOutboundScan(evidenceRows, {
+      ports: this.config.get("WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS"),
+      minHosts: this.config.get("WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS")
+    });
+    if (!scan) return false;
+
+    const scanContext = { ...context, userId: wallet.userId, service: scan.service, provider: scan.provider, port: scan.port, hosts: scan.hosts };
+
+    if (mode === "report") {
+      this.logger.info({ event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_DRY_RUN", ...scanContext });
+      return false;
+    }
+
+    const detectionId = await this.#recordBehaviouralDetection(wallet, dseq, report, toOutboundScanExcerpt(scan, report.excerpt));
+
+    this.logger.warn({ event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_CONFIRMED", ...scanContext, detectionId });
+    await this.#enforce(wallet, detectionId, context);
+
+    return true;
+  }
+
+  async #recordBehaviouralDetection(wallet: ProbedWallet, dseq: string, report: ProbeReport, excerpt: string): Promise<string> {
     const detection = await this.detectionRepository.create({
       userId: wallet.userId,
       walletId: wallet.id,
@@ -277,7 +318,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       verdict: "behavioural",
       probeStatus: report.probeStatus,
       signals: report.signals,
-      evidenceExcerpt: withoutFileContents(toUnreadableGpuServiceExcerpt(streak, report.excerpt))
+      evidenceExcerpt: withoutFileContents(excerpt)
     });
     this.instrumentation.recordDetection("behavioural");
 

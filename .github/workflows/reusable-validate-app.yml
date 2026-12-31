@@ -450,9 +450,52 @@ jobs:
           ln -s "$PWD/packages/docker/script/dc.sh" node_modules/.bin/dc
           npm run -w "apps/$APP_TO_VALIDATE" build:container
 
+  # Apps opt in by exposing a `test:browser` script that builds and serves the app itself.
+  browser-tests:
+    # Pinned until @playwright/test is on 1.61 or later, the first version that installs chromium on ubuntu-26.04 (ubuntu-latest since 2026-11-16).
+    runs-on: ubuntu-24.04
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && inputs.has_changes }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check whether app has browser tests
+        id: browser_tests
+        env:
+          PACKAGE_PATH: "./apps/${{ inputs.app }}/package.json"
+        run: |
+          has_browser_tests=$(jq -r 'if .scripts["test:browser"] then "true" else "false" end' "$PACKAGE_PATH")
+          echo "exist=$has_browser_tests" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-app-deps
+        if: steps.browser_tests.outputs.exist == 'true'
+        with:
+          app: ${{ inputs.app }}
+
+      - name: Install Chromium
+        if: steps.browser_tests.outputs.exist == 'true'
+        working-directory: apps/${{ inputs.app }}
+        run: npx playwright install --no-shell chromium
+
+      - name: Run browser tests
+        id: run_browser_tests
+        if: steps.browser_tests.outputs.exist == 'true'
+        run: npm run test:browser --workspace="apps/$APP_TO_VALIDATE"
+
+      - name: Upload the report of failed browser tests
+        if: ${{ !cancelled() && steps.run_browser_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: browser-tests-${{ inputs.app }}-attempt-${{ github.run_attempt }}
+          path: apps/${{ inputs.app }}/playwright-report/
+          if-no-files-found: warn
+          retention-days: 5
+
   result:
     runs-on: ubuntu-latest
-    needs: [static-analysis, tests, merge-test-reports, mutation-testing, test-build]
+    needs: [static-analysis, tests, merge-test-reports, mutation-testing, test-build, browser-tests]
     if: always()
     permissions:
       contents: read
@@ -489,14 +532,16 @@ jobs:
           MERGE_TEST_REPORTS_RESULT: ${{ needs.merge-test-reports.result }}
           MUTATION_TESTING_RESULT: ${{ needs.mutation-testing.result }}
           TEST_BUILD_RESULT: ${{ needs.test-build.result }}
+          BROWSER_TESTS_RESULT: ${{ needs.browser-tests.result }}
         run: |
           echo "Static analysis: $STATIC_ANALYSIS_RESULT"
           echo "Tests: $TESTS_RESULT"
           echo "Merge test reports: $MERGE_TEST_REPORTS_RESULT"
           echo "Mutation testing: $MUTATION_TESTING_RESULT"
           echo "Test Build: $TEST_BUILD_RESULT"
+          echo "Browser tests: $BROWSER_TESTS_RESULT"
 
-          for result in "$STATIC_ANALYSIS_RESULT" "$TESTS_RESULT" "$MERGE_TEST_REPORTS_RESULT" "$MUTATION_TESTING_RESULT" "$TEST_BUILD_RESULT"; do
+          for result in "$STATIC_ANALYSIS_RESULT" "$TESTS_RESULT" "$MERGE_TEST_REPORTS_RESULT" "$MUTATION_TESTING_RESULT" "$TEST_BUILD_RESULT" "$BROWSER_TESTS_RESULT"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
               exit 1
             fi

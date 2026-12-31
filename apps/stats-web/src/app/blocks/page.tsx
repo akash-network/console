@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
 
-import { BlocksTable } from "./BlocksTable";
+import { BlocksView } from "./BlocksView";
 
 import { PageContainer } from "@/components/PageContainer";
+import { parseBlockHeight } from "@/lib/blockPages/blockPages";
 
 export const metadata: Metadata = {
   title: "Blocks"
 };
 
-const BlocksPage: React.FunctionComponent = () => {
+type BlocksPageProps = { searchParams: Promise<{ before?: string | string[] }> };
+
+export default async function BlocksPage({ searchParams }: BlocksPageProps) {
+  const { before } = await searchParams;
+
   return (
     <PageContainer>
       <div className="mx-auto max-w-[1100px] pt-7">
-        <BlocksTable />
+        <BlocksView before={parseBlockHeight([before].flat()[0])} />
       </div>
     </PageContainer>
   );
-};
-
-export default BlocksPage;
+}

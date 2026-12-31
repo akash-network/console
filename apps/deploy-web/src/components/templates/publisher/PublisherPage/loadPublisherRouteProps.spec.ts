@@ -85,7 +85,7 @@ describe(loadPublisherRouteProps.name, () => {
   describe(selectPublisherFirstPage.name, () => {
     it("keeps the 24 most popular cards by default, in the order the API listed them", () => {
       const templates = Array.from({ length: 26 }, (_, index) =>
-        buildCommunityTemplateCard({ title: `Card ${index}`, usage: { deploys: index, stillUpAfter24h: null, forks: 0 } })
+        buildCommunityTemplateCard({ title: `Card ${index}`, usage: { deploys: index, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } })
       );
       const answer = { data: buildTemplatePublisherPage({ templates }) };
 

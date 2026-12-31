@@ -11,12 +11,21 @@ type Props = {
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
+  recommendedBidIds?: string[];
   activePlacementId: string;
   onSelectPlacement: (placementId: string) => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const PlacementProviderChips: FC<Props> = ({ dseq, placements, selections, activePlacementId, onSelectPlacement, dependencies: d = DEPENDENCIES }) => {
+export const PlacementProviderChips: FC<Props> = ({
+  dseq,
+  placements,
+  selections,
+  recommendedBidIds,
+  activePlacementId,
+  onSelectPlacement,
+  dependencies: d = DEPENDENCIES
+}) => {
   const { rows } = d.useReviewRows({ dseq, placements, selections });
   const providerNameByPlacement = new Map(rows.map(row => [row.placementId, row.providerName]));
 
@@ -27,6 +36,7 @@ export const PlacementProviderChips: FC<Props> = ({ dseq, placements, selections
         {placements.map(placement => {
           const providerName = providerNameByPlacement.get(placement.id);
           const isActive = placement.id === activePlacementId;
+          const isRecommended = !!providerName && !!recommendedBidIds?.includes(selections[placement.id]);
           return (
             <li key={placement.id}>
               <button
@@ -41,6 +51,7 @@ export const PlacementProviderChips: FC<Props> = ({ dseq, placements, selections
                 {providerName && <CheckIcon className="h-3.5 w-3.5 text-green-600" aria-hidden="true" />}
                 {placement.name}
                 {providerName && <span className="text-muted-foreground">· {providerName}</span>}
+                {isRecommended && <span className="text-muted-foreground">· Recommended</span>}
               </button>
             </li>
           );

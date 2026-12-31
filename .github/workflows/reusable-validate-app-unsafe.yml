@@ -45,6 +45,9 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.sha }}
           path: ./untrusted-user-fork
+      - name: Remove symlinks from the UNTRUSTED commit
+        shell: bash
+        run: find ./untrusted-user-fork -type l -print -delete
       - name: Copy .dcignore
         shell: bash
         env:

@@ -1,5 +1,6 @@
 "use client";
 
+import type { MouseEvent } from "react";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import type { LucideIcon } from "lucide-react";
@@ -58,13 +59,21 @@ export const DEPENDENCIES = {
 
 type IntentFirstPickerProps = {
   isOutOfCredit: boolean;
+  isCoveredByTrial: boolean;
   onDeployTemplate: (templateId: string, via?: DeployClickVia) => void;
-  onDeployImage: () => void;
+  onDeployImage: (event: MouseEvent<HTMLAnchorElement>) => void;
   onRedeemCoupon?: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export function IntentFirstPicker({ isOutOfCredit, onDeployTemplate, onDeployImage, onRedeemCoupon, dependencies: d = DEPENDENCIES }: IntentFirstPickerProps) {
+export function IntentFirstPicker({
+  isOutOfCredit,
+  isCoveredByTrial,
+  onDeployTemplate,
+  onDeployImage,
+  onRedeemCoupon,
+  dependencies: d = DEPENDENCIES
+}: IntentFirstPickerProps) {
   const router = d.useRouter();
   const searchParams = d.useSearchParams();
   const { urlService, analyticsService } = d.useServices();
@@ -87,7 +96,11 @@ export function IntentFirstPicker({ isOutOfCredit, onDeployTemplate, onDeployIma
       <div className="flex flex-1 items-center justify-center px-5 py-12">
         <div className="w-full max-w-[980px]">
           <h1 className="text-3xl font-bold tracking-tight text-foreground">{QUESTION}</h1>
-          <p className="mt-2 text-[15px] leading-6 text-muted-foreground">Deploy your first app in one click, or pick where to start.</p>
+          <p className="mt-2 text-[15px] leading-6 text-muted-foreground">
+            {isCoveredByTrial
+              ? "Not sure where to start? Deploy Hello world. It's free on your trial credit, with no card needed."
+              : "Deploy your first app in one click, or pick where to start."}
+          </p>
           <QuickStartDeploy isOutOfCredit={isOutOfCredit} onDeploy={() => onDeployTemplate(HELLO_WORLD.templateId, "question")} />
           <div className="mt-4 grid grid-cols-1 gap-4 min-[820px]:auto-cols-fr min-[820px]:grid-flow-col min-[820px]:grid-cols-none">
             {intents.map(intent => (

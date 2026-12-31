@@ -113,7 +113,7 @@ describe(ProbeTrialDeploymentHandler.name, () => {
   });
 
   it("hands the rows it just wrote to the behavioural signals", async () => {
-    const evidenceRows = [mock<WorkloadProbeEvidenceOutput>({ id: "evidence-1", service: "web" })];
+    const evidenceRows = [mock<WorkloadProbeEvidenceOutput>({ id: "evidence-1", service: "web", netShape: null })];
     const { handler, probeEvidenceService } = setup({ report: createReport({ verdict: "clean" }), evidenceRows });
 
     await handler.handle(PAYLOAD);
@@ -594,6 +594,158 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     });
   });
 
+  describe("a service dialling remote-login ports on many hosts", () => {
+    it("only logs the would-be detection in report mode and keeps probing", async () => {
+      const { handler, wallet, detectionRepository, jobQueueService, probeJobService, logger } = setup({
+        enforcementMode: "enforce",
+        evidenceRows: [createScanRow({ port: 22, hosts: 3 })]
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_DRY_RUN",
+        job: "ProbeTrialDeployment",
+        walletId: PAYLOAD.walletId,
+        dseq: PAYLOAD.dseq,
+        attempt: PAYLOAD.attempt,
+        userId: wallet.userId,
+        service: "web",
+        provider: "akash1provider",
+        port: 22,
+        hosts: 3
+      });
+      expect(detectionRepository.create).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(probeJobService.scheduleNext).toHaveBeenCalledWith(PAYLOAD);
+    });
+
+    it("records a detection and queues the wipe in enforce mode", async () => {
+      const { handler, wallet, detectionRepository, jobQueueService, probeJobService, instrumentation, logger } = setup({
+        enforcementMode: "enforce",
+        outboundScanMode: "enforce",
+        evidenceRows: [createScanRow({ port: 22, hosts: 4 })]
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith({
+        userId: wallet.userId,
+        walletId: wallet.id,
+        dseq: PAYLOAD.dseq,
+        provider: "akash1provider",
+        verdict: "behavioural",
+        probeStatus: "probed",
+        signals: createReport({}).signals,
+        evidenceExcerpt: "[outbound-scan] service:web provider:akash1provider port:22 hosts:4\n[soft/pool-port] shell:ssh: pool:3333"
+      });
+      expect(instrumentation.recordDetection).toHaveBeenCalledWith("behavioural");
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_CONFIRMED",
+        job: "ProbeTrialDeployment",
+        walletId: PAYLOAD.walletId,
+        dseq: PAYLOAD.dseq,
+        attempt: PAYLOAD.attempt,
+        userId: wallet.userId,
+        service: "web",
+        provider: "akash1provider",
+        port: 22,
+        hosts: 4,
+        detectionId: "detection-1"
+      });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-1" }), {
+        singletonKey: `enforceTrialAbuse.${wallet.id}`
+      });
+      expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    });
+
+    it("only records the detection while enforcement is in detect mode", async () => {
+      const { handler, detectionRepository, jobQueueService, probeJobService, logger } = setup({
+        outboundScanMode: "enforce",
+        evidenceRows: [createScanRow({ port: 22, hosts: 3 })]
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ verdict: "behavioural" }));
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_WORKLOAD_ABUSE_ENFORCEMENT_DEFERRED", detectionId: "detection-1" }));
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    });
+
+    it("keeps probing a service that dialled fewer hosts than required", async () => {
+      const { handler, detectionRepository, probeJobService, logger } = setup({
+        outboundScanMode: "enforce",
+        outboundScanMinHosts: 4,
+        evidenceRows: [createScanRow({ port: 22, hosts: 3 })]
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_CONFIRMED" }));
+      expect(probeJobService.scheduleNext).toHaveBeenCalledWith(PAYLOAD);
+    });
+
+    it("watches only the configured ports", async () => {
+      const watched = setup({ outboundScanMode: "enforce", outboundScanPorts: [3389], evidenceRows: [createScanRow({ port: 3389, hosts: 3 })] });
+      const unwatched = setup({ outboundScanMode: "enforce", outboundScanPorts: [3389], evidenceRows: [createScanRow({ port: 22, hosts: 3 })] });
+
+      await watched.handler.handle(PAYLOAD);
+      await unwatched.handler.handle(PAYLOAD);
+
+      expect(watched.detectionRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ evidenceExcerpt: expect.stringContaining("[outbound-scan] service:web provider:akash1provider port:3389 hosts:3") })
+      );
+      expect(unwatched.detectionRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("says nothing about a scan while the rule is off", async () => {
+      const { handler, detectionRepository, probeJobService, logger } = setup({
+        outboundScanMode: "off",
+        evidenceRows: [createScanRow({ port: 22, hosts: 3 })]
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_WORKLOAD_OUTBOUND_SCAN_DRY_RUN" }));
+      expect(detectionRepository.create).not.toHaveBeenCalled();
+      expect(probeJobService.scheduleNext).toHaveBeenCalledWith(PAYLOAD);
+    });
+
+    it("settles a scan before reading back the history the repeated shape needs", async () => {
+      const { handler, detectionRepository, evidenceRepository } = setup({
+        outboundScanMode: "enforce",
+        behaviouralEnforcement: true,
+        evidenceRows: [createScanRow({ port: 22, hosts: 3 })],
+        deploymentEvidence: createShapeHistory([0, 130, 250])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledTimes(1);
+      expect(detectionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ evidenceExcerpt: expect.stringMatching(/^\[outbound-scan\]/) }));
+      expect(evidenceRepository.findRecentForDeployment).not.toHaveBeenCalled();
+    });
+  });
+
+  function createScanRow(input: { port: number; hosts: number }) {
+    return mock<WorkloadProbeEvidenceOutput>({
+      service: "web",
+      provider: "akash1provider",
+      netShape: {
+        listenPorts: [],
+        connections: Array.from({ length: input.hosts }, (_, index) => ({
+          localPort: 40_000 + index,
+          remoteIp: `198.51.100.${index + 1}`,
+          remotePort: input.port,
+          count: 1,
+          state: "connecting" as const
+        }))
+      }
+    });
+  }
+
   function createUnreadableHistory(minutesAgo: number[]) {
     return minutesAgo.map(minutes =>
       mock<WorkloadProbeEvidenceOutput>({
@@ -638,6 +790,9 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     probeIntervalMinutes?: number;
     unreadableGpuServiceMode?: "off" | "report" | "enforce";
     unreadableGpuServiceMinProbes?: number;
+    outboundScanMode?: "off" | "report" | "enforce";
+    outboundScanPorts?: number[];
+    outboundScanMinHosts?: number;
   }) {
     if (input.now) vi.useFakeTimers({ now: input.now, toFake: ["Date"] });
     else vi.useRealTimers();
@@ -661,7 +816,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     evidenceRepository.findRecentForDeployment.mockResolvedValue(input.deploymentEvidence ?? []);
     const probeEvidenceService = mock<ProbeEvidenceService>();
     probeEvidenceService.recordEvidence.mockImplementation(
-      async ({ shellEvidence }) => input.evidenceRows ?? shellEvidence.map(entry => mock<WorkloadProbeEvidenceOutput>({ service: entry.service }))
+      async ({ shellEvidence }) =>
+        input.evidenceRows ?? shellEvidence.map(entry => mock<WorkloadProbeEvidenceOutput>({ service: entry.service, netShape: null }))
     );
     probeEvidenceService.recordBehaviouralFindings.mockResolvedValue(input.behaviouralFindings ?? []);
     const instrumentation = mock<WorkloadAbuseInstrumentationService>();
@@ -674,7 +830,10 @@ describe(ProbeTrialDeploymentHandler.name, () => {
       WORKLOAD_ABUSE_BEHAVIOURAL_MIN_WINDOW_MINUTES: input.minWindowMinutes ?? 120,
       WORKLOAD_ABUSE_PROBE_INTERVAL_MIN: input.probeIntervalMinutes ?? 60,
       WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: input.unreadableGpuServiceMode ?? "report",
-      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: input.unreadableGpuServiceMinProbes ?? 2
+      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: input.unreadableGpuServiceMinProbes ?? 2,
+      WORKLOAD_ABUSE_OUTBOUND_SCAN_MODE: input.outboundScanMode ?? "report",
+      WORKLOAD_ABUSE_OUTBOUND_SCAN_PORTS: input.outboundScanPorts ?? [22],
+      WORKLOAD_ABUSE_OUTBOUND_SCAN_MIN_HOSTS: input.outboundScanMinHosts ?? 3
     });
     const jobQueueService = mock<JobQueueService>();
     const logger = mock<ReturnType<CreateLogger>>();

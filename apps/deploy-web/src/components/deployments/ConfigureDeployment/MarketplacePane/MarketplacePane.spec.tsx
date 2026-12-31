@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { GpuVendor } from "@src/types/gpu";
 import type { DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
 import { ProviderSearchInput } from "./ProviderSearchInput/ProviderSearchInput";
@@ -227,7 +229,11 @@ describe(MarketplacePane.name, () => {
     it("names the first bidder for a beat before the table takes over", () => {
       vi.useFakeTimers();
       const bidder = buildOffer({ offerState: "submitted" });
-      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({ variant: "expanded", phase: "quoting", offers: [buildOffer({ offerState: "searching" })] });
+      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({
+        variant: "expanded",
+        phase: "quoting",
+        offers: [buildOffer({ offerState: "searching" })]
+      });
 
       rerender({ offers: [buildOffer({ offerState: "unavailable" }), bidder] });
 
@@ -300,6 +306,41 @@ describe(MarketplacePane.name, () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it("passes the recommended bids to the table", () => {
+    const { MarketplaceProvidersTable } = setup({ offers: [buildOffer()], recommendedBidIds: ["bid-1"] });
+    expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ recommendedBidIds: ["bid-1"] }), expect.anything());
+  });
+
+  it("states the rule behind a recommendation while the recommended bid is on offer", () => {
+    setup({ offers: [buildOffer({ offerState: "submitted", bidId: "bid-1", owner: "akash1a" }), buildOffer()], cheapestRecommendedBidId: "bid-1" });
+    expect(screen.getByText(/cheapest of the first bids/)).toBeInTheDocument();
+  });
+
+  it("says the recommendation is the reservation's provider when deploying on a reservation, and marks it in the table", () => {
+    const { MarketplaceProvidersTable } = setup({
+      offers: [buildOffer({ offerState: "submitted", bidId: "bid-1", owner: "akash1a" })],
+      cheapestRecommendedBidId: "bid-1",
+      reservedProvider: "akash1a"
+    });
+
+    expect(screen.getByText(/the provider in your reservation\. Any other provider you pick deploys on the open market\./)).toBeInTheDocument();
+    expect(screen.queryByText(/cheapest of the first bids/)).not.toBeInTheDocument();
+    expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ reservedProviderAddress: "akash1a" }), expect.anything());
+  });
+
+  it("passes no reserved provider outside a reservation deploy", () => {
+    const { MarketplaceProvidersTable } = setup({ offers: [buildOffer()] });
+    expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ reservedProviderAddress: undefined }), expect.anything());
+  });
+
+  it.each([
+    { state: "the recommended bid is gone", cheapestRecommendedBidId: "bid-9" },
+    { state: "nothing was recommended by price", cheapestRecommendedBidId: undefined }
+  ])("states no rule when $state", ({ cheapestRecommendedBidId }) => {
+    setup({ offers: [buildOffer({ offerState: "submitted", bidId: "bid-1", owner: "akash1a" }), buildOffer()], cheapestRecommendedBidId });
+    expect(screen.queryByText(/cheapest of the first bids/)).not.toBeInTheDocument();
+  });
+
   function setup(
     input: {
       sdl?: string;
@@ -319,10 +360,13 @@ describe(MarketplacePane.name, () => {
       gpuVendors?: GpuVendor[];
       selectedPlacementId?: string;
       selectedBidId?: string;
+      recommendedBidIds?: string[];
+      cheapestRecommendedBidId?: string;
       onSelectProvider?: (placementId: string, bidId: string) => void;
       variant?: "pane" | "expanded";
       chips?: ReactNode;
       notice?: ReactNode;
+      reservedProvider?: string;
     } = {}
   ) {
     const clear = vi.fn();
@@ -358,6 +402,8 @@ describe(MarketplacePane.name, () => {
       useDeploymentCpuArch,
       useIsOnboarded: () => input.isOnboarded ?? true,
       useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuVendors }),
+      useReservationDeploy: () =>
+        input.reservedProvider ? mock<ReservationDeploy>({ reservation: mock<TeamReservation>({ providerAddress: input.reservedProvider }) }) : null,
       InvalidSpecReasons: () => <p>Settings to fix</p>
     };
     const user = userEvent.setup();
@@ -371,6 +417,8 @@ describe(MarketplacePane.name, () => {
         dseq={input.dseq ?? null}
         selectedPlacementId={overrides.selectedPlacementId ?? input.selectedPlacementId ?? "placement-1"}
         selectedBidId={input.selectedBidId}
+        recommendedBidIds={input.recommendedBidIds}
+        cheapestRecommendedBidId={input.cheapestRecommendedBidId}
         onSelectProvider={onSelectProvider}
         variant={input.variant}
         chips={input.chips}

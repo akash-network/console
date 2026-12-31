@@ -132,6 +132,8 @@ export interface components {
         summary: string;
         description: string;
         code?: string;
+        /** @description A complete HTML document sent in place of the standard layout, with {{unsubscribeUrl}} and {{postalAddress}} in it filled in on send. Only for a promotional email, so `unsubscribe` is required with it */
+        html?: string;
         actions?: {
           label: string;
           /** Format: uri */

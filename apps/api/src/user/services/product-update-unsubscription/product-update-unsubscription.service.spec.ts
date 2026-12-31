@@ -2,6 +2,7 @@ import { faker } from "@faker-js/faker";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { envSchema } from "@src/user/config/env.config";
 import { createProductUpdateUnsubscribeToken } from "@src/user/lib/product-update-unsubscribe-token/product-update-unsubscribe-token";
 import type { UserRepository } from "@src/user/repositories/user/user.repository";
 import { ProductUpdateUnsubscriptionService } from "./product-update-unsubscription.service";
@@ -43,7 +44,7 @@ describe(ProductUpdateUnsubscriptionService.name, () => {
 
   function setup(input: { secret?: string } = { secret: faker.string.alphanumeric(32) }) {
     const userRepository = mock<UserRepository>();
-    const service = new ProductUpdateUnsubscriptionService({ EMAIL_UNSUBSCRIBE_SECRET: input.secret }, userRepository);
+    const service = new ProductUpdateUnsubscriptionService({ ...envSchema.parse({}), EMAIL_UNSUBSCRIBE_SECRET: input.secret }, userRepository);
 
     return { service, userRepository, secret: input.secret! };
   }

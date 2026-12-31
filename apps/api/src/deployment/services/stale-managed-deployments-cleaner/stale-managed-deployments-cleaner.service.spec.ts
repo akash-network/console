@@ -187,6 +187,38 @@ describe(StaleManagedDeploymentsCleanerService.name, () => {
     });
   });
 
+  describe("hasAbandonedForWallet", () => {
+    it("finds a lease-less deployment of the wallet older than the given age, without closing or reading the chain", async () => {
+      const { service, deploymentRepository, managedSignerService, leaseHttpService, wallet } = setup({ currentHeight: 1_000_000, staleDeployments: ["1"] });
+
+      expect(await service.hasAbandonedForWallet(wallet, 0)).toBe(true);
+      expect(deploymentRepository.findStaleDeployments).toHaveBeenCalledWith({ owners: [wallet.address], staleBeforeHeight: 1_000_000 });
+      expect(managedSignerService.executeDerivedTx).not.toHaveBeenCalled();
+      expect(leaseHttpService.list).not.toHaveBeenCalled();
+    });
+
+    it("finds nothing when the wallet has no lease-less deployment", async () => {
+      const { service, wallet } = setup({ staleDeployments: [] });
+
+      expect(await service.hasAbandonedForWallet(wallet, 0)).toBe(false);
+    });
+
+    it("finds nothing when the only lease-less deployment is being matched to a provider", async () => {
+      const orphan = { owner: OWNER, dseq: "1" };
+      const { service, wallet } = setup({ orphans: [orphan], matchesUnderway: [orphan] });
+
+      expect(await service.hasAbandonedForWallet(wallet, 0)).toBe(false);
+    });
+
+    it("cuts off well below the current height when no age override is passed", async () => {
+      const { service, deploymentRepository, wallet } = setup({ currentHeight: 1_000_000 });
+
+      await service.hasAbandonedForWallet(wallet);
+
+      expect(deploymentRepository.findStaleDeployments.mock.calls[0][0].staleBeforeHeight).toBeLessThan(1_000_000);
+    });
+  });
+
   describe("when a deployment is already closed on chain", () => {
     it("drops the closed deployment and closes the rest in a second broadcast", async () => {
       const executeDerivedTx = vi.fn().mockRejectedValueOnce(buildDeploymentClosedAppError(1)).mockResolvedValueOnce(buildOkTx());

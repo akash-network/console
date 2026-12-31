@@ -67,6 +67,18 @@ describe(UserRepository.name, () => {
       expect(updated!.lastFingerprint).toBe(fingerprint);
     });
 
+    it("updates lastBrowserId when provided, and keeps it through activity that carries none", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser({ lastActiveAt: hoursAgo(1) });
+      const browserId = faker.string.uuid();
+
+      await userRepository.markAsActive(user.id, { throttleTimeSeconds: 60, browserId });
+      await userRepository.markAsActive(user.id, { throttleTimeSeconds: 0 });
+
+      const updated = await userRepository.findById(user.id);
+      expect(updated!.lastBrowserId).toBe(browserId);
+    });
+
     it("does not update lastIp when not provided", async () => {
       const { userRepository, createTestUser } = setup();
       const existingIp = faker.internet.ip();

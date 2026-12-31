@@ -22,6 +22,10 @@ import type { ChainErrorService } from "@src/billing/services/chain-error/chain-
 import type { DeploymentDepositLedgerService } from "@src/billing/services/deployment-deposit-ledger/deployment-deposit-ledger.service";
 import { DeploymentDepositRefusalCache } from "@src/billing/services/deployment-deposit-refusal-cache/deployment-deposit-refusal-cache.service";
 import type { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
+import {
+  RESERVATION_PROVIDER_LOCKED_MESSAGE,
+  type ReservationProviderLockService
+} from "@src/billing/services/reservation-provider-lock/reservation-provider-lock.service";
 import type { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import type { TrialValidationService } from "@src/billing/services/trial-validation/trial-validation.service";
 import type { WalletReloadJobService } from "@src/billing/services/wallet-reload-job/wallet-reload-job.service";
@@ -1644,6 +1648,17 @@ describe(ManagedSignerService.name, () => {
   });
 
   describe("assertCanBroadcastByUserWallet", () => {
+    it("refuses a lease the reservation lock refuses for the wallet", async () => {
+      const wallet = createOrganizationWallet({ reservationId: faker.string.uuid() });
+      const refusal = createError(403, RESERVATION_PROVIDER_LOCKED_MESSAGE);
+      const { service, reservationProviderLock } = setup({ assertMayLease: vi.fn().mockRejectedValue(refusal) });
+      const messages = [leaseMessageFor(123, { provider: createAkashAddress() })];
+
+      await expect(service.assertCanBroadcastByUserWallet(wallet, messages)).rejects.toBe(refusal);
+
+      expect(reservationProviderLock.assertMayLease).toHaveBeenCalledWith(wallet.id, messages);
+    });
+
     it("refuses a create the given wallet's allowance cannot cover, without looking a wallet up or broadcasting", async () => {
       const { service, txManagerService, userWalletRepository } = setupForCreate({ deploymentLimit: 400000 });
       const teamWallet = createOrganizationWallet({ activatedAt: new Date(), feeAllowance: 100, deploymentAllowance: 400000 });
@@ -1697,6 +1712,18 @@ describe(ManagedSignerService.name, () => {
 
       expect(depositLedger.recordFailed).toHaveBeenCalledWith(deposits, signerError);
       expect(depositLedger.recordLanded).not.toHaveBeenCalled();
+    });
+
+    it("refuses a lease the reservation lock refuses before recording or signing anything", async () => {
+      const refusal = createError(403, RESERVATION_PROVIDER_LOCKED_MESSAGE);
+      const { service, depositLedger, txManagerService, reservationProviderLock } = setup({ assertMayLease: vi.fn().mockRejectedValue(refusal) });
+      const messages = [leaseMessageFor(123, { provider: createAkashAddress() })];
+
+      await expect(service.executeDerivedTx(7, messages)).rejects.toBe(refusal);
+
+      expect(reservationProviderLock.assertMayLease).toHaveBeenCalledWith(7, messages);
+      expect(depositLedger.recordPending).not.toHaveBeenCalled();
+      expect(txManagerService.signAndBroadcastWithDerivedWallet).not.toHaveBeenCalled();
     });
   });
 
@@ -2584,6 +2611,7 @@ describe(ManagedSignerService.name, () => {
     inRequest?: boolean;
     storedUser?: UserOutput;
     userReason?: string;
+    assertMayLease?: ReservationProviderLockService["assertMayLease"];
   }) {
     const executionStorage: Record<string, unknown> = {
       ORGANIZATION_CONTEXT: input?.organizationContext,
@@ -2670,6 +2698,9 @@ describe(ManagedSignerService.name, () => {
       deploymentOrganizationActivityService: mock<DeploymentOrganizationActivityService>({
         recordClosed: vi.fn()
       }),
+      reservationProviderLock: mock<ReservationProviderLockService>({
+        assertMayLease: input?.assertMayLease ?? vi.fn().mockResolvedValue(undefined)
+      }),
       logger: mock<ReturnType<CreateLogger>>({
         error: vi.fn(),
         warn: vi.fn(),
@@ -2700,6 +2731,7 @@ describe(ManagedSignerService.name, () => {
       mocks.deploymentOrganizationActivityService,
       mocks.depositLedger,
       new AccountStatusGuard(mocks.userRepository, mocks.accountStatusService),
+      mocks.reservationProviderLock,
       createLogger
     );
 

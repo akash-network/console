@@ -1,6 +1,6 @@
 export type AppPreset = { id: string; label: string };
 
-/** The files detection reads, each fetched once and bounded in size by the caller. */
+/** The files preset detection looks for; only those the readiness probe reads have their content looked at. */
 export const PRESET_PROBE_FILES = [
   "package.json",
   "requirements.txt",
@@ -15,9 +15,6 @@ export const PRESET_PROBE_FILES = [
 ] as const;
 
 export type PresetProbeFile = (typeof PRESET_PROBE_FILES)[number];
-
-/** The probe files whose content tells frameworks apart; the rest only matter by being there. */
-export const PRESET_MANIFEST_FILES: readonly PresetProbeFile[] = ["package.json", "requirements.txt", "pyproject.toml"];
 
 type RepositoryFiles = Partial<Record<PresetProbeFile, string>>;
 
@@ -46,7 +43,7 @@ const LANGUAGE_MARKERS: ReadonlyArray<{ file: PresetProbeFile; preset: AppPreset
   { file: "Gemfile", preset: { id: "ruby", label: "Ruby" } },
   { file: "pom.xml", preset: { id: "java", label: "Java (Maven)" } },
   { file: "build.gradle", preset: { id: "java", label: "Java (Gradle)" } },
-  { file: "Cargo.toml", preset: { id: "rust", label: "Rust" } },
+  { file: "Cargo.toml", preset: { id: "rust", label: "Rust (not supported yet)" } },
   { file: "composer.json", preset: { id: "php", label: "PHP" } }
 ];
 

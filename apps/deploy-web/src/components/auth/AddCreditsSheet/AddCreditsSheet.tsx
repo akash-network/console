@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@akashnetwork/ui/components";
+import { Alert, AlertDescription, Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@akashnetwork/ui/components";
 import { CheckCircle2, Lock } from "lucide-react";
 import Link from "next/link";
 
 import { type AddCreditsTab, AddCreditsTabs } from "@src/components/billing-usage/AddCreditsTabs/AddCreditsTabs";
+import { TrialGpuOffer } from "@src/components/billing-usage/TrialGpuOffer/TrialGpuOffer";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
@@ -13,6 +14,7 @@ import { useCanManageBilling } from "@src/hooks/useCanManageBilling";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { useUserApiKeys } from "@src/queries/useApiKeysQuery";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
+import type { TrialGpuPick } from "@src/store/addCreditsStore";
 import { helloWorldTemplate } from "@src/utils/templates";
 import { UrlService } from "@src/utils/urlUtils";
 
@@ -23,6 +25,7 @@ export const DEPENDENCIES = {
   SheetTitle,
   SheetDescription,
   AddCreditsTabs,
+  TrialGpuOffer,
   useServices,
   useWalletBalance,
   useWallet,
@@ -54,6 +57,8 @@ interface AddCreditsSheetProps {
   nextStepLabel?: string;
   suggestFirstDeployment?: boolean;
   deploymentDailyCostUsd?: number;
+  trialGpu?: TrialGpuPick;
+  isUnhostable?: boolean;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -69,6 +74,8 @@ export function AddCreditsSheet({
   nextStepLabel = "Done",
   suggestFirstDeployment = false,
   deploymentDailyCostUsd,
+  trialGpu,
+  isUnhostable = false,
   dependencies: d = DEPENDENCIES
 }: AddCreditsSheetProps) {
   const { analyticsService } = d.useServices();
@@ -87,12 +94,12 @@ export function AddCreditsSheet({
         completedRef.current = false;
         purchaseDismissedRef.current = false;
         setPurchase(null);
-        analyticsService.track("add_credits_opened", { category: "billing", context });
+        analyticsService.track("add_credits_opened", { category: "billing", context, ...(isUnhostable && { isUnhostable }) });
       }
       if (!open) setIsProcessing(false);
       wasOpenRef.current = open;
     },
-    [open, context, analyticsService]
+    [open, context, isUnhostable, analyticsService]
   );
 
   const requestOpenChange = (next: boolean) => {
@@ -124,6 +131,12 @@ export function AddCreditsSheet({
     requestOpenChange(false);
   };
 
+  const leaveForTheFreeTrial = () => {
+    analyticsService.track("add_credits_trial_fallback_clicked", { category: "billing", context });
+    markAutoDeployStart(helloWorldTemplate.code);
+    requestOpenChange(false);
+  };
+
   const renderBody = (firstDeploymentOffer: FirstDeploymentOffer) =>
     purchase ? (
       <PurchaseSuccess
@@ -140,6 +153,7 @@ export function AddCreditsSheet({
         initialTab={initialTab}
         context={context}
         deploymentDailyCostUsd={deploymentDailyCostUsd}
+        isSmallestTopUpStated={!!trialGpu}
         onDone={completePurchase}
         onRedeemed={completeRedemption}
         onProcessingChange={setIsProcessing}
@@ -157,6 +171,25 @@ export function AddCreditsSheet({
             {purchase ? "Your credits are ready to use." : canManageBilling ? description : "Credits pay for your team's deployments."}
           </d.SheetDescription>
         </d.SheetHeader>
+
+        {isUnhostable && !purchase && canManageBilling && (
+          <Alert variant="warning">
+            <AlertDescription>
+              No provider can host your configuration right now. You can still add credits, but you&apos;ll need to change the configuration or request the
+              hardware before you can deploy it.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {open && trialGpu && !purchase && canManageBilling && (
+          <d.TrialGpuOffer
+            hourlyPriceUsd={trialGpu.hourlyPriceUsd}
+            isGpuOnlyPrice={trialGpu.isGpuOnlyPrice}
+            deploymentUrl={DEPLOY_HELLO_WORLD_URL}
+            offersWayBack={!isProcessing}
+            onBackToTrial={leaveForTheFreeTrial}
+          />
+        )}
 
         {open &&
           (suggestFirstDeployment ? (

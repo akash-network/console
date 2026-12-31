@@ -9,12 +9,13 @@ import { usePathname } from "next/navigation";
 
 import { AkashLogo } from "../icons/AkashLogo";
 import { ModeToggle } from "../ModeToggle";
-import { isActiveNavLink, NAV_LINKS } from "./navLinks/navLinks";
+import { isActiveNavLink, selectNavLinks } from "./navLinks/navLinks";
 import { LiveBlockHeight } from "./LiveBlockHeight";
 import { SocialLinks } from "./SocialLinks";
 
 import { Link } from "@/components/Link/Link";
 import { SearchBar } from "@/components/SearchBar";
+import { useFlag } from "@/hooks/useFlag";
 import { cn } from "@/lib/utils";
 
 const NetworkSelect = dynamic(() => import("./NetworkSelect"), {
@@ -24,6 +25,7 @@ const NetworkSelect = dynamic(() => import("./NetworkSelect"), {
 export function MobileNav() {
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
+  const navLinks = selectNavLinks({ block_explorer: useFlag("block_explorer") });
   const closeDrawer = () => setIsOpen(false);
 
   return (
@@ -47,7 +49,7 @@ export function MobileNav() {
           <SearchBar onNavigate={closeDrawer} />
 
           <nav aria-label="Mobile" className="flex flex-col gap-1 text-sm font-medium">
-            {NAV_LINKS.map(link => {
+            {navLinks.map(link => {
               const isActive = isActiveNavLink(link, pathname);
 
               return (

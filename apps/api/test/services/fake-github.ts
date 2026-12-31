@@ -34,6 +34,9 @@ export class FakeGithub {
   readonly #root = mkdtempSync(join(tmpdir(), "fake-github-"));
   readonly #repositories = new Map<string, Repository>();
   readonly #installationTokens = new Set<string>();
+  readonly #userTokensByCode = new Map<string, string>([[FAKE_GITHUB_OAUTH_CODE, FAKE_USER_TOKEN]]);
+  /** Undefined for a user who can read every repository of the installation. */
+  readonly #readableRepositoriesByUserToken = new Map<string, string[] | undefined>([[FAKE_USER_TOKEN, undefined]]);
   #server?: Server;
   #url = "";
 
@@ -135,6 +138,16 @@ export class FakeGithub {
     return git(workDir, "rev-parse", "HEAD");
   }
 
+  /** Returns the OAuth code of a GitHub user who can read only the named repositories of the installation, like an outside collaborator. */
+  addCollaborator(repositories: string[]): string {
+    const code = `fake-collaborator-code-${randomUUID()}`;
+    const token = `ghu_fake_${randomUUID()}`;
+    this.#userTokensByCode.set(code, token);
+    this.#readableRepositoriesByUserToken.set(token, repositories);
+
+    return code;
+  }
+
   #require(fullName: string): Repository {
     const repository = this.#repositories.get(fullName);
 
@@ -153,16 +166,19 @@ export class FakeGithub {
     if (repositoryRequest) return this.#serveRepository(request, response, url, repositoryRequest[1], repositoryRequest[2] ?? "");
 
     if (request.method === "GET" && /^\/apps\/[^/]+\/installations\/new$/.test(path)) return this.#serveInstallScreen(response, url);
+    if (request.method === "GET" && path === "/login/oauth/authorize") return this.#serveAuthorizeScreen(response, url);
     if (request.method === "POST" && path === "/login/oauth/access_token") return this.#exchangeCode(request, response);
     if (request.method === "GET" && path === "/user/installations") {
-      return request.headers.authorization === `Bearer ${FAKE_USER_TOKEN}`
-        ? json(response, 200, { installations: [this.#installation] })
-        : json(response, 401, {});
+      return this.#repositoriesReadableBy(request) ? json(response, 200, { installations: [this.#installation] }) : json(response, 401, {});
+    }
+    if (request.method === "GET" && path === `/user/installations/${this.installationId}/repositories`) {
+      const repositories = this.#repositoriesReadableBy(request);
+      return repositories ? json(response, 200, repositoryListOf(repositories)) : json(response, 401, {});
     }
     if (request.method === "POST" && path === `/app/installations/${this.installationId}/access_tokens`) return this.#mintInstallationToken(response);
     if (request.method === "GET" && path === "/installation/repositories") {
       if (!this.#isInstallation(request)) return json(response, 401, {});
-      return json(response, 200, { repositories: [...this.#repositories.values()].map(toRepositoryPayload) });
+      return json(response, 200, repositoryListOf([...this.#repositories.values()]));
     }
 
     json(response, 404, { message: "Not Found" });
@@ -173,9 +189,19 @@ export class FakeGithub {
   }
 
   #isInstallation(request: IncomingMessage): boolean {
-    const token = request.headers.authorization?.replace(/^Bearer /, "");
+    const token = bearerTokenOf(request);
 
     return !!token && this.#installationTokens.has(token);
+  }
+
+  #repositoriesReadableBy(request: IncomingMessage): Repository[] | undefined {
+    const token = bearerTokenOf(request);
+
+    if (!token || !this.#readableRepositoriesByUserToken.has(token)) return undefined;
+
+    const readable = this.#readableRepositoriesByUserToken.get(token);
+
+    return [...this.#repositories.values()].filter(({ fullName }) => !readable || readable.includes(fullName));
   }
 
   #mintInstallationToken(response: ServerResponse): void {
@@ -187,7 +213,9 @@ export class FakeGithub {
   async #exchangeCode(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const { code } = JSON.parse(await bodyOf(request)) as { code?: string };
 
-    json(response, 200, code === FAKE_GITHUB_OAUTH_CODE ? { access_token: FAKE_USER_TOKEN } : { error: "bad_verification_code" });
+    const userToken = code && this.#userTokensByCode.get(code);
+
+    json(response, 200, userToken ? { access_token: userToken } : { error: "bad_verification_code" });
   }
 
   #serveInstallScreen(response: ServerResponse, url: URL): void {
@@ -206,6 +234,21 @@ export class FakeGithub {
         <p>on <strong>${this.accountLogin}</strong>, with read access to code in:</p>
         <ul>${repositories}</ul>
         <a id="install" href="${back.toString()}" style="display: inline-block; padding: 10px 16px; background: #1f883d; color: white; border-radius: 6px; text-decoration: none">Install &amp; Authorize</a>
+      </body>`
+    );
+  }
+
+  #serveAuthorizeScreen(response: ServerResponse, url: URL): void {
+    const back = new URL("/apps/github/callback", this.options.consoleUrl);
+    back.searchParams.set("code", FAKE_GITHUB_OAUTH_CODE);
+    back.searchParams.set("state", url.searchParams.get("state") ?? "");
+
+    response.writeHead(200, { "content-type": "text/html" }).end(
+      `<!doctype html><title>Authorize Akash Console (fake GitHub)</title>
+      <body style="font-family: system-ui; max-width: 560px; margin: 80px auto">
+        <p style="color: #b45309">This page stands in for GitHub in local tests.</p>
+        <h1>Authorize Akash Console</h1>
+        <a id="authorize" href="${back.toString()}" style="display: inline-block; padding: 10px 16px; background: #1f883d; color: white; border-radius: 6px; text-decoration: none">Authorize</a>
       </body>`
     );
   }
@@ -233,16 +276,15 @@ export class FakeGithub {
         const [sha, author, message] = git(repository.bareDir, "log", "-1", "--format=%H%x00%an%x00%B", decodeURIComponent(commitRequest[1])).split("\0");
         return json(response, 200, { sha, commit: { message: message.trim(), author: { name: author } } });
       }
-      if (rest === "/contents") {
-        const entries = git(repository.bareDir, "ls-tree", ref).split("\n").filter(Boolean);
-        return json(
-          response,
-          200,
-          entries.map(entry => ({ name: entry.split("\t")[1], type: entry.includes(" blob ") ? "file" : "dir" }))
-        );
-      }
+      if (rest === "/contents") return json(response, 200, treeEntriesOf(repository.bareDir, ref));
       if (fileRequest) {
-        const content = git(repository.bareDir, "show", `${ref}:${decodeURIComponent(fileRequest[1])}`);
+        const path = decodeURIComponent(fileRequest[1]);
+
+        if (git(repository.bareDir, "cat-file", "-t", `${ref}:${path}`) === "tree")
+          return json(response, 200, treeEntriesOf(repository.bareDir, `${ref}:${path}`));
+        if (request.headers.accept !== "application/vnd.github.raw+json") return json(response, 200, { name: path.split("/").pop(), path, type: "file" });
+
+        const content = git(repository.bareDir, "show", `${ref}:${path}`);
         response.writeHead(200, { "content-type": "text/plain", "content-length": Buffer.byteLength(content) }).end(content);
         return;
       }
@@ -308,8 +350,22 @@ function toRepositoryPayload({ id, fullName, isPrivate }: Repository) {
   return { id, full_name: fullName, default_branch: "main", private: isPrivate };
 }
 
+function repositoryListOf(repositories: Repository[]) {
+  return { total_count: repositories.length, repositories: repositories.map(toRepositoryPayload) };
+}
+
+function bearerTokenOf(request: IncomingMessage): string | undefined {
+  return request.headers.authorization?.replace(/^Bearer /, "");
+}
+
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function treeEntriesOf(bareDir: string, treeish: string) {
+  const entries = git(bareDir, "ls-tree", treeish).split("\n").filter(Boolean);
+
+  return entries.map(entry => ({ name: entry.split("\t")[1], type: entry.includes(" blob ") ? "file" : "dir" }));
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {

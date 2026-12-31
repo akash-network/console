@@ -50,11 +50,17 @@ describe(AssistantUsdService.name, () => {
   });
 
   describe("usdPerMonthOf", () => {
-    it("converts per-block prices to dollars over a month of 6 second blocks", async () => {
+    it("quotes the same monthly cost the deployment page shows for a per-block price", async () => {
+      const { service } = setup();
+
+      expect(await service.usdPerMonthOf([{ denom: "uact", amount: "16" }])).toBe(6.9);
+    });
+
+    it("converts per-block prices of every denom it can price over a month of 6.098 second blocks", async () => {
       const { service } = setup({ aktPrice: 2 });
 
-      expect(await service.usdPerMonthOf([{ denom: "uact", amount: "2.93" }])).toBe(1.28);
-      expect(await service.usdPerMonthOf([{ denom: "uakt", amount: "1" }])).toBe(0.88);
+      expect(await service.usdPerMonthOf([{ denom: "uact", amount: "2.93" }])).toBe(1.26);
+      expect(await service.usdPerMonthOf([{ denom: "uakt", amount: "1" }])).toBe(0.86);
     });
 
     it("reports no monthly cost for a denom it cannot price", async () => {

@@ -15,9 +15,13 @@ describe(TemplateInsightsService.name, () => {
   it("reads the template's mainnet usage since the start of the previous period and builds the insights from it", async () => {
     const { service, templateWriteAccessService, templateUsageEventRepository, templateViewEventRepository, template } = setup();
     templateViewEventRepository.countDailyViewers.mockResolvedValue([{ day: "2026-11-27", kind: "page_view", viewers: 3 }]);
-    templateUsageEventRepository.countDailyDeployCohorts.mockResolvedValue([{ day: "2026-11-26", deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 1 }]);
+    templateUsageEventRepository.countDailyDeployCohorts.mockResolvedValue([
+      { day: "2026-11-26", deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 1, weekDecidedLeases: 0, stillRunning7d: 0 }
+    ]);
     templateUsageEventRepository.countDailyForks.mockResolvedValue([{ day: "2026-11-25", forks: 1 }]);
-    templateUsageEventRepository.countDeployCohortsByVersion.mockResolvedValue([{ version: 1, deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 1 }]);
+    templateUsageEventRepository.countDeployCohortsByVersion.mockResolvedValue([
+      { version: 1, deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 1, weekDecidedLeases: 0, stillRunning7d: 0 }
+    ]);
 
     const insights = await service.getInsights(template.id, 7, NOW);
 

@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { subDays, subHours } from "date-fns";
+import { addDays, subDays, subHours } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
@@ -9,8 +9,11 @@ import { TemplateVersionRepository } from "@src/template-marketplace/repositorie
 import { type TemplateUsageEventInput, TemplateUsageEventRepository } from "./template-usage-event.repository";
 
 import { seedOrganization, seedProject } from "@test/seeders/db/organization.seeder";
+import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedTemplate as seedPublishedTemplate, seedTemplateDeployers, seedTemplatePublisher, seedTemplateVersion } from "@test/seeders/db/template.seeder";
-import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
+import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
+
+const FIRST_WEEK_CHECK_AT = subDays(new Date(), 20);
 
 describe(TemplateUsageEventRepository.name, () => {
   describe("record", () => {
@@ -196,8 +199,8 @@ describe(TemplateUsageEventRepository.name, () => {
 
       expect(summaries).toEqual(
         new Map([
-          [template, { deploys: 2, lastDeployedAt, stillUpAfter24h: null, forks: 2 }],
-          [quiet, { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0 }]
+          [template, { deploys: 2, lastDeployedAt, stillUpAfter24h: null, stillUpAfter7d: null, forks: 2 }],
+          [quiet, { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }]
         ])
       );
     });
@@ -248,6 +251,39 @@ describe(TemplateUsageEventRepository.name, () => {
       expect(atThreshold.get(template)?.stillUpAfter24h).toBe(0.6);
     });
 
+    it("reports a 7-day share over week-old leases started since a week before the first 7-day event, from five such leases", async () => {
+      const { repository } = setup();
+      const { id: template } = await seedTemplate();
+      await seedFirstWeekCheck();
+      const weekOld = subDays(new Date(), 8);
+      await seedEvents([
+        ...times(4, () => ({ templateRef: template, action: "lease_created" as const, createdAt: weekOld })),
+        ...times(2, () => ({ templateRef: template, action: "still_running_7d" as const })),
+        ...times(3, () => ({ templateRef: template, action: "lease_created" as const, createdAt: subDays(new Date(), 6) })),
+        ...times(3, () => ({ templateRef: template, action: "lease_created" as const, createdAt: subDays(FIRST_WEEK_CHECK_AT, 8) })),
+        ...times(2, () => ({ templateRef: template, action: "lease_created" as const, network: "sandbox", createdAt: weekOld }))
+      ]);
+
+      const belowThreshold = await repository.summarize([template]);
+      await seedEvents([{ templateRef: template, action: "lease_created", createdAt: subDays(FIRST_WEEK_CHECK_AT, 6) }]);
+      const atThreshold = await repository.summarize([template]);
+
+      expect(belowThreshold.get(template)?.stillUpAfter7d).toBeNull();
+      expect(atThreshold.get(template)?.stillUpAfter7d).toBe(0.4);
+    });
+
+    it("caps the 7-day share at one when more 7-day events landed than week-old leases are counted", async () => {
+      const { repository } = setup();
+      const { id: template } = await seedTemplate();
+      await seedFirstWeekCheck();
+      await seedEvents([
+        ...times(5, () => ({ templateRef: template, action: "lease_created" as const, createdAt: subDays(new Date(), 8) })),
+        ...times(6, () => ({ templateRef: template, action: "still_running_7d" as const }))
+      ]);
+
+      expect((await repository.summarize([template])).get(template)?.stillUpAfter7d).toBe(1);
+    });
+
     it("summarizes no template as an empty map", async () => {
       const { repository } = setup();
 
@@ -275,7 +311,7 @@ describe(TemplateUsageEventRepository.name, () => {
 
       const summaries = await repository.summarizeAwesomeAkash(100_000);
 
-      expect(summaries.get(busy)).toEqual({ deploys: 4, lastDeployedAt, stillUpAfter24h: 0.4, forks: 0 });
+      expect(summaries.get(busy)).toEqual({ deploys: 4, lastDeployedAt, stillUpAfter24h: 0.4, stillUpAfter7d: null, forks: 0 });
       expect(summaries.has(quiet)).toBe(false);
     });
 
@@ -296,6 +332,96 @@ describe(TemplateUsageEventRepository.name, () => {
 
       expect([...all.keys()].filter(id => id.includes(suffix))).toEqual([most, second, least]);
       expect([...top.keys()]).toEqual([most, second]);
+    });
+  });
+
+  describe("deploy cohorts", () => {
+    it("follows each deployment to whether it ran a week, counting only leases started since a week before the first 7-day event", async () => {
+      const { repository } = setup();
+      const { template, version } = await seedTemplateWithVersion();
+      await seedFirstWeekCheck();
+      const deployedAt = subDays(new Date(), 9);
+      const day = deployedAt.toISOString().slice(0, 10);
+      const [lasting, stopped, recent, early] = times(4, () => faker.string.uuid());
+      await seedEvents([
+        ...[lasting, stopped, recent, early].map(deploymentSettingId => ({
+          templateRef: template.id,
+          templateVersionId: version.id,
+          action: "deploy" as const,
+          deploymentSettingId,
+          createdAt: deployedAt
+        })),
+        { templateRef: template.id, action: "lease_created", deploymentSettingId: lasting, createdAt: deployedAt },
+        { templateRef: template.id, action: "lease_created", deploymentSettingId: stopped, createdAt: deployedAt },
+        { templateRef: template.id, action: "lease_created", deploymentSettingId: recent, createdAt: subDays(new Date(), 2) },
+        { templateRef: template.id, action: "lease_created", deploymentSettingId: early, createdAt: subDays(FIRST_WEEK_CHECK_AT, 8) },
+        { templateRef: template.id, action: "still_running_7d", deploymentSettingId: lasting }
+      ]);
+
+      const [daily, byVersion] = await Promise.all([repository.countDailyDeployCohorts(template.id, day), repository.countDeployCohortsByVersion(template.id)]);
+
+      expect(daily).toEqual([expect.objectContaining({ day, deploys: 4, leases: 4, weekDecidedLeases: 2, stillRunning7d: 1 })]);
+      expect(byVersion).toEqual([expect.objectContaining({ version: version.version, deploys: 4, weekDecidedLeases: 2, stillRunning7d: 1 })]);
+    });
+  });
+
+  describe("findLeaseCreatedAt", () => {
+    it("finds when the deployment's lease started, and nothing for a deployment without one", async () => {
+      const { repository } = setup();
+      const [leased, unleased] = [faker.string.uuid(), faker.string.uuid()];
+      const leaseCreatedAt = subHours(new Date(), 30);
+      await seedEvents([
+        { action: "deploy", deploymentSettingId: leased, createdAt: subHours(new Date(), 31) },
+        { action: "lease_created", deploymentSettingId: leased, createdAt: leaseCreatedAt },
+        { action: "deploy", deploymentSettingId: unleased }
+      ]);
+
+      expect(await repository.findLeaseCreatedAt(leased)).toEqual(leaseCreatedAt);
+      expect(await repository.findLeaseCreatedAt(unleased)).toBeUndefined();
+    });
+  });
+
+  describe("hasAnyWeekCheck", () => {
+    it("answers whether any 7-day event was recorded on the network", async () => {
+      const { repository } = setup();
+      const network = `n-${faker.string.alphanumeric(6)}`;
+      await seedEvents([{ action: "still_running_24h", network }]);
+
+      const before = await repository.hasAnyWeekCheck(network);
+      await seedEvents([{ action: "still_running_7d", network }]);
+
+      expect({ before, after: await repository.hasAnyWeekCheck(network) }).toEqual({ before: false, after: true });
+    });
+  });
+
+  describe("findLeasesDueWeekCheck", () => {
+    it("finds the network's deployments that passed 24 hours with a lease started within the week and no 7-day event, with their organization's wallet", async () => {
+      const { repository } = setup();
+      const network = `n-${faker.string.alphanumeric(6)}`;
+      const { wallet, organizationId } = await seedWalletOfOrganization();
+      const due = await seedPassedDay({ network, organizationId, leaseCreatedAt: subDays(new Date(), 6), isTrial: true });
+      await seedPassedDay({ network, organizationId, leaseCreatedAt: subDays(new Date(), 8) });
+      await seedPassedDay({ network, organizationId, leaseCreatedAt: subDays(new Date(), 3), ranWeek: true });
+      await seedPassedDay({ network: `${network}-other`, organizationId, leaseCreatedAt: subDays(new Date(), 3) });
+      await seedPassedDay({ network, organizationId: null, leaseCreatedAt: subDays(new Date(), 3) });
+      await seedEvents([{ action: "lease_created", network, organizationId, createdAt: subDays(new Date(), 2) }]);
+
+      expect(await repository.findLeasesDueWeekCheck(network)).toEqual([
+        { deploymentSettingId: due.deploymentSettingId, walletId: wallet.id, dseq: due.dseq, isTrial: true, leaseCreatedAt: due.leaseCreatedAt }
+      ]);
+    });
+
+    it("finds a team's deployment once, with its on-demand wallet, when the team also holds a reservation's wallet", async () => {
+      const { repository } = setup();
+      const network = `n-${faker.string.alphanumeric(6)}`;
+      const { wallet, organizationId } = await seedWalletOfOrganization();
+      const reservation = await seedReservation({ organizationId });
+      await seedOrganizationWallet({ organizationId, reservationId: reservation.id, isTrialing: false });
+      const due = await seedPassedDay({ network, organizationId, leaseCreatedAt: subDays(new Date(), 6) });
+
+      expect(await repository.findLeasesDueWeekCheck(network)).toEqual([
+        { deploymentSettingId: due.deploymentSettingId, walletId: wallet.id, dseq: due.dseq, isTrial: false, leaseCreatedAt: due.leaseCreatedAt }
+      ]);
     });
   });
 
@@ -487,6 +613,29 @@ describe(TemplateUsageEventRepository.name, () => {
     const watched = await repository.findWatchedTemplates({ minWeeklyDeployers, limit: 10_000 });
 
     return watched.filter(({ templateId }) => ids.includes(templateId));
+  }
+
+  async function seedFirstWeekCheck() {
+    await seedEvents([{ action: "still_running_7d", createdAt: FIRST_WEEK_CHECK_AT }]);
+  }
+
+  async function seedWalletOfOrganization() {
+    const organization = await seedOrganization();
+
+    return { wallet: await seedOrganizationWallet({ organizationId: organization.id }), organizationId: organization.id };
+  }
+
+  async function seedPassedDay(input: { network: string; organizationId: string | null; leaseCreatedAt: Date; isTrial?: boolean; ranWeek?: boolean }) {
+    const deploymentSettingId = faker.string.uuid();
+    const dseq = faker.string.numeric(10);
+    const shared = { network: input.network, organizationId: input.organizationId, deploymentSettingId, dseq };
+    await seedEvents([
+      { ...shared, action: "lease_created", createdAt: input.leaseCreatedAt },
+      { ...shared, action: "still_running_24h", isTrial: input.isTrial ?? false, createdAt: addDays(input.leaseCreatedAt, 1) },
+      ...(input.ranWeek ? [{ ...shared, action: "still_running_7d" as const }] : [])
+    ]);
+
+    return { deploymentSettingId, dseq, leaseCreatedAt: input.leaseCreatedAt };
   }
 
   function buildEvent(overrides: Partial<TemplateUsageEventInput> = {}): TemplateUsageEventInput {

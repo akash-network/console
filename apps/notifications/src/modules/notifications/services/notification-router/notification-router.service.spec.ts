@@ -37,6 +37,7 @@ describe(NotificationRouterService.name, () => {
         content: notificationCommand.payload.description,
         actions: notificationCommand.payload.actions,
         code: notificationCommand.payload.code,
+        html: notificationCommand.payload.html,
         notificationId: notificationCommand.notificationId,
         category: "creditsRunningLow",
         unsubscribe: notificationCommand.unsubscribe
@@ -114,6 +115,17 @@ describe(NotificationRouterService.name, () => {
       await service.send(notificationCommand);
 
       expect(emailSenderService.send).toHaveBeenCalledWith(expect.objectContaining({ unsubscribe }));
+    });
+
+    it("hands the document of a pre-rendered notification to the email", async () => {
+      const { service, emailSenderService, notificationChannelRepository } = await setup();
+      const alertCommand = createAlertCommand();
+      const notificationCommand: NotificationCommandDto = { ...alertCommand, payload: { ...alertCommand.payload, html: "<!DOCTYPE html><p>Recap</p>" } };
+      notificationChannelRepository.findById.mockResolvedValue(generateNotificationChannel({ id: notificationCommand.notificationChannelId }));
+
+      await service.send(notificationCommand);
+
+      expect(emailSenderService.send).toHaveBeenCalledWith(expect.objectContaining({ html: "<!DOCTYPE html><p>Recap</p>" }));
     });
 
     it("sends a notification with a recipient to that address alone, leaving out the channel's other addresses", async () => {

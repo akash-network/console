@@ -20,23 +20,33 @@ describe("template insights", () => {
 
   describe(ratesOf.name, () => {
     it("answers each rate once enough is behind it", () => {
-      expect(ratesOf({ views: 20, deploys: 5, leases: 4, decidedLeases: 5, stillRunning: 2 })).toEqual({
+      expect(ratesOf({ views: 20, deploys: 5, leases: 4, decidedLeases: 5, stillRunning: 2, weekDecidedLeases: 5, stillRunning7d: 1 })).toEqual({
         leaseRate: 0.8,
         stillRunningRate: 0.4,
+        stillRunning7dRate: 0.2,
         viewToDeployRate: 0.25
       });
     });
 
     it("answers no rate on too little", () => {
-      expect(ratesOf({ views: 19, deploys: 4, leases: 4, decidedLeases: 4, stillRunning: 4 })).toEqual({
+      expect(ratesOf({ views: 19, deploys: 4, leases: 4, decidedLeases: 4, stillRunning: 4, weekDecidedLeases: 4, stillRunning7d: 4 })).toEqual({
         leaseRate: null,
         stillRunningRate: null,
+        stillRunning7dRate: null,
         viewToDeployRate: null
       });
     });
 
+    it("never answers more 7-day survivors than deployments decided at a week", () => {
+      expect(ratesOf({ views: 0, deploys: 6, leases: 6, decidedLeases: 6, stillRunning: 6, weekDecidedLeases: 5, stillRunning7d: 6 }).stillRunning7dRate).toBe(
+        1
+      );
+    });
+
     it("never answers more deploys than views", () => {
-      expect(ratesOf({ views: 20, deploys: 30, leases: 0, decidedLeases: 0, stillRunning: 0 }).viewToDeployRate).toBe(1);
+      expect(ratesOf({ views: 20, deploys: 30, leases: 0, decidedLeases: 0, stillRunning: 0, weekDecidedLeases: 0, stillRunning7d: 0 }).viewToDeployRate).toBe(
+        1
+      );
     });
   });
 
@@ -48,9 +58,9 @@ describe("template insights", () => {
 
       expect(insights).toMatchObject({ days: 7, from: "2026-11-21", to: "2026-11-27", versions: [], hints: [] });
       expect(insights.daily.map(({ day }) => day)).toEqual(["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]);
-      expect(insights.daily.every(({ views, configureOpens, deploys, leases, stillRunning }) => views + configureOpens + deploys + leases + stillRunning === 0)).toBe(
-        true
-      );
+      expect(
+        insights.daily.every(({ views, configureOpens, deploys, leases, stillRunning }) => views + configureOpens + deploys + leases + stillRunning === 0)
+      ).toBe(true);
       expect(insights.current).toEqual(insights.previous);
     });
 
@@ -65,9 +75,9 @@ describe("template insights", () => {
             { day: "2026-11-20", kind: "page_view", viewers: 7 }
           ],
           deploys: [
-            { day: "2026-11-22", deploys: 5, leases: 4, decidedLeases: 4, stillRunning: 3 },
-            { day: "2026-11-13", deploys: 9, leases: 9, decidedLeases: 9, stillRunning: 9 },
-            { day: "2026-11-15", deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 0 }
+            { day: "2026-11-22", deploys: 5, leases: 4, decidedLeases: 4, stillRunning: 3, weekDecidedLeases: 3, stillRunning7d: 2 },
+            { day: "2026-11-13", deploys: 9, leases: 9, decidedLeases: 9, stillRunning: 9, weekDecidedLeases: 9, stillRunning7d: 9 },
+            { day: "2026-11-15", deploys: 2, leases: 1, decidedLeases: 1, stillRunning: 0, weekDecidedLeases: 1, stillRunning7d: 0 }
           ],
           forks: [
             { day: "2026-11-23", forks: 2 },
@@ -83,9 +93,12 @@ describe("template insights", () => {
         leases: 4,
         decidedLeases: 4,
         stillRunning: 3,
+        weekDecidedLeases: 3,
+        stillRunning7d: 2,
         forks: 2,
         leaseRate: 0.8,
         stillRunningRate: null,
+        stillRunning7dRate: null,
         viewToDeployRate: 0.125
       });
       expect(insights.previous).toEqual({
@@ -95,9 +108,12 @@ describe("template insights", () => {
         leases: 1,
         decidedLeases: 1,
         stillRunning: 0,
+        weekDecidedLeases: 1,
+        stillRunning7d: 0,
         forks: 1,
         leaseRate: null,
         stillRunningRate: null,
+        stillRunning7dRate: null,
         viewToDeployRate: null
       });
       expect(insights.daily[1]).toEqual({ day: "2026-11-22", views: 0, configureOpens: 0, deploys: 5, leases: 4, stillRunning: 3 });
@@ -109,15 +125,37 @@ describe("template insights", () => {
         window,
         sources({
           versions: [
-            { version: 1, deploys: 10, leases: 9, decidedLeases: 9, stillRunning: 8 },
-            { version: 2, deploys: 10, leases: 5, decidedLeases: 4, stillRunning: 4 }
+            { version: 1, deploys: 10, leases: 9, decidedLeases: 9, stillRunning: 8, weekDecidedLeases: 8, stillRunning7d: 6 },
+            { version: 2, deploys: 10, leases: 5, decidedLeases: 4, stillRunning: 4, weekDecidedLeases: 2, stillRunning7d: 2 }
           ]
         })
       );
 
       expect(insights.versions).toEqual([
-        { version: 1, deploys: 10, leases: 9, decidedLeases: 9, stillRunning: 8, leaseRate: 0.9, stillRunningRate: 8 / 9 },
-        { version: 2, deploys: 10, leases: 5, decidedLeases: 4, stillRunning: 4, leaseRate: 0.5, stillRunningRate: null }
+        {
+          version: 1,
+          deploys: 10,
+          leases: 9,
+          decidedLeases: 9,
+          stillRunning: 8,
+          weekDecidedLeases: 8,
+          stillRunning7d: 6,
+          leaseRate: 0.9,
+          stillRunningRate: 8 / 9,
+          stillRunning7dRate: 0.75
+        },
+        {
+          version: 2,
+          deploys: 10,
+          leases: 5,
+          decidedLeases: 4,
+          stillRunning: 4,
+          weekDecidedLeases: 2,
+          stillRunning7d: 2,
+          leaseRate: 0.5,
+          stillRunningRate: null,
+          stillRunning7dRate: null
+        }
       ]);
       expect(insights.hints).toEqual([{ kind: "latest_version_gets_fewer_providers", tone: "warning", value: 0.5, previousValue: 0.9, version: 2 }]);
     });

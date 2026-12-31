@@ -13,8 +13,10 @@ import { DeploymentSpecSummary } from "@src/components/deployments/DeploymentsLi
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useHeldTrialCredit } from "@src/hooks/useHeldTrialCredit/useHeldTrialCredit";
 import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
+import { useReleasableTrialCredit } from "@src/hooks/useReleasableTrialCredit/useReleasableTrialCredit";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { useBlock } from "@src/queries/useBlocksQuery";
 import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
@@ -28,6 +30,8 @@ export const DEPENDENCIES = {
   useProvidersByAddresses,
   useWallet,
   useIsOutOfDeployCredit,
+  useHeldTrialCredit,
+  useReleasableTrialCredit,
   useWalletBalance,
   useDeploymentFundingConfigQuery,
   useAddCredits,
@@ -40,10 +44,12 @@ const ADD_CREDITS_TO_REDEPLOY = "Add credits to redeploy this configuration.";
 type Props = LastConfiguration & {
   /** The project the page deploys into, which the redeploy goes to over the one the deployment is filed in. */
   targetProjectId?: string;
+  /** The reservation the page deploys on, which the redeploy keeps. */
+  reservationId?: string;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targetProjectId, dependencies: d = DEPENDENCIES }) => {
+export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targetProjectId, reservationId, dependencies: d = DEPENDENCIES }) => {
   const { analyticsService } = useServices();
   const redeploy = d.useRedeploy();
   const { isTrialing } = d.useWallet();
@@ -51,7 +57,14 @@ export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targe
   const deployBalanceUsd = d.useWalletBalance().balance?.totalDeploymentGrantsUSD;
   const minimumDepositUsd = d.useDeploymentFundingConfigQuery().data?.defaultDepositUsd;
   const openAddCredits = d.useAddCredits();
-  const creditShortfall = isOutOfDeployCredit ? needsFundsVariantOf({ isTrialing, availableAmountUsd: deployBalanceUsd, minimumDepositUsd }) : undefined;
+  const heldTrialCreditUsd = d.useHeldTrialCredit();
+  const releasableTrialCreditUsd = d.useReleasableTrialCredit({ enabled: isOutOfDeployCredit && !!heldTrialCreditUsd });
+  const isFundedOnceReleased =
+    !!heldTrialCreditUsd && (releasableTrialCreditUsd === undefined || (deployBalanceUsd ?? 0) + releasableTrialCreditUsd >= (minimumDepositUsd ?? 0));
+  const creditShortfall =
+    isOutOfDeployCredit && !isFundedOnceReleased
+      ? needsFundsVariantOf({ isTrialing, availableAmountUsd: deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd })
+      : undefined;
   const creditShortfallCopy = creditShortfall && copyOfCreditShortfall(creditShortfall);
   const actionId = useId();
   const nameId = useId();
@@ -72,7 +85,8 @@ export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targe
       sdl: definition.sdl,
       name: definition.name ?? deployment.name ?? undefined,
       sourceDseq: deployment.dseq,
-      projectId: targetProjectId ?? deployment.projectId
+      projectId: targetProjectId ?? deployment.projectId,
+      ...(reservationId ? { reservationId } : {})
     });
   };
 
@@ -164,6 +178,11 @@ function copyOfCreditShortfall(shortfall: NeedsFundsVariant): CreditShortfallCop
       return {
         warning: "Your free trial credit is used up",
         sheetDescription: `Your free trial credit is used up. ${ADD_CREDITS_TO_REDEPLOY}`
+      };
+    case "trial_credit_held":
+      return {
+        warning: "Your free trial credit is held by your open deployments",
+        sheetDescription: `Your open deployments hold ${formatUsd(shortfall.heldAmountUsd)} of your free trial credit. ${ADD_CREDITS_TO_REDEPLOY}`
       };
     case "trial_credit_below_minimum":
       return {

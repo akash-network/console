@@ -1,4 +1,4 @@
-import { addHours } from "date-fns";
+import { addDays, addHours } from "date-fns";
 import { inject, singleton } from "tsyringe";
 
 import { UserWalletRepository } from "@src/billing/repositories";
@@ -17,7 +17,9 @@ import {
 } from "@src/template-marketplace/repositories/template-usage-event/template-usage-event.repository";
 import {
   CheckTemplateDeploymentStillRunning,
-  checkTemplateDeploymentStillRunningKeyFor
+  checkTemplateDeploymentStillRunningKeyFor,
+  type StillRunningCheck,
+  type StillRunningCheckpoint
 } from "@src/template-marketplace/services/check-template-deployment-still-running/check-template-deployment-still-running.job";
 
 export type TemplateRef = { source: TemplateSource; templateRef: string; templateVersionId: string | null };
@@ -28,14 +30,22 @@ export type ForkedTemplate = { id: string; organizationId: string; currentVersio
 
 const STILL_RUNNING_CHECK_DELAY_HOURS = 24;
 
-type TrackedAction = "deploy" | "lease_created" | "still_running_24h" | "fork";
+const WEEK_CHECK_DELAY_DAYS = 7;
+
+type TrackedAction = "deploy" | "lease_created" | "still_running_24h" | "still_running_7d" | "fork";
 
 const ANALYTICS_EVENTS = {
   deploy: "template_deployed",
   lease_created: "template_lease_created",
   still_running_24h: "template_still_running_24h",
+  still_running_7d: "template_still_running_7d",
   fork: "template_forked"
 } as const satisfies Record<TrackedAction, string>;
+
+const STILL_RUNNING_ACTIONS = {
+  "24h": "still_running_24h",
+  "7d": "still_running_7d"
+} as const satisfies Record<StillRunningCheckpoint, TrackedAction>;
 
 /** What analytics may know of a template: where it comes from, its id and its version number, never anything its author wrote. */
 export type TrackedTemplate = { source: "official" | "community" | "private"; template_id: string; template_version: number | null };
@@ -104,20 +114,35 @@ export class TemplateUsageService {
       const isTrial = wasTrialing ?? !!wallet.isTrialing;
       if (!setting || !(await this.#recordFromTemplate("lease_created", setting, { isTrial, createdAt: leaseCreatedAt }))) return;
 
-      await this.jobQueueService.enqueue(new CheckTemplateDeploymentStillRunning({ deploymentSettingId: setting.id, walletId, dseq, isTrial }), {
-        singletonKey: checkTemplateDeploymentStillRunningKeyFor(setting.id),
-        startAfter: addHours(leaseCreatedAt, STILL_RUNNING_CHECK_DELAY_HOURS)
-      });
+      await this.#scheduleCheck({ deploymentSettingId: setting.id, walletId, dseq, isTrial }, "24h", addHours(leaseCreatedAt, STILL_RUNNING_CHECK_DELAY_HOURS));
     });
   }
 
-  /** Throws, unlike the other recorders, so its job retries a failed insert; the deployment's unique index keeps a retry to one event. */
-  async recordStillRunning({ deploymentSettingId, isTrial }: { deploymentSettingId: string; dseq: string; isTrial: boolean }): Promise<void> {
+  /** Throws, unlike the other recorders, so its job retries a failed insert or schedule; the deployment's unique index keeps a retry to one event. */
+  async recordStillRunning({ checkpoint, ...check }: StillRunningCheck & { checkpoint: StillRunningCheckpoint }): Promise<void> {
     await this.txService.outsideTransaction(async () => {
-      const setting = await this.deploymentSettingRepository.findById(deploymentSettingId);
-      if (!setting) return;
+      const setting = await this.deploymentSettingRepository.findById(check.deploymentSettingId);
+      const isFromTemplate = !!setting && (await this.#recordFromTemplate(STILL_RUNNING_ACTIONS[checkpoint], setting, { isTrial: check.isTrial }));
 
-      await this.#recordFromTemplate("still_running_24h", setting, { isTrial });
+      if (isFromTemplate && checkpoint === "24h") await this.#followUpAfterWeek(check);
+    });
+  }
+
+  async #followUpAfterWeek(check: StillRunningCheck): Promise<void> {
+    const leaseCreatedAt = await this.templateUsageEventRepository.findLeaseCreatedAt(check.deploymentSettingId);
+
+    if (leaseCreatedAt) await this.scheduleWeekCheck({ ...check, leaseCreatedAt });
+  }
+
+  /** Only a deployment still running after 24 hours is followed up a week after its lease started, so most leases never queue a second check. */
+  async scheduleWeekCheck({ leaseCreatedAt, ...check }: StillRunningCheck & { leaseCreatedAt: Date }): Promise<void> {
+    await this.#scheduleCheck(check, "7d", addDays(leaseCreatedAt, WEEK_CHECK_DELAY_DAYS));
+  }
+
+  async #scheduleCheck(check: StillRunningCheck, checkpoint: StillRunningCheckpoint, startAfter: Date): Promise<void> {
+    await this.jobQueueService.enqueue(new CheckTemplateDeploymentStillRunning({ ...check, checkpoint }), {
+      singletonKey: checkTemplateDeploymentStillRunningKeyFor(check.deploymentSettingId, checkpoint),
+      startAfter
     });
   }
 

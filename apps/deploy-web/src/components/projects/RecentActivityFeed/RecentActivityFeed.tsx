@@ -107,7 +107,11 @@ function ActivityItem({ activity, projectName }: { activity: OrganizationActivit
             </span>
           ))}
         </p>
-        {changeSummary && <p className="break-words text-[11px] leading-4 text-muted-foreground/80">{changeSummary}</p>}
+        {changeSummary && (
+          <p className="line-clamp-2 break-words text-[11px] leading-4 text-muted-foreground/80" title={changeSummary}>
+            {changeSummary}
+          </p>
+        )}
 
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{formatRelativeTime(activity.createdAt)}</span>

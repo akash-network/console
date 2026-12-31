@@ -184,7 +184,8 @@ describe(BillingView.name, () => {
     { status: "succeeded", label: "Successful" },
     { status: "pending", label: "Pending" },
     { status: "failed", label: "Failed" },
-    { status: "requires_action", label: "Requires_action" }
+    { status: "requires_action", label: "Incomplete" },
+    { status: "canceled", label: "Canceled" }
   ])("labels a $status payment as $label", ({ status, label }) => {
     setup({ data: [createMockTransaction({ status })] });
 

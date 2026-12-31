@@ -54,7 +54,7 @@ export class MemberDeploymentAccessService {
   async #revocationOf({ userId, walletId, dseq }: MemberSigning): Promise<AccessRevocation | undefined> {
     if (walletId === undefined) return undefined;
 
-    const wallet = await this.userWalletRepository.unscoped("member-access-validation").findById(walletId);
+    const wallet = await this.userWalletRepository.unscoped("member-access-validation").withReservationWallets().findById(walletId);
 
     if (!wallet) return "wallet_gone";
     if (wallet.userId !== null) return wallet.userId === userId ? undefined : "wallet_of_another_user";

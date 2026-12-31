@@ -22,6 +22,12 @@ describe(AlertsPage.name, () => {
     expect(screen.queryByTestId("notification-channel-dialog")).not.toBeInTheDocument();
   });
 
+  it("puts the reservation alerts above the deployment alerts on the alerts tab", () => {
+    setup();
+
+    expect(screen.getByText("reservation alerts").compareDocumentPosition(screen.getByText("alerts list"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("shows the channels and the add channel action on the channels tab", async () => {
     setup();
 
@@ -76,7 +82,8 @@ describe(AlertsPage.name, () => {
       NotificationChannelsListContainer: ({ children }) => <>{children(mock<NotificationChannelsListChildrenProps>())}</>,
       NotificationChannelsListView: () => <p>channels list</p>,
       NotificationChannelDialog,
-      AccountMutationGate: accountActionGatesFor(input.accountStatus ?? "active").AccountMutationGate
+      AccountMutationGate: accountActionGatesFor(input.accountStatus ?? "active").AccountMutationGate,
+      ReservationAlertsSection: () => <p>reservation alerts</p>
     };
 
     render(<AlertsPage dependencies={dependencies} />);

@@ -43,7 +43,7 @@ export function needsTrialBlockedGpu(sdl: string | undefined, blockedModels: rea
   return !!services && hasTrialBlockedGpu({ services }, blockedModels);
 }
 
-function importServices(sdl: string | undefined): ServiceType[] | undefined {
+export function importServices(sdl: string | undefined): ServiceType[] | undefined {
   if (!sdl) return undefined;
 
   try {

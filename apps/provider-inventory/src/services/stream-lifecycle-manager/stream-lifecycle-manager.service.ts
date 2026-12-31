@@ -160,32 +160,36 @@ export class StreamLifecycleManagerService {
     };
     const activeStream = this.#activeStreams.get(provider.owner);
     const offlineProviderMaxAttempts = this.#config.OFFLINE_PROVIDER_RETRY_MAX_ATTEMPTS - 1;
+    const isRedialOfOfflineProvider = () => !!provider.offlineSince && !wasProviderOnline;
+    let lastAttemptError: unknown;
     try {
       let outcome: AttemptOutcome;
       do {
         outcome = await this.#retryPolicy.execute(async ctx => {
           if (signal.aborted) return "stopped";
-          const isStillOffline = provider.offlineSince && ctx.attempt > offlineProviderMaxAttempts && !wasProviderOnline;
-          if (isStillOffline) {
+          if (isRedialOfOfflineProvider() && ctx.attempt > offlineProviderMaxAttempts) {
             throw new OfflineProviderError();
           }
           if (ctx.attempt > 0) {
-            this.#logger.warn({
+            this.#logger[isRedialOfOfflineProvider() ? "debug" : "warn"]({
               event: "STREAM_RECONNECTING",
               owner: provider.owner,
               attempt: ctx.attempt
             });
           }
           try {
-            return await this.#runAttempt(provider, signal, onConnected);
+            return await this.#runAttempt(provider, signal, onConnected, isRedialOfOfflineProvider);
+          } catch (error) {
+            lastAttemptError = error;
+            throw error;
           } finally {
             settleFirstAttempt();
           }
         }, signal);
       } while (outcome === "recycled");
-    } catch (error) {
+    } catch {
       if (!signal.aborted) {
-        this.#logger.error({ event: "STREAM_GAVE_UP", owner: provider.owner, error });
+        this.#logger[isRedialOfOfflineProvider() ? "info" : "warn"]({ event: "STREAM_GAVE_UP", owner: provider.owner, error: lastAttemptError });
         await this.#openIncident(provider);
       }
     } finally {
@@ -201,7 +205,12 @@ export class StreamLifecycleManagerService {
     }
   }
 
-  async #runAttempt(provider: ChainProviderWithOfflineSince, outerSignal: AbortSignal, onConnected: () => void): Promise<AttemptOutcome> {
+  async #runAttempt(
+    provider: ChainProviderWithOfflineSince,
+    outerSignal: AbortSignal,
+    onConnected: () => void,
+    isRedialOfOfflineProvider: () => boolean
+  ): Promise<AttemptOutcome> {
     if (outerSignal.aborted) return "stopped";
 
     this.#lastInventoryPerProvider.delete(provider.owner);
@@ -248,7 +257,7 @@ export class StreamLifecycleManagerService {
         this.#logger.info({ event: "STREAM_RECYCLED", owner: provider.owner, error });
         return "recycled";
       }
-      this.#logger.warn({ event: "STREAM_ATTEMPT_FAILED", owner: provider.owner, error });
+      this.#logger[isRedialOfOfflineProvider() ? "debug" : "warn"]({ event: "STREAM_ATTEMPT_FAILED", owner: provider.owner, error });
       await this.#tryMarkOffline(provider.owner);
       throw error;
     } finally {

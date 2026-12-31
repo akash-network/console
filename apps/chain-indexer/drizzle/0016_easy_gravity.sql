@@ -1,0 +1,1 @@
+CREATE INDEX "blocks_datetime_idx" ON "cosmos"."blocks" USING brin ("datetime");

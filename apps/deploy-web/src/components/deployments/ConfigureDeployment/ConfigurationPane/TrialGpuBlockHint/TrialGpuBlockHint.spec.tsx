@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultServiceWithPlacement } from "@src/utils/sdl/data";
+import { UnhostableConfigurationProvider } from "../../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 import { DEPENDENCIES, TrialGpuBlockHint } from "./TrialGpuBlockHint";
 
 import { render } from "@testing-library/react";
@@ -17,19 +18,22 @@ describe(TrialGpuBlockHint.name, () => {
   it("offers the alternatives for the configured template once the deployment asks for a gpu the trial blocks", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", templateId: "akash-network-awesome-akash-Llama-3.3-70B" });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "akash-network-awesome-akash-Llama-3.3-70B", placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith(
+      { templateId: "akash-network-awesome-akash-Llama-3.3-70B", placement: "configure", services: expect.any(Array) },
+      expect.anything()
+    );
   });
 
   it("offers the alternatives without a template for a deployment that started from its own sdl", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "a100" });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure", services: expect.any(Array) }, expect.anything());
   });
 
   it("offers the alternatives without a template before the router has its search params", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", isRouterReady: false });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure" }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: undefined, placement: "configure", services: expect.any(Array) }, expect.anything());
   });
 
   it("stays out of the way of a gpu the trial can use", () => {
@@ -47,7 +51,27 @@ describe(TrialGpuBlockHint.name, () => {
   it("offers the locked-gpu alternatives for any gpu while every gpu is locked for the trial", () => {
     const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", templateId: "gemma-3-4b-v100", isGpuLocked: true });
 
-    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true }, expect.anything());
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith(
+      { templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true, services: expect.any(Array) },
+      expect.anything()
+    );
+  });
+
+  it("hands the alternatives the gpus the deployment asks for, so they can be priced", () => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", isGpuLocked: true });
+
+    expect(BlockedGpuAlternatives.mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({
+        services: [expect.objectContaining({ profile: expect.objectContaining({ gpuModels: [{ vendor: "nvidia", name: "v100" }] }) })]
+      })
+    );
+  });
+
+  it("tells the alternatives that no provider can host the configuration and how to request its hardware", () => {
+    const onRequestHardware = vi.fn();
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", isGpuLocked: true, isUnhostable: true, onRequestHardware });
+
+    expect(BlockedGpuAlternatives.mock.lastCall?.[0]).toMatchObject({ isUnhostable: true, onRequestHardware });
   });
 
   it.each([
@@ -59,7 +83,16 @@ describe(TrialGpuBlockHint.name, () => {
     expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
   });
 
-  function setup(input: { gpuModel: string; hasGpu?: boolean; gpuCount?: number; templateId?: string; isRouterReady?: boolean; isGpuLocked?: boolean }) {
+  function setup(input: {
+    gpuModel: string;
+    hasGpu?: boolean;
+    gpuCount?: number;
+    templateId?: string;
+    isRouterReady?: boolean;
+    isGpuLocked?: boolean;
+    isUnhostable?: boolean;
+    onRequestHardware?: () => void;
+  }) {
     const base = defaultServiceWithPlacement();
     const service = base.services[0];
     const values: SdlBuilderFormValuesType = {
@@ -84,7 +117,11 @@ describe(TrialGpuBlockHint.name, () => {
     const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useServices, useSearchParams });
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
-      return <FormProvider {...form}>{children}</FormProvider>;
+      return (
+        <UnhostableConfigurationProvider value={{ isUnhostable: input.isUnhostable ?? false, onRequestHardware: input.onRequestHardware ?? vi.fn() }}>
+          <FormProvider {...form}>{children}</FormProvider>
+        </UnhostableConfigurationProvider>
+      );
     };
     render(<TrialGpuBlockHint isGpuLocked={input.isGpuLocked} dependencies={dependencies} />, { wrapper: Wrapper });
 

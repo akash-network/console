@@ -52,6 +52,14 @@ describe("GET /v1/providers/{owner}", () => {
     expect(response.status).toBe(404);
   });
 
+  it("answers 400 for an owner carrying a NUL byte", async () => {
+    const { request } = await setup();
+
+    const response = await request("/v1/providers/akash1%00unknown");
+
+    expect(response.status).toBe(400);
+  });
+
   async function setup() {
     const app = new Hono<AppEnv>();
     app.route("/", providerRouter);

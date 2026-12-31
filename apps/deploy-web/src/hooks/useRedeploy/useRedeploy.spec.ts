@@ -46,12 +46,52 @@ describe(useRedeploy.name, () => {
     expect(push).toHaveBeenCalledWith("/new-deployment/configure?templateId=akash-network-awesome-akash-comfyui&draftId=draft-1");
   });
 
+  it("keeps the reservation the page deploys on, so the redeploy doesn't go to the open market", () => {
+    const { redeploy, push } = setup({ draftId: "draft-1" });
+
+    redeploy({ sdl: "version: '2.0'", reservationId: "res-1" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?draftId=draft-1&reservation=res-1");
+  });
+
   it("opens a blank configure screen and mints no draft when no sdl is available", () => {
     const { redeploy, push, createConfigureDraft } = setup();
 
     redeploy({});
 
     expect(createConfigureDraft).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure");
+  });
+
+  it("keeps the reservation on a blank configure screen too", () => {
+    const { redeploy, push } = setup();
+
+    redeploy({ reservationId: "res-1" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?reservation=res-1");
+  });
+
+  it("keeps the reservation the tab deploys on when the page names none", () => {
+    const { redeploy, push } = setup({ tabReservationId: "res-tab" });
+
+    redeploy({ sdl: "version: '2.0'" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?draftId=draft-id&reservation=res-tab");
+  });
+
+  it("prefers the reservation the page names over the tab's", () => {
+    const { redeploy, push } = setup({ tabReservationId: "res-tab" });
+
+    redeploy({ reservationId: "res-page" });
+
+    expect(push).toHaveBeenCalledWith("/new-deployment/configure?reservation=res-page");
+  });
+
+  it("redeploys to the open market when neither the page nor the tab is on a reservation", () => {
+    const { redeploy, push } = setup();
+
+    redeploy({});
+
     expect(push).toHaveBeenCalledWith("/new-deployment/configure");
   });
 
@@ -79,14 +119,15 @@ describe(useRedeploy.name, () => {
     expect(store.get(deployTargetProjectIdAtom)).toBeNull();
   });
 
-  function setup(input: { draftId?: string; rememberedProjectId?: string } = {}) {
+  function setup(input: { draftId?: string; rememberedProjectId?: string; tabReservationId?: string } = {}) {
     const push = vi.fn();
     const router = mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push });
     const createConfigureDraft = vi.fn<typeof DEPENDENCIES.createConfigureDraft>(() => input.draftId ?? "draft-id");
     const dependencies: typeof DEPENDENCIES = {
       useRouter: () => router,
       UrlService,
-      createConfigureDraft
+      createConfigureDraft,
+      useTabReservationId: () => input.tabReservationId
     };
     const store = createStore();
     if (input.rememberedProjectId) store.set(deployTargetProjectIdAtom, input.rememberedProjectId);

@@ -56,6 +56,13 @@ describe("DeploymentsList", () => {
       expect(within(column).getByText("empty state")).toBeInTheDocument();
     });
 
+    it("leaves the reservation strip to project pages", () => {
+      const { ProjectReservationStrip } = setup({ hasPageResults: true });
+
+      expect(ProjectReservationStrip).not.toHaveBeenCalled();
+      expect(screen.queryByText("reservation strip")).not.toBeInTheDocument();
+    });
+
     it("labels the deployments column without a count while the count is unknown", () => {
       setup({ activeTotal: null }, { project });
 
@@ -100,6 +107,12 @@ describe("DeploymentsList", () => {
       setup({}, { project, access: { canDeployAnywhere: false } });
 
       expect(screen.getByRole("link", { name: /New deployment/ })).toBeInTheDocument();
+    });
+
+    it("puts the team's reservation strip above the project's deployments", () => {
+      setup({ hasPageResults: true, pageDeployments: [mock<ListedDeploymentDto>({ dseq: "1" })] }, { project });
+
+      expect(within(screen.getByRole("region", { name: "Deployments" })).getByText("reservation strip")).toBeInTheDocument();
     });
 
     it("keeps the project's own side column rather than the recent activity", () => {
@@ -710,6 +723,7 @@ describe("DeploymentsList", () => {
     const DeploymentsCollection = vi.fn((_props: DeploymentsCollectionProps) => <div>collection</div>);
     const DeploymentArchive = vi.fn(() => <div>archive</div>);
     const RecentActivity = vi.fn(() => <section aria-label="Recent activity" />);
+    const ProjectReservationStrip = vi.fn(() => <p>reservation strip</p>);
 
     render(
       <DeploymentsList
@@ -725,6 +739,7 @@ describe("DeploymentsList", () => {
           DeploymentsCollection,
           DeploymentArchive,
           RecentActivity,
+          ProjectReservationStrip,
           NextSeo,
           useProjectsUi,
           useUnplacedApps,
@@ -751,6 +766,7 @@ describe("DeploymentsList", () => {
       DeploymentsCollection,
       DeploymentArchive,
       RecentActivity,
+      ProjectReservationStrip,
       NextSeo,
       useDeploymentsListModel,
       useUnplacedApps,

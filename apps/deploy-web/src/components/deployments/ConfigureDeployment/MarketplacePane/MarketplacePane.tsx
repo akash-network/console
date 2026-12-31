@@ -2,6 +2,7 @@ import type { FC, ReactNode } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { LoaderCircleIcon } from "lucide-react";
 
+import { useReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import { usePlacementOffers } from "@src/queries/usePlacementOffers";
@@ -24,6 +25,7 @@ export const DEPENDENCIES = {
   useDeploymentCpuArch,
   useIsOnboarded,
   useGpuModels,
+  useReservationDeploy,
   InvalidSpecReasons
 };
 
@@ -35,6 +37,9 @@ interface Props {
   dseq: string | null;
   selectedPlacementId: string;
   selectedBidId?: string;
+  recommendedBidIds?: string[];
+  /** The bid picked by the cheapest responding provider rule, which the pane spells out while that bid is open. */
+  cheapestRecommendedBidId?: string;
   onSelectProvider: (placementId: string, bidId: string) => void;
   /** `expanded` is the full-width picker of the two panel layout: rows select their offer, the placement chips name the placement and a globe stands in for the table until the first bid. */
   variant?: "pane" | "expanded";
@@ -63,6 +68,8 @@ export const MarketplacePane: FC<Props> = ({
   dseq,
   selectedPlacementId,
   selectedBidId,
+  recommendedBidIds,
+  cheapestRecommendedBidId,
   onSelectProvider,
   variant = "pane",
   chips,
@@ -82,6 +89,8 @@ export const MarketplacePane: FC<Props> = ({
   /** Provider names link out only once the user is onboarded: the route gate bounces a not-yet-onboarded user back into the funnel, so the link would dead-end. */
   const showProviderLink = d.useIsOnboarded();
   const { data: gpuVendors } = d.useGpuModels();
+  const reservedProviderAddress = d.useReservationDeploy()?.reservation.providerAddress;
+  const showsRecommendationRule = !!cheapestRecommendedBidId && offers.some(offer => offer.bidId === cheapestRecommendedBidId);
   const placementShownAt = useRef(Date.now());
 
   useEffect(
@@ -140,6 +149,13 @@ export const MarketplacePane: FC<Props> = ({
                 </div>
               </div>
             )}
+            {showsRecommendationRule && (
+              <p className="text-sm text-muted-foreground">
+                {reservedProviderAddress
+                  ? "Recommended: the provider in your reservation. Any other provider you pick deploys on the open market."
+                  : "Recommended: the cheapest of the first bids from a provider that is responding. You can pick any other."}
+              </p>
+            )}
             <d.MarketplaceProvidersTable
               providers={filteredProviders}
               isBusy={!!awaitingBids}
@@ -147,6 +163,8 @@ export const MarketplacePane: FC<Props> = ({
               isSearchActive={isSearchActive}
               onClearSearch={clear}
               selectedBidId={selectedBidId}
+              recommendedBidIds={recommendedBidIds}
+              reservedProviderAddress={reservedProviderAddress}
               onSelect={selectProvider}
               isSelectable={phase === "quoting"}
               gpuCount={gpuCount}

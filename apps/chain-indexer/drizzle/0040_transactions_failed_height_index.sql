@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "transactions_failed_height_idx" ON "cosmos"."transactions" USING btree ("height","index","code","codespace") WHERE "cosmos"."transactions"."code" <> 0;

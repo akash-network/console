@@ -12,7 +12,7 @@ import { app } from "@src/rest-app";
 import type { UserOutput } from "@src/user/repositories";
 
 import { seedOrganizationMember, seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
-import { seedTemplate, seedTemplatePublisher, seedTemplateReport, seedTemplateVersion } from "@test/seeders/db/template.seeder";
+import { seedTemplate, seedTemplatePublisher, seedTemplateRateLimitEvents, seedTemplateVersion } from "@test/seeders/db/template.seeder";
 import { seedPersonalOrganizationOf, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 
 type ErrorBody = { message: string; code: string; data: Record<string, unknown> };
@@ -239,7 +239,7 @@ describe("Marketplace template reports", () => {
   it("answers 429 with Retry-After once the reporter filed ten reports in a day, and files nothing more", async () => {
     const { reporter, reporterTeam, actAs, seedPublicTemplate } = await setup();
     const { organization: elsewhere } = await seedOrganizationWithOwner({ user: createSignedUpUserInput() });
-    await seedEarlierReports({ count: 10, reporterUserId: reporter.id, reporterOrganizationId: elsewhere.id });
+    await seedTemplateRateLimitEvents({ action: "report", count: 10, minutesAgo: 1, userId: reporter.id, organizationId: elsewhere.id });
     const { template } = await seedPublicTemplate();
 
     const response = await actAs(reporter, reporterTeam.id)(reportsOf(template.id), { method: "POST", body: REPORT });
@@ -255,7 +255,9 @@ describe("Marketplace template reports", () => {
   it("answers 429 once the reporter's organization filed thirty reports in a day", async () => {
     const { reporter, reporterTeam, actAs, seedPublicTemplate } = await setup();
     const colleagues = await Promise.all([seedUser(), seedUser(), seedUser()]);
-    for (const colleague of colleagues) await seedEarlierReports({ count: 10, reporterUserId: colleague.id, reporterOrganizationId: reporterTeam.id });
+    for (const colleague of colleagues) {
+      await seedTemplateRateLimitEvents({ action: "report", count: 10, minutesAgo: 1, userId: colleague.id, organizationId: reporterTeam.id });
+    }
     const { template } = await seedPublicTemplate();
 
     const response = await actAs(reporter, reporterTeam.id)(reportsOf(template.id), { method: "POST", body: REPORT });
@@ -276,16 +278,6 @@ describe("Marketplace template reports", () => {
     const reports = resolveTable("TemplateReports");
 
     return await db().select().from(reports).where(eq(reports.templateId, templateId)).orderBy(reports.createdAt);
-  }
-
-  async function seedEarlierReports(input: { count: number; reporterUserId: string; reporterOrganizationId: string }) {
-    const { count, ...reporter } = input;
-
-    for (let index = 0; index < count; index++) {
-      const template = await seedTemplate({ visibility: "public" });
-      const version = await seedTemplateVersion({ templateId: template.id });
-      await seedTemplateReport({ ...reporter, templateId: template.id, templateVersionId: version.id });
-    }
   }
 
   function createSignedUpUserInput() {

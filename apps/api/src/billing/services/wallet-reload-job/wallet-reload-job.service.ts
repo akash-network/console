@@ -41,7 +41,7 @@ export class WalletReloadJobService {
         ? await this.walletSettingRepository.findByUserId(input.userId)
         : await this.walletSettingRepository.findOneBy({ walletId: input.walletId });
 
-    if (isAutoReloadActive(walletSetting)) {
+    if (isAutoReloadActive(walletSetting) && !(await this.#isReservationWallet(input))) {
       const startAfter = this.#chargeWindowReopenAfter(walletSetting);
       await this.scheduleForWalletSetting(walletSetting, {
         withCleanup: true,
@@ -52,6 +52,14 @@ export class WalletReloadJobService {
     }
 
     return false;
+  }
+
+  /** A reservation's wallet is funded by its reservation, so no card is ever charged to refill it. */
+  async #isReservationWallet(input: WalletReloadImmediateInput): Promise<boolean> {
+    if ("userId" in input) return false;
+
+    const wallet = await this.userWalletRepository.withReservationWallets().findOneBy({ id: input.walletId });
+    return !!wallet?.reservationId;
   }
 
   /** A check inside the cooldown can only defer to the reopen, so it is queued there directly; the deployment flag vouches for a create that just happened and is dropped on the way. */

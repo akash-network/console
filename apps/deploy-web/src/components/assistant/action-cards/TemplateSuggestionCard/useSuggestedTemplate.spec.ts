@@ -32,7 +32,7 @@ const CONSOLE_TEMPLATE = buildMarketplaceTemplate({
     counts: { templates: 3, deploys: 9 }
   },
   currentVersion: buildTemplateVersion({ templateId: TEMPLATE_ID, version: 4, resources: RESOURCES }),
-  usage: { deploys: 1300, lastDeployedAt: null, stillUpAfter24h: null, forks: 0, favorites: 0 }
+  usage: { deploys: 1300, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, favorites: 0 }
 });
 const AWESOME_AKASH_TEMPLATE = mock<TemplateOutput>({
   id: "akash-network-awesome-akash-ollama",

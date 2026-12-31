@@ -80,6 +80,16 @@ describe("POST /api/auth/password-signup", () => {
     expect(sessionService.signUp).toHaveBeenCalledWith(expect.objectContaining({ referralCode: undefined }));
   });
 
+  it("hands the browser id from its cookie to signUp", async () => {
+    const { sessionService } = await callHandler({
+      body: { email: "user@example.com", password: "StrongPassword123!", termsAndConditions: true, captchaToken: "tok" },
+      signUpResult: Ok(mock<Session>()),
+      cookies: { "unleash-session-id": "browser-1" }
+    });
+
+    expect(sessionService.signUp).toHaveBeenCalledWith(expect.objectContaining({ browserId: "browser-1" }));
+  });
+
   async function callHandler(input: {
     body: object;
     signUpResult: Awaited<ReturnType<SessionService["signUp"]>>;

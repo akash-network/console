@@ -217,7 +217,11 @@ const DailyChart: FC<{ daily: DailyPoint[]; d: typeof DEPENDENCIES }> = ({ daily
   );
 };
 
-export const DayTooltip: FC<{ active?: boolean; payload?: Array<{ payload: { day: string; value: number } }>; measure: string }> = ({ active, payload, measure }) => {
+export const DayTooltip: FC<{ active?: boolean; payload?: Array<{ payload: { day: string; value: number } }>; measure: string }> = ({
+  active,
+  payload,
+  measure
+}) => {
   if (!active || !payload?.length) return null;
 
   const { day, value } = payload[0].payload;
@@ -251,7 +255,16 @@ const Funnel: FC<{ insights: TemplateInsights }> = ({ insights: { current } }) =
         current.stillRunningRate === null
           ? "Too few deployments followed for a day to tell"
           : `${formatShare(current.stillRunningRate)} of the ${current.decidedLeases} followed for a day`
-    }
+    },
+    ...(current.stillRunning7dRate === null
+      ? []
+      : [
+          {
+            label: "Still running after 7 days",
+            count: current.stillRunning7d,
+            caption: `${formatShare(current.stillRunning7dRate)} of the ${current.weekDecidedLeases} followed for a week`
+          }
+        ])
   ];
   const widest = Math.max(...steps.map(({ count }) => count), 1);
 
@@ -276,32 +289,38 @@ const Funnel: FC<{ insights: TemplateInsights }> = ({ insights: { current } }) =
   );
 };
 
-const VersionTable: FC<{ versions: TemplateInsights["versions"] }> = ({ versions }) => (
-  <Card className="rounded-xl px-5 py-4 shadow-none">
-    <h3 className={SECTION_LABEL_CLASSES}>By version, all time</h3>
-    <table className="mt-3 w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs text-muted-foreground">
-          <th className="pb-2 font-normal">Version</th>
-          <th className="pb-2 text-right font-normal">Deploys</th>
-          <th className="pb-2 text-right font-normal">Got a provider</th>
-          <th className="pb-2 text-right font-normal">Still running after 24 h</th>
-        </tr>
-      </thead>
-      <tbody>
-        {[...versions].reverse().map(version => (
-          <tr key={version.version} className="border-t border-border">
-            <td className="py-2 font-mono">v{version.version}</td>
-            <td className="py-2 text-right font-mono tabular-nums">{NUMBER_FORMAT.format(version.deploys)}</td>
-            <td className="py-2 text-right font-mono tabular-nums">{shareOrDash(version.leaseRate)}</td>
-            <td className="py-2 text-right font-mono tabular-nums">{shareOrDash(version.stillRunningRate)}</td>
+const VersionTable: FC<{ versions: TemplateInsights["versions"] }> = ({ versions }) => {
+  const showsWeek = versions.some(({ stillRunning7dRate }) => stillRunning7dRate !== null);
+
+  return (
+    <Card className="rounded-xl px-5 py-4 shadow-none">
+      <h3 className={SECTION_LABEL_CLASSES}>By version, all time</h3>
+      <table className="mt-3 w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="pb-2 font-normal">Version</th>
+            <th className="pb-2 text-right font-normal">Deploys</th>
+            <th className="pb-2 text-right font-normal">Got a provider</th>
+            <th className="pb-2 text-right font-normal">Still running after 24 h</th>
+            {showsWeek && <th className="pb-2 text-right font-normal">Still running after 7 days</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
-    <p className="mt-2 text-xs text-muted-foreground">A dash means too few deployments to tell yet.</p>
-  </Card>
-);
+        </thead>
+        <tbody>
+          {[...versions].reverse().map(version => (
+            <tr key={version.version} className="border-t border-border">
+              <td className="py-2 font-mono">v{version.version}</td>
+              <td className="py-2 text-right font-mono tabular-nums">{NUMBER_FORMAT.format(version.deploys)}</td>
+              <td className="py-2 text-right font-mono tabular-nums">{shareOrDash(version.leaseRate)}</td>
+              <td className="py-2 text-right font-mono tabular-nums">{shareOrDash(version.stillRunningRate)}</td>
+              {showsWeek && <td className="py-2 text-right font-mono tabular-nums">{shareOrDash(version.stillRunning7dRate)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted-foreground">A dash means too few deployments to tell yet.</p>
+    </Card>
+  );
+};
 
 function shareOfStepBefore(count: number, before: number): string | null {
   return before > 0 ? `${formatShare(Math.min(1, count / before))} of the step before` : null;

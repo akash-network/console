@@ -27,6 +27,15 @@ describe(NeedsFundsAlert.name, () => {
     );
   });
 
+  it("says how much of the free trial credit open deployments hold and that closing them returns it", () => {
+    setup({ variant: { name: "trial_credit_held", heldAmountUsd: 0.98 }, shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is held by your open deployments");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "They hold $0.98 of it, and what they don't spend comes back when you close them. Add credits to deploy without closing one."
+    );
+  });
+
   it("says how far the balance falls short when the amounts are known", () => {
     setup({ message: "Not enough balance", shortfall: { requiredAmountUsd: 2, availableAmountUsd: 0.5 } });
 

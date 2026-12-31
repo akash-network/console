@@ -2,6 +2,7 @@ import { MsgCreateBid as MsgCreateBidV4 } from "@akashnetwork/akash-api/akash/ma
 import { MsgCreateBid as MsgCreateBidV5 } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import type { AkashBlock } from "@akashnetwork/database/dbSchemas/akash";
 import type { Day } from "@akashnetwork/database/dbSchemas/base";
+import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
 import { subDays } from "date-fns";
 import { container } from "tsyringe";
@@ -13,11 +14,15 @@ import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
 import type { AkashBlockRepository } from "@src/block/repositories/akash-block/akash-block.repository";
 import { cacheEngine } from "@src/caching/helpers";
 import type { CreateLogger } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import type { GpuConfig } from "../../config/env.config";
 import type { DayRepository } from "../../repositories/day.repository";
 import type { GpuRepository } from "../../repositories/gpu.repository";
 import type { GpuType } from "../../types/gpu.type";
+import type { ProviderInventoryGpuNodesService } from "../provider-inventory-gpu-nodes/provider-inventory-gpu-nodes.service";
 import { GpuPriceService } from "./gpu-price.service";
 
 describe(GpuPriceService.name, () => {
@@ -30,6 +35,75 @@ describe(GpuPriceService.name, () => {
   });
 
   describe("getGpuPrices", () => {
+    it("prices the gpus from the chain database without asking provider inventory while the flag is off", async () => {
+      const { service, gpuRepository, providerInventoryGpuNodesService, delegationFeatureFlags } = setup({
+        gpusForPricing: [createGpuType({ allocatable: 10, allocated: 3 })],
+        deploymentsWithGpu: [],
+        days: []
+      });
+
+      const result = await service.getGpuPrices(false);
+
+      expect(result.availability).toEqual({ total: 10, available: 7 });
+      expect(gpuRepository.getGpusForPricing).toHaveBeenCalledOnce();
+      expect(delegationFeatureFlags.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_GPUS);
+      expect(providerInventoryGpuNodesService.getGpusForPricing).not.toHaveBeenCalled();
+    });
+
+    it("prices provider inventory's gpus against the on-chain bids while the flag is on", async () => {
+      const provider = createProvider({ allocatable: 4, allocated: 1 });
+      const bidData = createMsgCreateBidV5({ provider: provider.owner, gpuVendor: "nvidia", gpuModel: "h100", gpuRam: "80Gi", gpuInterface: "sxm" });
+      const days = [createDay()];
+      const { service, gpuRepository, providerInventoryGpuNodesService } = setup({
+        gpusForPricing: [],
+        inventoryGpusForPricing: [
+          createGpuType({ vendor: "nvidia", model: "h100", ram: "80Gi", interface: "sxm", allocatable: 4, allocated: 1, providers: [provider] })
+        ],
+        deploymentsWithGpu: [createDeploymentWithBid({ dayId: days[0].id, bidData: bidData.encoded, bidType: "/akash.market.v1beta5.MsgCreateBid" })],
+        days,
+        isProviderInventoryGpusEnabled: true
+      });
+
+      const result = await service.getGpuPrices(false);
+
+      expect(result.availability).toEqual({ total: 4, available: 3 });
+      expect(result.models).toEqual([expect.objectContaining({ vendor: "nvidia", model: "h100", price: expect.objectContaining({ currency: "USD" }) })]);
+      expect(providerInventoryGpuNodesService.getGpusForPricing).toHaveBeenCalledOnce();
+      expect(gpuRepository.getGpusForPricing).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database without caching its answer as provider inventory's", async () => {
+      const { service, providerInventoryGpuNodesService, delegationLogger } = setup({
+        gpusForPricing: [createGpuType({ allocatable: 10, allocated: 3 })],
+        inventoryGpusForPricing: [createGpuType({ allocatable: 6, allocated: 0 })],
+        deploymentsWithGpu: [],
+        days: [],
+        isProviderInventoryGpusEnabled: true
+      });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryGpuNodesService.getGpusForPricing.mockRejectedValueOnce(error);
+
+      expect((await service.getGpuPrices(false)).availability).toEqual({ total: 10, available: 7 });
+      expect((await service.getGpuPrices(false)).availability).toEqual({ total: 6, available: 6 });
+      expect(delegationLogger.warn).toHaveBeenCalledExactlyOnceWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/gpu-prices", error });
+    });
+
+    it("caches the provider inventory pricing per debug flag", async () => {
+      const { service, providerInventoryGpuNodesService } = setup({
+        gpusForPricing: [],
+        inventoryGpusForPricing: [createGpuType({ allocatable: 6, allocated: 0 })],
+        deploymentsWithGpu: [],
+        days: [],
+        isProviderInventoryGpusEnabled: true
+      });
+
+      await service.getGpuPrices(false);
+      await service.getGpuPrices(false);
+      await service.getGpuPrices(true);
+
+      expect(providerInventoryGpuNodesService.getGpusForPricing).toHaveBeenCalledTimes(2);
+    });
+
     it("returns empty availability when no GPUs available", async () => {
       const { service } = setup({
         gpusForPricing: [],
@@ -673,6 +747,8 @@ describe(GpuPriceService.name, () => {
     deploymentsWithGpu: ReturnType<typeof createDeploymentWithBid>[];
     days: ReturnType<typeof createDay>[];
     pricingBotAddress?: string;
+    inventoryGpusForPricing?: GpuType[];
+    isProviderInventoryGpusEnabled?: boolean;
   }) {
     const gpuRepository = mock<GpuRepository>();
     const deploymentRepository = mock<DeploymentRepository>();
@@ -702,9 +778,37 @@ describe(GpuPriceService.name, () => {
     );
     dayRepository.getDaysAfter.mockResolvedValue(input.days as Day[]);
 
-    const service = new GpuPriceService(gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, gpuConfig, typeRegistry, createLogger);
+    const providerInventoryGpuNodesService = mock<ProviderInventoryGpuNodesService>();
+    providerInventoryGpuNodesService.getGpusForPricing.mockResolvedValue(input.inventoryGpusForPricing ?? []);
+    const delegationFeatureFlags = mock<FeatureFlagsService>({
+      isEnabled: vi.fn(flag => flag === FeatureFlags.PROVIDER_INVENTORY_GPUS && !!input.isProviderInventoryGpusEnabled)
+    });
+    const delegationLogger = mock<LoggerService>();
 
-    return { service, gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, logger, createLogger };
+    const service = new GpuPriceService(
+      gpuRepository,
+      deploymentRepository,
+      akashBlockRepository,
+      dayRepository,
+      gpuConfig,
+      typeRegistry,
+      createLogger,
+      new ProviderInventoryDelegationService(delegationFeatureFlags, () => delegationLogger),
+      providerInventoryGpuNodesService
+    );
+
+    return {
+      service,
+      gpuRepository,
+      deploymentRepository,
+      akashBlockRepository,
+      dayRepository,
+      logger,
+      createLogger,
+      providerInventoryGpuNodesService,
+      delegationFeatureFlags,
+      delegationLogger
+    };
   }
 
   function createProvider(overrides?: Partial<GpuType["providers"][0]>) {

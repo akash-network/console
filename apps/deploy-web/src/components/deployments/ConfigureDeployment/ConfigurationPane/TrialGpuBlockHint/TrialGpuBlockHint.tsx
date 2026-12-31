@@ -6,6 +6,7 @@ import { BlockedGpuAlternatives } from "@src/components/deployments/BlockedGpuAl
 import { useServices } from "@src/context/ServicesProvider";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { hasTrialBlockedGpu, requestsAnyGpu } from "@src/utils/deploymentData/v1beta3";
+import { useUnhostableConfiguration } from "../../UnhostableConfigurationProvider/UnhostableConfigurationProvider";
 
 export const DEPENDENCIES = { BlockedGpuAlternatives, useServices, useSearchParams };
 
@@ -20,6 +21,7 @@ export const TrialGpuBlockHint: FC<Props> = ({ isGpuLocked = false, dependencies
   const services = useWatch({ control, name: "services" });
   const { publicConfig } = d.useServices();
   const searchParams = d.useSearchParams();
+  const { isUnhostable, onRequestHardware } = useUnhostableConfiguration();
 
   const isBlocked = isGpuLocked
     ? requestsAnyGpu({ services })
@@ -30,7 +32,9 @@ export const TrialGpuBlockHint: FC<Props> = ({ isGpuLocked = false, dependencies
     <d.BlockedGpuAlternatives
       templateId={searchParams?.get("templateId") ?? undefined}
       placement="configure"
+      services={services}
       {...(isGpuLocked ? { isEveryGpuLocked: true } : {})}
+      {...(isUnhostable ? { isUnhostable, onRequestHardware } : {})}
     />
   );
 };

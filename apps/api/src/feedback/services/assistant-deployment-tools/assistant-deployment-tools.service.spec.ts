@@ -59,7 +59,7 @@ describe(AssistantDeploymentToolsService.name, () => {
                 providerName: "provider.europlots.com",
                 providerAddress: lease.id.provider,
                 state: "active",
-                usdPerMonth: 438.29,
+                usdPerMonth: 431.25,
                 closedReason: "lease_closed_reason_unstable",
                 reclamation: null
               }
@@ -129,7 +129,7 @@ describe(AssistantDeploymentToolsService.name, () => {
             providerName: null,
             providerAddress: lease.id.provider,
             state: "active",
-            usdPerMonth: 438.29,
+            usdPerMonth: 431.25,
             closedReason: null,
             reclamation,
             services: [{ name: "web", available: 1, total: 1, readyReplicas: 1, uris: ["abc.provider.com"] }],
@@ -206,7 +206,7 @@ describe(AssistantDeploymentToolsService.name, () => {
             providerName: "provider.europlots.com",
             providerAddress: lease.id.provider,
             state: "closed",
-            usdPerMonth: 438.29,
+            usdPerMonth: 431.25,
             closedOn: "123",
             closedReason: "lease_closed_reason_insufficient_funds"
           }

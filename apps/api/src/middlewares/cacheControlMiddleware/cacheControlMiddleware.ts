@@ -8,6 +8,13 @@ export interface CacheConfig {
   staleWhileRevalidate?: number;
 }
 
+export type CacheControlOptions = Partial<CacheConfig>;
+
+/** Settled chain data can still be corrected by a stats rebuild or an indexer replay, so caches must re-check it within the hour. */
+export const SETTLED_CACHE: CacheConfig = { maxAge: 3_600 };
+
+export const NO_STORE_CACHE: CacheConfig = { maxAge: 0 };
+
 /**
  * Cache control middleware that sets Cache-Control headers based on route config.
  * - Preserves existing Cache-Control headers if already set
@@ -25,6 +32,11 @@ export const cacheControlMiddleware = (options?: CacheControlOptions) => async (
     return;
   }
 
+  setCacheControl(c, options);
+};
+
+/** For a handler whose policy depends on what it found; the route's middleware keeps a header set here instead of its own. */
+export function setCacheControl(c: Context, options?: CacheControlOptions): void {
   const authenticated = container.resolve(AuthService).safeCurrentUser?.userId;
   const cacheScope = authenticated ? "private" : "public";
 
@@ -39,9 +51,4 @@ export const cacheControlMiddleware = (options?: CacheControlOptions) => async (
   } else {
     c.header("Cache-Control", `${cacheScope}, no-store`);
   }
-};
-
-export interface CacheControlOptions {
-  maxAge?: number;
-  staleWhileRevalidate?: number;
 }

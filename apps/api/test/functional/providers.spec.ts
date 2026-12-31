@@ -5,11 +5,14 @@ import map from "lodash/map";
 import nock from "nock";
 import type { CreationAttributes } from "sequelize";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cacheEngine } from "@src/caching/helpers";
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { AUDITOR, TRIAL_ATTRIBUTE } from "@src/deployment/config/provider.config";
 import type { ProviderListResponse, ProviderLocationsResponse, ProviderResponse, ProviderSearchResponse } from "@src/provider/http-schemas/provider.schema";
+import type { ProviderVersionsResponse } from "@src/provider/http-schemas/provider-versions.schema";
 import { PROVIDER_CONFIG } from "@src/provider/providers/config.provider";
 import { app, initDb } from "@src/rest-app";
 
@@ -29,6 +32,8 @@ import {
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { createLeaseGpuReading } from "@test/seeders/lease-gpu-reading.seeder";
+import { createProviderState, createProviderUptimeDetail } from "@test/seeders/provider-state.seeder";
+import { interceptProviderInventoryProviders, interceptProviderInventoryProvidersFailure } from "@test/services/provider-inventory-providers-intercept";
 
 describe("Providers", () => {
   let providers: Provider[];
@@ -100,7 +105,12 @@ describe("Providers", () => {
     cacheEngine.clearAllKeyInCache();
   });
 
+  beforeEach(() => {
+    enableFlags([]);
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     nock.cleanAll();
   });
 
@@ -610,6 +620,208 @@ describe("Providers", () => {
       });
     });
   });
+
+  describe("while provider inventory serves the off-chain provider fields", () => {
+    it("lists providers with their status, versions, location, uptime and capacity from provider inventory", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+
+      const response = await app.request("/v1/providers");
+
+      const data = (await response.json()) as ProviderListResponse;
+      expect(response.status).toBe(200);
+      expect(data.find(({ owner }) => owner === provider.owner)).toMatchObject({
+        owner: provider.owner,
+        name: "inventory-tracked.example.com",
+        hostUri: provider.hostUri,
+        isOnline: true,
+        lastCheckDate: "2026-12-20T10:00:00.000Z",
+        lastOnlineDate: "2026-12-20T10:00:00.000Z",
+        cosmosSdkVersion: "0.47.0",
+        akashVersion: "0.8.1",
+        isValidVersion: true,
+        ipRegion: "Ontario",
+        ipRegionCode: "ON",
+        ipCountry: "Canada",
+        ipCountryCode: "CA",
+        ipLat: "43.6532",
+        ipLon: "-79.3832",
+        uptime1d: 1,
+        uptime7d: 0.99,
+        uptime30d: null,
+        leaseCount: 12,
+        deploymentCount: 9,
+        stats: {
+          cpu: { active: 1000, pending: 0, available: 3000, total: 4000 },
+          gpu: { active: 2, pending: 1, available: 5, total: 8 },
+          memory: { active: 100, pending: 200, available: 300, total: 600 },
+          storage: {
+            ephemeral: { active: 10, pending: 0, available: 90, total: 100 },
+            persistent: { active: 0, pending: 0, available: 50, total: 50 },
+            total: { active: 10, pending: 0, available: 140, total: 150 }
+          }
+        },
+        gpuModels: [{ vendor: "nvidia", model: "h100", ram: "80Gi", interface: "sxm5" }],
+        cpuProfile: "uniform",
+        cpuModels: [expect.objectContaining({ vendor: "AMD", model: "EPYC 7763", threads: 128, nodeCount: 1 })]
+      });
+    });
+
+    it("lists the providers matching the addresses filter with their off-chain fields from provider inventory", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+
+      const response = await app.request(`/v1/providers?addresses=${provider.owner}`);
+
+      const data = (await response.json()) as ProviderListResponse;
+      expect(response.status).toBe(200);
+      expect(data).toEqual([expect.objectContaining({ owner: provider.owner, isOnline: true, leaseCount: 12, uptime7d: 0.99 })]);
+    });
+
+    it("searches providers by their online status in provider inventory", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+      const untracked = await createProvider({ isOnline: true });
+
+      const response = await app.request(`/v1/provider-search?addresses=${provider.owner},${untracked.owner}&online=true`);
+
+      const { data } = (await response.json()) as ProviderSearchResponse;
+      expect(response.status).toBe(200);
+      expect(map(data.providers, "owner")).toEqual([provider.owner]);
+    });
+
+    it("locates the providers provider inventory reports online", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+
+      const response = await app.request("/v1/provider-locations");
+
+      const { data } = (await response.json()) as ProviderLocationsResponse;
+      expect(response.status).toBe(200);
+      expect(data.find(({ owner }) => owner === provider.owner)).toMatchObject({
+        ipRegion: "Ontario",
+        ipCountryCode: "CA",
+        ipLat: "43.6532",
+        ipLon: "-79.3832",
+        uptime30d: null,
+        gpuModels: ["h100"]
+      });
+    });
+
+    it("answers a provider's detail with its 24-hour timeline and node architectures from provider inventory", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+
+      const response = await app.request(`/v1/providers/${provider.owner}`);
+
+      const data = (await response.json()) as ProviderResponse;
+      expect(response.status).toBe(200);
+      expect(data).toMatchObject({
+        owner: provider.owner,
+        isOnline: true,
+        leaseCount: 12,
+        uptime7d: 0.99,
+        reportedCpuArchs: ["amd64"],
+        uptime: [
+          { id: "2026-12-20T09:45:00.000Z", isOnline: false, checkDate: "2026-12-20T09:45:00.000Z" },
+          { id: "2026-12-20T10:00:00.000Z", isOnline: true, checkDate: "2026-12-20T10:00:00.000Z" }
+        ]
+      });
+    });
+
+    it("groups the hosts provider inventory saw online by akash version", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { provider } = await createProviderTrackedByInventory();
+
+      const response = await app.request("/v1/provider-versions");
+
+      const data = (await response.json()) as ProviderVersionsResponse;
+      expect(response.status).toBe(200);
+      expect(data).toEqual({ "0.8.1": { version: "0.8.1", count: 1, ratio: 1, providers: [provider.hostUri] } });
+    });
+
+    it("falls back to the chain database's indexer columns when provider inventory fails", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const provider = await createProvider({ isOnline: false, uptime7d: 0.5 });
+      interceptProviderInventoryProvidersFailure();
+
+      const [list, detail] = await Promise.all([app.request(`/v1/providers?addresses=${provider.owner}`), app.request(`/v1/providers/${provider.owner}`)]);
+
+      expect(list.status).toBe(200);
+      expect(((await list.json()) as ProviderListResponse)[0]).toMatchObject({ owner: provider.owner, isOnline: false, uptime7d: 0.5 });
+      expect(detail.status).toBe(200);
+      expect((await detail.json()) as ProviderResponse).toMatchObject({ owner: provider.owner, isOnline: false, uptime7d: 0.5 });
+    });
+
+    it("never asks provider inventory while the flag is off", async () => {
+      const { provider, requests } = await createProviderTrackedByInventory();
+
+      const responses = await Promise.all([
+        app.request("/v1/providers"),
+        app.request(`/v1/providers/${provider.owner}`),
+        app.request("/v1/provider-locations"),
+        app.request("/v1/provider-versions")
+      ]);
+
+      expect(responses.map(response => response.status)).toEqual([200, 200, 200, 200]);
+      expect(requests).toEqual([]);
+    });
+
+    async function createProviderTrackedByInventory() {
+      const provider = await createProvider({
+        hostUri: "https://inventory-tracked.example.com:8443",
+        isOnline: false,
+        cosmosSdkVersion: "v0.44.0",
+        uptime7d: 0.1
+      });
+      const state = createProviderState({
+        owner: provider.owner,
+        hostUri: provider.hostUri,
+        isOnline: true,
+        lastSeenAt: "2026-12-20T10:00:00.000Z",
+        akashVersion: "0.8.1",
+        cosmosSdkVersion: "0.47.0",
+        ipRegion: "Ontario",
+        ipRegionCode: "ON",
+        ipCountry: "Canada",
+        ipCountryCode: "CA",
+        ipLat: 43.6532,
+        ipLon: -79.3832,
+        leaseCount: 12,
+        deploymentCount: 9,
+        stats: {
+          cpu: { active: 1000, pending: 0, available: 3000 },
+          gpu: { active: 2, pending: 1, available: 5 },
+          memory: { active: 100, pending: 200, available: 300 },
+          ephemeralStorage: { active: 10, pending: 0, available: 90 },
+          persistentStorage: { active: 0, pending: 0, available: 50 }
+        },
+        nodes: [
+          {
+            gpus: [{ vendor: "nvidia", name: "h100", interface: "sxm5", memorySize: "80Gi" }],
+            cpus: [{ vendor: "AuthenticAMD", model: "AMD EPYC 7763 64-Core Processor", vcores: 128, arch: "x86_64" }]
+          }
+        ]
+      });
+      const uptime = createProviderUptimeDetail({
+        owner: provider.owner,
+        uptime1d: 1,
+        uptime7d: 0.99,
+        uptime30d: 0,
+        timeline: [
+          { checkDate: "2026-12-20T09:45:00.000Z", isOnline: false },
+          { checkDate: "2026-12-20T10:00:00.000Z", isOnline: true }
+        ]
+      });
+      const { requests } = interceptProviderInventoryProviders({ states: [state], uptimes: [uptime] });
+
+      return { provider, requests };
+    }
+  });
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 
   async function createProviderWithNodes(nodes: { vendor: string; model: string; vcores: number }[][]) {
     const provider = await createProvider();

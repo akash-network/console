@@ -13,6 +13,7 @@ import { useActiveOrganization } from "@src/context/OrganizationProvider/Organiz
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useHeldTrialCredit } from "@src/hooks/useHeldTrialCredit/useHeldTrialCredit";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
@@ -24,6 +25,7 @@ import { parseBidId } from "@src/utils/bids/bidId";
 import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
 import { severalRegionPicksOf } from "@src/utils/sdl/placementRegions";
 import { resolveSdlSecrets, secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
+import { isVmImage } from "@src/utils/sdl/vmImages";
 import { usePublishConfigureForm } from "../assistantConfigureForm/usePublishConfigureForm";
 import type { InitialState } from "../configureFormState/configureFormState";
 import { draftableSdlOf, getInitialState, regenerateSdl, sdlOfImportedState } from "../configureFormState/configureFormState";
@@ -36,6 +38,7 @@ import { InheritedSecretsProvider } from "../InheritedSecretsProvider/InheritedS
 import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
 import type { NeedsFundsVariant } from "../needsFundsVariant/needsFundsVariant";
 import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "../needsFundsVariant/needsFundsVariant";
+import { OpeningBalanceNotice } from "../OpeningBalanceNotice/OpeningBalanceNotice";
 import { PlacementManagerProvider } from "../PlacementManagerProvider/PlacementManagerProvider";
 import { ReviewAndDeployModal } from "../ReviewAndDeployModal/ReviewAndDeployModal";
 import type { FundingImpactState } from "../ReviewAndDeployModal/useFundingImpact";
@@ -48,11 +51,13 @@ import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow, FlowError, FlowErrorKind } from "../useDeploymentFlow/useDeploymentFlow";
 import { useDeploymentName } from "../useDeploymentName/useDeploymentName";
 import { useForceSshForVmServices } from "../useForceSshForVmServices/useForceSshForVmServices";
+import { useRecommendedProviders } from "../useRecommendedProviders/useRecommendedProviders";
 import { useResumeAfterCredits } from "../useResumeAfterCredits/useResumeAfterCredits";
 import { useSyncLogCollectors } from "../useSyncLogCollectors/useSyncLogCollectors";
 
 export const DEPENDENCIES = {
   NeedsFundsAlert,
+  OpeningBalanceNotice,
   ProjectBudgetRefusal,
   Layout,
   NextSeo,
@@ -64,6 +69,7 @@ export const DEPENDENCIES = {
   useConfigureDraft,
   useDeploymentName,
   usePlacementsWithBids,
+  useRecommendedProviders,
   useServices,
   useSnackbar,
   useActiveOrganization,
@@ -71,6 +77,7 @@ export const DEPENDENCIES = {
   useAddCredits,
   useWallet,
   useWalletBalance,
+  useHeldTrialCredit,
   useDeploymentFundingConfigQuery,
   Snackbar
 };
@@ -134,6 +141,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const selectedPlacement = resolveSelectedPlacement(services, placements, selectedServiceId || lastSelectedServiceId.current);
   const lastSelectedPlacementId = useRef(selectedPlacement.id);
   const isDeploymentCreated = !!flow.dseq;
+  const isContainerVm = (services ?? []).some(service => isVmImage(service?.image ?? ""));
   const variablesBlockedReason = useMemo(
     () => blockedReasonOf({ services }, askedValues, { isDeploymentCreated }),
     [services, askedValues, isDeploymentCreated]
@@ -225,6 +233,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const lastToastedFlowError = useRef<typeof flow.error>(undefined);
   const hasAutoFocusedFirstBids = useRef(false);
   const hasSelectedRecommendedBids = useRef(false);
+  const { rememberUserPick } = d.useRecommendedProviders({ flow, sdl: liveSdl, placements, isPaused: isReviewOpen });
 
   useEffect(
     function toastDeployFailure() {
@@ -256,11 +265,12 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const { isTrialing } = d.useWallet();
   const deployBalanceUsd = d.useWalletBalance().balance?.totalDeploymentGrantsUSD;
   const minimumDepositUsd = d.useDeploymentFundingConfigQuery().data?.defaultDepositUsd;
+  const heldTrialCreditUsd = d.useHeldTrialCredit();
   const [fundsRefusal, setFundsRefusal] = useState<FundsRefusal>();
   const refusedForFunds = isRefusedForFunds ? flow.error : undefined;
   const refusal: ShownFundsRefusal | undefined = refusedForFunds && {
     error: refusedForFunds,
-    variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd })
+    variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd })
   };
   const heldForCredit =
     refusal && isHeldForTrialCredit({ variant: refusal.variant, shortfall: refusal.error.shortfall, balanceUsd: deployBalanceUsd }) ? refusal : undefined;
@@ -287,7 +297,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
           analyticsService.track("configure_needs_funds_shown", {
             category: "deployments",
             context: NEEDS_FUNDS_CONTEXT,
-            variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd }).name,
+            variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd, heldTrialCreditUsd }).name,
             ...shortfallPropertiesOf(flow.error)
           });
         } else if (flow.error.kind === "budget-exceeded") {
@@ -329,6 +339,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
       isTrialing,
       deployBalanceUsd,
       minimumDepositUsd,
+      heldTrialCreditUsd,
       d
     ]
   );
@@ -421,6 +432,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
    * Deploy button. Picking the selected provider again only advances, which reopens a dismissed review.
    */
   function selectProviderAndAdvance(placementId: string, bidId: string) {
+    rememberUserPick(placementId);
     if (flow.selections[placementId] !== bidId) {
       flow.actions.selectProvider(placementId, bidId);
     }
@@ -442,6 +454,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     analyticsService.track("review_deploy_opened", {
       category: "deployments",
       dseq: flow.dseq,
+      isContainerVm,
       placementCount: placements.length,
       selectionCount: Object.keys(selections).length
     });
@@ -449,13 +462,15 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     setReviewOpen(true);
   }
 
-  function closeReview(fundingState: FundingImpactState | null) {
+  function closeReview(fundingState: FundingImpactState | null, { needsCreditsForGpu }: { needsCreditsForGpu: boolean }) {
     analyticsService.track("review_deploy_dismissed", {
       category: "deployments",
       dseq: flow.dseq,
+      isContainerVm,
       isTrialing,
       fundingState,
       fitsAvailableCredit: fundingState === null ? null : fundingState !== "not-enough-available",
+      needsCreditsForGpu,
       secondsOpen: reviewOpenedAt.current === null ? null : Math.round((Date.now() - reviewOpenedAt.current) / 1000)
     });
     setReviewOpen(false);
@@ -464,6 +479,14 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   function deployFormValues() {
     const values = form.getValues();
     if (blockedReasonOf(values, askedValues, { isDeploymentCreated })) {
+      analyticsService.track("deploy_failed", {
+        category: "deployments",
+        stage: "blocked_variables",
+        dseq: flow.dseq,
+        isAutoDeploy: false,
+        isContainerVm,
+        inBackground: true
+      });
       revealVariableIssues();
       return;
     }
@@ -497,6 +520,8 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     analyticsService.track("configure_reset_confirmed", { category: "deployments" });
     applyImportedState(withUnsetYesNoAnswered(getInitialState(startingSdl, intent), askedValues));
   }, [analyticsService, applyImportedState, startingSdl, intent, askedValues]);
+  /** A deployment holds its own deposit until its close lands, so only a setup without one can be short of it. */
+  const isBeforeDeposit = !flow.dseq && !flow.pendingClose && (flow.phase === "configuring" || flow.phase === "error");
   /** The review stays up, its deploy pending, until the api has the deploy, and comes back once that takes too long, which also keeps Edit and Leave out of reach. */
   const isHandingOffDeploy = flow.phase === "deploying" && (!flow.showsDeployProgress || flow.isDeployTakingLong);
   const variablesCard = templateSource && (
@@ -519,6 +544,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
             <div className="relative flex min-h-0 flex-1 flex-col">
               {importChanges.length > 0 && <d.SdlImportChangesBanner changes={importChanges} onDismiss={() => setImportChanges([])} />}
               <d.ConfigureDeployTargetChip />
+              {isBeforeDeposit && !shownFundsRefusal && !intent.reservationId && <d.OpeningBalanceNotice />}
               {shownFundsRefusal && (
                 <div className="px-4 pt-4 sm:px-6">
                   <d.NeedsFundsAlert
@@ -567,6 +593,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
               open={isReviewOpen || isHandingOffDeploy}
               isDeploying={isHandingOffDeploy}
               isDeployTakingLong={flow.isDeployTakingLong}
+              continuesWithoutPage={flow.isLeaseInFlight && !flow.isManifestOwedByPage}
               dseq={flow.dseq}
               placements={placements}
               selections={flow.selections}
@@ -574,7 +601,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
               onRuntimeLimitHoursChange={setRuntimeLimitHours}
               onBack={closeReview}
               onConfirm={() => {
-                analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq });
+                analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq, isContainerVm });
                 setReviewOpen(false);
                 deployFormValues();
               }}

@@ -24,10 +24,11 @@ export const DEPENDENCIES = {
 export interface DeploymentDangerZoneProps {
   deployment: DeploymentDto;
   onClosed: () => void;
+  reservedGpus?: string;
   dependencies?: typeof DEPENDENCIES;
 }
 
-export const DeploymentDangerZone: FC<DeploymentDangerZoneProps> = ({ deployment, onClosed, dependencies: d = DEPENDENCIES }) => {
+export const DeploymentDangerZone: FC<DeploymentDangerZoneProps> = ({ deployment, onClosed, reservedGpus, dependencies: d = DEPENDENCIES }) => {
   const { analyticsService } = d.useServices();
   const { confirmCloseDeployment, recordCloseReason } = d.useCloseDeploymentConfirm();
   const name = d.useResolvedDeploymentName(deployment.dseq);
@@ -63,7 +64,9 @@ export const DeploymentDangerZone: FC<DeploymentDangerZoneProps> = ({ deployment
         <p className="text-[13px] leading-normal text-muted-foreground">
           {isClosingInBackground
             ? "This deployment is closing. You'll get a notification when it's done."
-            : "Stop all services and permanently tear down this deployment. This action can't be undone."}
+            : reservedGpus
+              ? `Closing it gives its ${reservedGpus} back to your reservation right away.`
+              : "Stop all services and permanently tear down this deployment. This action can't be undone."}
         </p>
       </div>
       <d.AccountMutationGate>

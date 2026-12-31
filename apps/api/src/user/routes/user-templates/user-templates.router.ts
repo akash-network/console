@@ -4,6 +4,8 @@ import { container } from "tsyringe";
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER_OR_API_KEY, SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";
+import { SDL_MAX_LENGTH } from "@src/deployment/config/sdl.config";
+import { MAX_TEMPLATE_README_LENGTH } from "@src/template-marketplace/lib/template-catalog/template-catalog";
 import { UserTemplatesController } from "@src/user/controllers/user-templates/user-templates.controller";
 
 export const userTemplatesRouter = new OpenApiHonoHandler();
@@ -52,7 +54,7 @@ const saveTemplateRoute = createRoute({
         "application/json": {
           schema: z.object({
             id: z.guid().optional(),
-            sdl: z.string(),
+            sdl: z.string().max(SDL_MAX_LENGTH),
             title: z.string().max(255),
             cpu: ResourceQuantitySchema,
             ram: ResourceQuantitySchema,
@@ -79,7 +81,8 @@ const saveTemplateRoute = createRoute({
       description: "Unauthorized"
     },
     403: {
-      description: "Not allowed to change templates in this project"
+      description:
+        "Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
     },
     404: {
       description: "Project not found"
@@ -89,8 +92,7 @@ const saveTemplateRoute = createRoute({
         "With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (`template_publish_gate_required`)"
     },
     429: {
-      description:
-        "With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
+      description: "The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
     }
   }
 });
@@ -113,7 +115,7 @@ const saveTemplateDescRoute = createRoute({
         "application/json": {
           schema: z.object({
             id: z.guid(),
-            description: z.string()
+            description: z.string().max(MAX_TEMPLATE_README_LENGTH)
           })
         }
       }

@@ -18,7 +18,7 @@ import {
   TabsTrigger
 } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { ArrowRight, ChevronRight, Flag, GitFork, RefreshCw, Share2, SlidersHorizontal, Star, Users } from "lucide-react";
+import { ArrowRight, BadgeCheck, ChevronRight, Flag, GitFork, RefreshCw, Share2, SlidersHorizontal, Star, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { NextSeo } from "next-seo";
@@ -26,7 +26,6 @@ import { useSnackbar } from "notistack";
 
 import Layout from "@src/components/layout/Layout";
 import { NotFoundPage } from "@src/components/shared/NotFoundPage/NotFoundPage";
-import { OfficialBadge } from "@src/components/templates/communityGallery/GalleryEntryCard/GalleryEntryCard";
 import { formatTimeSince } from "@src/components/templates/marketplaceDates/marketplaceDates";
 import { buildTemplateSeo } from "@src/components/templates/marketplaceSeo/marketplaceSeo";
 import { DEPLOY_BADGE_SOURCE, isDeployBadgeArrival, TEMPLATE_ARRIVAL_SOURCE_PARAM } from "@src/components/templates/publishing/deployBadge";
@@ -457,6 +456,13 @@ const VersionPicker: FC<{
   </Select>
 );
 
+const OfficialBadge: FC = () => (
+  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-600/25 bg-blue-600/10 px-2 py-0.5 font-mono text-[11.5px] font-medium text-blue-600 dark:text-blue-400">
+    <BadgeCheck className="h-3 w-3" aria-hidden="true" />
+    Official
+  </span>
+);
+
 const CommunityBadge: FC = () => (
   <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2 py-0.5 font-mono text-[11.5px] font-medium text-muted-foreground">
     <Users className="h-3 w-3" aria-hidden="true" />
@@ -472,6 +478,7 @@ function describeUsage(usage: MarketplaceTemplate["usage"], readAt: number): str
   const parts: string[] = [];
   if (usage.deploys > 0) parts.push(`${NUMBER_FORMAT.format(usage.deploys)} ${usage.deploys === 1 ? "deploy" : "deploys"}`);
   if (usage.stillUpAfter24h !== null) parts.push(`${Math.round(usage.stillUpAfter24h * 100)}% still up after 24 h`);
+  if (usage.stillUpAfter7d !== null) parts.push(`${Math.round(usage.stillUpAfter7d * 100)}% still up after 7 days`);
   if (usage.lastDeployedAt) parts.push(`Last deployed ${formatTimeSince(usage.lastDeployedAt, readAt)}`);
   if (usage.forks > 0) parts.push(`${NUMBER_FORMAT.format(usage.forks)} ${usage.forks === 1 ? "fork" : "forks"}`);
   if (usage.favorites > 0) parts.push(`${NUMBER_FORMAT.format(usage.favorites)} ${usage.favorites === 1 ? "favorite" : "favorites"}`);

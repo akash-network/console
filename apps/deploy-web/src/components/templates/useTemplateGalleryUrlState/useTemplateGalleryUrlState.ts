@@ -18,9 +18,12 @@ export interface GalleryUrlState {
   search: string;
   source: GallerySource;
   sort: GallerySort;
+  /** The reservation a deploy from this gallery asks for; it comes from the link and is carried along, never changed here. */
+  reservation?: string;
 }
 
-const toGalleryUrl = (state: GalleryUrlState) => UrlService.templates(state.category, state.search, { source: state.source, sort: state.sort });
+const toGalleryUrl = (state: GalleryUrlState) =>
+  UrlService.templates(state.category, state.search, { source: state.source, sort: state.sort, reservation: state.reservation });
 
 /**
  * Keeps the gallery's category, search, source and sort in the link, and follows the link when something else changes it, such as the Templates nav entry.
@@ -33,6 +36,7 @@ export function useTemplateGalleryUrlState(dependencies: typeof DEPENDENCIES = D
   const urlSearch = searchParams?.get("search") ?? "";
   const urlSource = GALLERY_SOURCES.find(source => source === searchParams?.get("source")) ?? DEFAULT_GALLERY_SOURCE;
   const urlSort = GALLERY_SORTS.find(sort => sort === searchParams?.get("sort")) ?? DEFAULT_GALLERY_SORT;
+  const reservation = searchParams?.get("reservation") || undefined;
   const [state, setState] = useState<GalleryUrlState>({ category: urlCategory, search: urlSearch, source: urlSource, sort: urlSort });
   const lastSeenUrl = useRef<GalleryUrlState>({ category: urlCategory, search: urlSearch, source: urlSource, sort: urlSort });
   /** The page's own writes the link has yet to show, oldest first; a write back to the link it is on never shows as a change, so it replaces this queue instead of joining it. */
@@ -44,9 +48,9 @@ export function useTemplateGalleryUrlState(dependencies: typeof DEPENDENCIES = D
       if (isLinkAlreadyThere && unsettledWrites.current.length === 0) return;
 
       unsettledWrites.current = isLinkAlreadyThere ? [] : [...unsettledWrites.current, next];
-      router.replace(toUrl(next));
+      router.replace(toUrl({ ...next, reservation }));
     },
-    [router, toUrl]
+    [router, toUrl, reservation]
   );
   const writeUrlLater = useMemo(() => debounce(writeUrl, SEARCH_URL_DELAY_MS), [writeUrl]);
 
@@ -96,7 +100,7 @@ export function useTemplateGalleryUrlState(dependencies: typeof DEPENDENCIES = D
 
   const clearSearch = () => writeNow({ search: "" });
 
-  return { ...state, selectCategory, selectSource, selectSort, changeSearch, clearSearch };
+  return { ...state, reservation, selectCategory, selectSource, selectSort, changeSearch, clearSearch };
 }
 
 function isSameUrlState(a: GalleryUrlState, b: GalleryUrlState): boolean {

@@ -9,6 +9,7 @@ import type { Payer } from "@src/billing/services/payer/payer";
 import { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { type CreateLogger, LOGGER_FACTORY, TxService } from "@src/core";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
+import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 
 interface CouponRedemption {
   amountAdded: number;
@@ -27,6 +28,7 @@ export class CouponRedemptionService {
     private readonly stripeTransactionRepository: StripeTransactionRepository,
     private readonly txService: TxService,
     private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.loggerService = createLogger({ context: CouponRedemptionService.name });
@@ -42,7 +44,7 @@ export class CouponRedemptionService {
   }
 
   async redeemCoupon(payer: Payer, code: string): Promise<CouponRedemption> {
-    await this.accountStatusGuard.assertMaySpend(payer.user);
+    await this.accountStatusGuard.assertMaySpend(await this.sanctionedRegionScreeningService.screen(payer.user, "checkout"));
 
     const promotionCode = await this.findPromotionCodeByCode(code);
 

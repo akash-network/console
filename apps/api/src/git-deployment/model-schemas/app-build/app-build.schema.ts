@@ -33,6 +33,8 @@ export const AppBuilds = pgTable(
     buildRef: varchar("build_ref", { length: 100 }),
     /** SHA-256 of the token the build reports with, so a database read never yields a usable token. */
     reportTokenHash: varchar("report_token_hash", { length: 64 }),
+    /** SHA-256 of the secret the build exchanges for registry tokens, kept like the report token's. */
+    registrySecretHash: varchar("registry_secret_hash", { length: 64 }),
     logs: text("logs").notNull().default(""),
     /** Counts the bytes the build sent rather than the text stored, so a chunk the build sends twice is recognised whatever was stripped from it. */
     logsReceivedBytes: integer("logs_received_bytes").notNull().default(0),

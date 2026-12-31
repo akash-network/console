@@ -516,6 +516,22 @@ describe(ConfigureDeploymentForm.name, () => {
       expect(DeployProgressOverlay).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { case: "goes on without the page once its lease was sent", isLeaseInFlight: true, isManifestOwedByPage: false, continuesWithoutPage: true },
+      { case: "needs the page before its lease is sent", isLeaseInFlight: false, isManifestOwedByPage: false, continuesWithoutPage: false },
+      { case: "needs the page while only the page can send the manifest", isLeaseInFlight: true, isManifestOwedByPage: true, continuesWithoutPage: false }
+    ])("tells the review that a deploy taking long $case", ({ isLeaseInFlight, isManifestOwedByPage, continuesWithoutPage }) => {
+      const { ReviewAndDeployModal } = setup({
+        initialSdl: undefined,
+        phase: "deploying",
+        isDeployTakingLong: true,
+        isLeaseInFlight,
+        isManifestOwedByPage
+      });
+
+      expect(ReviewAndDeployModal).toHaveBeenLastCalledWith(expect.objectContaining({ continuesWithoutPage }), expect.anything());
+    });
+
     it("sends the deploy again from the form values when the user retries a deploy taking long", async () => {
       const { flow, analyticsService, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
 
@@ -664,6 +680,42 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  describe("opening balance notice", () => {
+    it("is on the page as soon as the setup opens", () => {
+      setup({ initialSdl: undefined });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("stays on the page when bids could not be requested for another reason than funds", () => {
+      setup({ initialSdl: undefined, phase: "error", flowError: { message: "Invalid SDL", kind: "create" } });
+
+      expect(screen.getByTestId("opening-balance-notice")).toBeInTheDocument();
+    });
+
+    it("gives way to the refusal, so the same shortfall is never told twice", () => {
+      setup({
+        initialSdl: undefined,
+        phase: "error",
+        flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } }
+      });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Add credits to deploy");
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { moment: "bids are being requested", input: { phase: "creating" } },
+      { moment: "the deployment exists, since its deposit is already paid", input: { phase: "error", dseq: "123" } },
+      { moment: "a cancelled deployment is still returning its deposit", input: { pendingClose: { dseq: "123", failed: false } } },
+      { moment: "the deploy is paid by a reservation's wallet", input: { reservationId: "res-1" } }
+    ] as const)("is left out while $moment", ({ input }) => {
+      setup({ initialSdl: undefined, ...input });
+
+      expect(screen.queryByTestId("opening-balance-notice")).not.toBeInTheDocument();
+    });
+  });
+
   it("explains the refusal with the api's reason when it reports no amounts, so a trial gpu refusal reads correctly too", () => {
     const message = "GPU interconnect not available on free trial: Add funds to unlock GPU interconnect";
     const { analyticsService } = setup({
@@ -681,6 +733,20 @@ describe(ConfigureDeploymentForm.name, () => {
       context: "configure_quotes_needs_funds",
       variant: "not_enough_balance"
     });
+  });
+
+  it("tells a trial whose credit is held by its open deployments so, rather than that it is used up", () => {
+    const { analyticsService } = setup({
+      initialSdl: undefined,
+      phase: "error",
+      flowError: { message: "Not enough balance", kind: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0 } },
+      isTrialing: true,
+      minimumDepositUsd: 0.5,
+      heldTrialCreditUsd: 0.98
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is held by your open deployments");
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", expect.objectContaining({ variant: "trial_credit_held" }));
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -1246,12 +1312,29 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
+  it("remembers that the user picked a provider for the placement, so none is recommended over it", async () => {
+    const { rememberUserPick } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+
+    expect(rememberUserPick).toHaveBeenCalledWith(screen.getByTestId("focused-placement").textContent);
+  });
+
+  it("holds recommendations back while the review is open", async () => {
+    const { useRecommendedProviders, flow } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
+    expect(useRecommendedProviders).toHaveBeenLastCalledWith(expect.objectContaining({ flow, isPaused: false }));
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+
+    expect(useRecommendedProviders).toHaveBeenLastCalledWith(expect.objectContaining({ flow, isPaused: true }));
+  });
+
   it("tracks the review modal opening from the workspace deploy action", () => {
     const { ConfigureWorkspace, analyticsService } = setup({ initialSdl: VALID_SDL });
 
     act(() => lastWorkspaceProps(ConfigureWorkspace).onDeploy());
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ category: "deployments", isContainerVm: false }));
   });
 
   it("reports the completed selection count when the modal auto-opens after the last provider is picked", async () => {
@@ -1268,8 +1351,37 @@ describe(ConfigureDeploymentForm.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ category: "deployments", isContainerVm: false }));
     expect(flow.actions.deploy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ secrets: {} }));
+  });
+
+  it("tags the review of a deployment that runs a container VM from opening to confirmation", async () => {
+    const { analyticsService } = setup({ initialSdl: VM_SDL_WITHOUT_KEY, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ isContainerVm: true }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ isContainerVm: true }));
+  });
+
+  it("tags the review of a deployment where only one of its services runs a container VM", () => {
+    const { ConfigureWorkspace, analyticsService } = setup({
+      initialSdl: TWO_SERVICE_SDL.replace("image: node:18", "image: ghcr.io/akash-network/ubuntu-2404-ssh:2")
+    });
+
+    act(() => lastWorkspaceProps(ConfigureWorkspace).onDeploy());
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ isContainerVm: true }));
+  });
+
+  it("tags the dismissed review of a deployment that runs a container VM", async () => {
+    const { analyticsService } = setup({ initialSdl: VM_SDL_WITHOUT_KEY, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ isContainerVm: true }));
   });
 
   it("hands the typed secret values to the deploy", async () => {
@@ -1301,7 +1413,7 @@ describe(ConfigureDeploymentForm.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ category: "deployments", isContainerVm: false }));
   });
 
   it("records a dismissal with the trial, whether the deployment fits the credit, and how long the review was open", async () => {
@@ -1342,6 +1454,15 @@ describe(ConfigureDeploymentForm.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
 
     expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ fundingState: null, fitsAvailableCredit: null }));
+  });
+
+  it.each([true, false])("records whether the dismissed review asked for credits to run a GPU as %s", async reviewNeedsCreditsForGpu => {
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace, reviewNeedsCreditsForGpu });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ needsCreditsForGpu: reviewNeedsCreditsForGpu }));
   });
 
   it("seeds an ssh-ready vm service on a vm entry with no carried-in SDL", () => {
@@ -1466,7 +1587,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it.each(["confirm and deploy", "retry"])("blocks a deploy sent from the review with %s once a required variable is cleared", async action => {
-      const { flow } = setup({
+      const { flow, analyticsService } = setup({
         initialSdl: FILLED_TEMPLATE_SDL,
         templateSource: templateSourceOf(),
         Workspace: TemplateProbeWorkspace,
@@ -1479,6 +1600,14 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: action }));
 
       expect(flow.actions.deploy).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", {
+        category: "deployments",
+        stage: "blocked_variables",
+        dseq: "42",
+        isAutoDeploy: false,
+        isContainerVm: false,
+        inBackground: true
+      });
       expect(screen.getByText("Enter a value for Admin email to continue.")).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Admin email" })).toHaveFocus();
     });
@@ -1847,6 +1976,8 @@ describe(ConfigureDeploymentForm.name, () => {
     isDeployedInBackground?: boolean;
     showsDeployProgress?: boolean;
     isDeployTakingLong?: boolean;
+    isLeaseInFlight?: boolean;
+    isManifestOwedByPage?: boolean;
     flowError?: FlowError;
     noBidsReceived?: boolean;
     vm?: boolean;
@@ -1864,9 +1995,12 @@ describe(ConfigureDeploymentForm.name, () => {
     isTrialing?: boolean;
     deployBalanceUsd?: number;
     minimumDepositUsd?: number;
+    heldTrialCreditUsd?: number;
     reviewFundingState?: FundingImpactState;
+    reviewNeedsCreditsForGpu?: boolean;
     templateSource?: TemplateSource;
     dseq?: string;
+    reservationId?: string;
   }) {
     const ConfigureWorkspace = vi.fn(input.Workspace ?? (() => <div data-testid="workspace-mock" />));
     const enqueueSnackbar = vi.fn();
@@ -1883,14 +2017,17 @@ describe(ConfigureDeploymentForm.name, () => {
     const ReviewAndDeployModal = vi.fn(
       (props: {
         open: boolean;
-        onBack: (fundingState: FundingImpactState | null) => void;
+        onBack: (fundingState: FundingImpactState | null, shown: { needsCreditsForGpu: boolean }) => void;
         onConfirm: () => void;
         onRetryDeploy: () => void;
         onBackToBids: () => void;
       }) =>
         props.open ? (
           <div>
-            <button type="button" onClick={() => props.onBack(input.reviewFundingState ?? null)}>
+            <button
+              type="button"
+              onClick={() => props.onBack(input.reviewFundingState ?? null, { needsCreditsForGpu: input.reviewNeedsCreditsForGpu ?? false })}
+            >
               back to marketplace
             </button>
             <button type="button" onClick={props.onConfirm}>
@@ -1936,17 +2073,23 @@ describe(ConfigureDeploymentForm.name, () => {
         isDeployedInBackground: input.isDeployedInBackground ?? false,
         showsDeployProgress: input.showsDeployProgress ?? false,
         isDeployTakingLong: input.isDeployTakingLong ?? false,
+        isLeaseInFlight: input.isLeaseInFlight ?? false,
+        isManifestOwedByPage: input.isManifestOwedByPage ?? false,
         noBidsReceived: input.noBidsReceived ?? false,
         pendingClose: input.pendingClose ?? null,
         recommendedBidIds: input.recommendedBidIds ?? [],
+        recommendedPicks: {},
         actions: mock<DeploymentFlow["actions"]>({ requestQuotes })
       }),
       { error: input.flowError }
     );
     const analyticsService = mock<AnalyticsService>();
     const usePublishConfigureForm = vi.fn();
+    const rememberUserPick = vi.fn();
+    const useRecommendedProviders = vi.fn<typeof DEPENDENCIES.useRecommendedProviders>(() => ({ rememberUserPick }));
     const dependencies: typeof DEPENDENCIES = {
       NeedsFundsAlert,
+      OpeningBalanceNotice: () => <div data-testid="opening-balance-notice" />,
       ProjectBudgetRefusal: vi.fn(() => <></>),
       Layout: vi.fn(({ children }) => <div data-testid="layout-mock">{children}</div>) as never,
       NextSeo: vi.fn(() => null) as never,
@@ -1968,10 +2111,12 @@ describe(ConfigureDeploymentForm.name, () => {
       DeployProgressOverlay,
       SdlImportChangesBanner,
       usePlacementsWithBids: () => new Set<string>(),
+      useRecommendedProviders,
       usePublishConfigureForm,
       useAddCredits: () => openAddCredits,
       useWallet: walletWith(input.isTrialing ?? false),
       useWalletBalance: walletBalanceWith(input.deployBalanceUsd),
+      useHeldTrialCredit: () => input.heldTrialCreditUsd,
       useDeploymentFundingConfigQuery: fundingConfigQueryWith(input.minimumDepositUsd)
     };
 
@@ -1986,7 +2131,8 @@ describe(ConfigureDeploymentForm.name, () => {
           draftId: input.draftId,
           vm: input.vm ?? false,
           exampleImage: input.exampleImage,
-          gpu: input.gpu
+          gpu: input.gpu,
+          reservationId: input.reservationId
         }}
         flow={flow}
         templateSource={input.templateSource}
@@ -2006,6 +2152,8 @@ describe(ConfigureDeploymentForm.name, () => {
     const { rerender, unmount } = render(formWith(initialFunding));
 
     return {
+      rememberUserPick,
+      useRecommendedProviders,
       unmount,
       rerenderWith: (funding: Partial<typeof initialFunding>) => rerender(formWith({ ...initialFunding, ...funding })),
       ConfigureWorkspace,

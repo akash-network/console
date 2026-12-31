@@ -6,7 +6,7 @@ import { organizationTypeEnum } from "@src/organization/model-schemas/organizati
 import { TemplateHardwareSchema } from "@src/template/http-schemas/template.schema";
 import { MAX_PUBLIC_LINK_LENGTH, parsePublicLink } from "@src/template-marketplace/lib/public-link/public-link";
 import { MAX_PUBLISHER_BIO_LENGTH, MAX_PUBLISHER_HANDLE_LENGTH } from "@src/template-marketplace/model-schemas/template-publisher/template-publisher.schema";
-import { DeploysSchema, ForksSchema, PublisherCountsSchema, StillUpAfter24hSchema } from "./marketplace-template.schema";
+import { DeploysSchema, ForksSchema, PublisherCountsSchema, StillUpAfter7dSchema, StillUpAfter24hSchema } from "./marketplace-template.schema";
 
 export const MAX_PUBLISHER_LINKS = 3;
 export const MAX_PUBLISHER_LINK_LABEL_LENGTH = 40;
@@ -24,7 +24,7 @@ export const TemplateScoresSchema = z
   .openapi("TemplateScores");
 
 export const CommunityTemplateUsageSchema = z
-  .object({ deploys: DeploysSchema, stillUpAfter24h: StillUpAfter24hSchema, forks: ForksSchema })
+  .object({ deploys: DeploysSchema, stillUpAfter24h: StillUpAfter24hSchema, stillUpAfter7d: StillUpAfter7dSchema, forks: ForksSchema })
   .openapi("CommunityTemplateUsage");
 
 export const CommunityTemplateCardSchema = z

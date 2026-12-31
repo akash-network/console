@@ -4,7 +4,7 @@ import createError from "http-errors";
 import chunk from "lodash/chunk";
 import { singleton } from "tsyringe";
 
-import { UserWallets, WalletSetting } from "@src/billing/model-schemas";
+import { isOnDemandWallet, UserWallets, WalletSetting } from "@src/billing/model-schemas";
 import type { UserWalletOutput } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import { assertBatchSize } from "@src/core/lib/batch-size/batch-size";
 import { containsPattern } from "@src/core/lib/like-pattern/like-pattern";
@@ -70,7 +70,7 @@ const ownerWalletId = sql`case when ${TeamOrganizations.id} is null
     where ${OwnerWallets.userId} = ${DeploymentSettings.userId}
       and (${OwnerWallets.organizationId} is null or ${DeploymentSettings.organizationId} is null or ${OwnerWallets.organizationId} = ${DeploymentSettings.organizationId})
   )
-  else (select ${OwnerWallets.id} from ${ownerWalletsTable} where ${OwnerWallets.organizationId} = ${DeploymentSettings.organizationId})
+  else (select ${OwnerWallets.id} from ${ownerWalletsTable} where ${OwnerWallets.organizationId} = ${DeploymentSettings.organizationId} and ${isOnDemandWallet(OwnerWallets)})
 end`;
 
 /** What a deployment list shows about a deployment, as distinct from the fuller row a single settings read answers with. */

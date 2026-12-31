@@ -21,11 +21,14 @@ import type { OrganizationContext } from "@src/organization/types/organization-c
 
 export const PROJECT_REQUIRED_ERROR_CODE = "project_required";
 
-type ProjectFiledSubject = "DeploymentSetting" | "Template";
+export const APP_IMPORT_FORBIDDEN_ERROR_CODE = "app_import_forbidden";
+
+type ProjectFiledSubject = "DeploymentSetting" | "Template" | "App";
 
 const PROJECT_REQUIRED_MESSAGES: Record<ProjectFiledSubject, string> = {
   DeploymentSetting: "Choose a project to deploy into",
-  Template: "Choose a project to save the template in"
+  Template: "Choose a project to save the template in",
+  App: "Choose a project to import the repository into"
 };
 
 const ROLES_MOVING_DEPLOYMENTS: readonly OrganizationRole[] = ["owner", "admin"];
@@ -67,6 +70,15 @@ export class DeploymentProjectService {
     }
 
     return fallback.id;
+  }
+
+  /** A subject-type check also passes on rules whose conditions reach no project, so each project the caller could file an App into is asked instead. */
+  async assertCanImportApp(): Promise<void> {
+    const context = this.#requestOrganizationContext();
+
+    if (!context || !(await this.#canFileIntoAnyProject(context, "App"))) {
+      throw createError(403, "Importing a repository needs write access to a project in this organization", { errorCode: APP_IMPORT_FORBIDDEN_ERROR_CODE });
+    }
   }
 
   /** Must run inside the transaction that files the deployment, which then holds the project until it commits. */
@@ -149,6 +161,13 @@ export class DeploymentProjectService {
       actorUserId: this.authService.currentUser.id,
       payload: { dseq: deployment.dseq, name: deployment.name, toProjectName: target.name }
     });
+  }
+
+  async #canFileIntoAnyProject(context: OrganizationContext, subjectType: ProjectFiledSubject): Promise<boolean> {
+    const candidateProjectIds =
+      context.projectScope.kind === "projects" ? context.projectScope.writableProjectIds : await this.projectRepository.findActiveIdsOf(context.organizationId);
+
+    return candidateProjectIds.some(projectId => this.#canFileInto(context, projectId, subjectType));
   }
 
   #canFileInto(context: OrganizationContext, projectId: string, subjectType: ProjectFiledSubject): boolean {

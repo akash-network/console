@@ -39,7 +39,7 @@ export class TemplateScoreRepository {
     return this.txManager.getPgTx() || this.pg;
   }
 
-  /** Counts a user once per template and UTC day, as a trial only when every deployment that day was a trial one, for the templates with the most such days. */
+  /** Counts a user once per template and UTC day, and again among the 7-day survivors when a deployment that day also ran a week, each as a trial only when every deployment it counts was one, for the templates with the most such days. */
   async findStillRunningUserDays({
     now,
     lookbackDays,
@@ -48,7 +48,13 @@ export class TemplateScoreRepository {
     const rows = await this.#cursor.execute<ScoredTemplateKey & StillRunningUserDays>(sql`
       with counted as (${this.#countedEvents("still_running_24h", now, lookbackDays)}),
       user_days as (
-        select source, template_ref, user_id, bool_and(is_trial) as is_trial, min(created_at) as first_at
+        select
+          source,
+          template_ref,
+          user_id,
+          bool_and(is_trial) as is_trial,
+          bool_and(is_trial) filter (where ${this.#ranSevenDays(now)}) as is_trial_7d,
+          min(created_at) as first_at
         from counted
         group by source, template_ref, user_id, (created_at at time zone 'UTC')::date
       ),
@@ -64,7 +70,9 @@ export class TemplateScoreRepository {
         user_days.template_ref as "templateRef",
         floor(extract(epoch from (${now.toISOString()}::timestamptz - user_days.first_at)) / 86400)::int as "ageDays",
         (count(*) filter (where not user_days.is_trial))::int as paid,
-        (count(*) filter (where user_days.is_trial))::int as trial
+        (count(*) filter (where user_days.is_trial))::int as trial,
+        (count(*) filter (where not user_days.is_trial_7d))::int as "paid7d",
+        (count(*) filter (where user_days.is_trial_7d))::int as "trial7d"
       from user_days
       inner join ranked using (source, template_ref)
       group by 1, 2, 3
@@ -145,12 +153,29 @@ export class TemplateScoreRepository {
     return new Map(rows.map(({ templateRef, ...score }) => [templateRef, score]));
   }
 
+  #ranSevenDays(now: Date): SQL {
+    const events = this.usageEvents;
+
+    return sql`exists (
+      select 1 from ${events}
+      where ${events.deploymentSettingId} = counted.deployment_setting_id
+        and ${events.action} = 'still_running_7d'
+        and ${events.createdAt} < ${now.toISOString()}::timestamptz
+    )`;
+  }
+
   /** A Console template's own organization never counts, and an awesome-akash id is whatever a deployment named, so only ids shaped like the gallery's do. */
   #countedEvents(action: TemplateUsageAction, now: Date, lookbackDays: number): SQL {
     const events = this.usageEvents;
 
     return sql`
-      select ${events.source} as source, ${events.templateRef} as template_ref, ${events.userId} as user_id, ${events.isTrial} as is_trial, ${events.createdAt} as created_at
+      select
+        ${events.source} as source,
+        ${events.templateRef} as template_ref,
+        ${events.userId} as user_id,
+        ${events.isTrial} as is_trial,
+        ${events.createdAt} as created_at,
+        ${events.deploymentSettingId} as deployment_setting_id
       from ${events}
       left join ${this.templates} on ${events.source} = 'console' and ${events.templateRef} = ${this.templates.id}::text
       where ${events.network} = ${COUNTED_NETWORK}

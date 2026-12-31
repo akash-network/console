@@ -9,7 +9,7 @@ It never runs in CI. Nothing in it touches a chain, a real GitHub account or a d
 | Piece | What it is |
 | --- | --- |
 | Console API | The real API, served from `apps/api/test/functional/git-deployments-lab.spec.ts` with a scratch database, job workers and the `git_deployments` flag on |
-| GitHub | A stand-in (`apps/api/test/services/fake-github.ts`) with real Git repositories, an install screen and signed push webhooks |
+| GitHub | A stand-in (`apps/api/test/services/fake-github.ts`) with real Git repositories, install and authorize screens and signed push webhooks |
 | Builds and apps | The Docker runtime (`GIT_DEPLOYMENTS_RUNTIME=docker`): each build is a container running Cloud Native Buildpacks, each App is a container on a local port |
 | Images | A local `registry:2` |
 | deploy-web | `next dev`, pointed at the lab API, with a session cookie the suite mints for the lab user |

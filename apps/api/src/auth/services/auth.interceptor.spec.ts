@@ -9,6 +9,7 @@ import { mock } from "vitest-mock-extended";
 
 import { type ApiKeyOutput, ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyAuthService } from "@src/auth/services/api-key/api-key-auth.service";
+import { ReservationContextResolver } from "@src/billing/services/reservation-context/reservation-context.resolver";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import type { UserOutput } from "@src/user/repositories/user/user.repository";
@@ -34,6 +35,20 @@ describe(AuthInterceptor.name, () => {
       await callInterceptor();
 
       expect(di.resolve(UserRepository).markAsActive).toHaveBeenCalledTimes(1);
+    });
+
+    it("records the address, fingerprint and browser id the request came with", async () => {
+      const user = createUser();
+      const { di, callInterceptor } = setup({ user });
+
+      await callInterceptor();
+
+      expect(di.resolve(UserRepository).markAsActive).toHaveBeenCalledWith(user.id, {
+        throttleTimeSeconds: expect.any(Number),
+        ip: "127.0.0.1",
+        fingerprint: "123",
+        browserId: "3f2b1c9a-8d4e-4b7a-9c1d-5e6f7a8b9c0d"
+      });
     });
 
     it("marks user as active again after 30 minutes", async () => {
@@ -120,6 +135,50 @@ describe(AuthInterceptor.name, () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("API key use beside the user's other activity", () => {
+    it("marks an api key as used right after its user was active in a session", async () => {
+      const user = createUser();
+      const apiKeyOutput = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "new-key": apiKeyOutput } });
+
+      await callInterceptor();
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(di.resolve(ApiKeyRepository).markAsUsed).toHaveBeenCalledExactlyOnceWith(apiKeyOutput.id, 30 * 60);
+    });
+
+    it("marks each of a user's api keys as used, once per 30 minutes per key", async () => {
+      const user = createUser();
+      const busyKey = createApiKey({ userId: user.id });
+      const newKey = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "busy-key": busyKey, "new-key": newKey } });
+
+      await callInterceptor({ apiKey: "busy-key" });
+      await callInterceptor({ apiKey: "new-key" });
+      await callInterceptor({ apiKey: "busy-key" });
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(vi.mocked(di.resolve(ApiKeyRepository).markAsUsed).mock.calls.map(([id]) => id)).toEqual([busyKey.id, newKey.id]);
+    });
+
+    it("keeps marking an api key while its user stays active in a session", async () => {
+      const user = createUser();
+      const apiKeyOutput = createApiKey({ userId: user.id });
+      const { di, callInterceptor } = setup({ user, apiKeyOutputs: { "new-key": apiKeyOutput } });
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+
+      await callInterceptor({ apiKey: "new-key" });
+      vi.setSystemTime(new Date(Date.now() + 31 * 60 * 1000));
+      await callInterceptor();
+      await callInterceptor({ apiKey: "new-key" });
+
+      expect(di.resolve(ApiKeyRepository).markAsUsed).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -333,6 +392,42 @@ describe(AuthInterceptor.name, () => {
       expect(executionContextService.set.mock.invocationCallOrder[0]).toBeLessThan(abilityService.getAbilityFor.mock.invocationCallOrder[0]);
     });
 
+    it("stores the reservation a request names, resolved against its organization", async () => {
+      const user = createUser();
+      const reservationId = faker.string.uuid();
+      const { callInterceptor, reservationContextResolver, executionContextService, organizationContext, reservationContext } = setup({
+        user,
+        headers: { "x-organization-id": "acme", "x-reservation-id": reservationId }
+      });
+
+      await callInterceptor();
+
+      expect(reservationContextResolver.resolve).toHaveBeenCalledWith({ reservationHeader: reservationId, organizationContext });
+      expect(executionContextService.set).toHaveBeenCalledWith("RESERVATION_CONTEXT", reservationContext);
+    });
+
+    it("never resolves a reservation for a request that names none", async () => {
+      const { callInterceptor, reservationContextResolver, executionContextService } = setup({ user: createUser(), headers: { "x-organization-id": "acme" } });
+
+      await callInterceptor();
+
+      expect(reservationContextResolver.resolve).not.toHaveBeenCalled();
+      expect(executionContextService.set).not.toHaveBeenCalledWith("RESERVATION_CONTEXT", expect.anything());
+    });
+
+    it("answers 403 when the reservation a request names is refused", async () => {
+      const { callInterceptor, executionContextService } = setup({
+        user: createUser(),
+        headers: { "x-organization-id": "acme", "x-reservation-id": faker.string.uuid() },
+        reservationContextRejection: createError(403, "This reservation isn't available to this team")
+      });
+
+      const response = await callInterceptor();
+
+      expect(response.status).toBe(403);
+      expect(executionContextService.set).not.toHaveBeenCalledWith("RESERVATION_CONTEXT", expect.anything());
+    });
+
     it("resolves an API key request with the organization and project the key is bound to", async () => {
       const user = createUser();
       const apiKeyOutput = createApiKey({ userId: user.id, organizationId: faker.string.uuid(), projectId: faker.string.uuid() });
@@ -408,6 +503,11 @@ describe(AuthInterceptor.name, () => {
         : vi.fn().mockResolvedValue(organizationContext)
     });
     di.registerInstance(OrganizationContextResolver, organizationContextResolver);
+    const reservationContext = { reservationId: faker.string.uuid(), walletId: faker.number.int({ min: 1, max: 10_000 }) };
+    const reservationContextResolver = mock<ReservationContextResolver>({
+      resolve: input?.reservationContextRejection ? vi.fn().mockRejectedValue(input.reservationContextRejection) : vi.fn().mockResolvedValue(reservationContext)
+    });
+    di.registerInstance(ReservationContextResolver, reservationContextResolver);
     di.registerInstance(
       UserRepository,
       mock<UserRepository>({
@@ -435,11 +535,11 @@ describe(AuthInterceptor.name, () => {
     di.registerInstance(
       ApiKeyAuthService,
       mock<ApiKeyAuthService>({
-        getAndValidateApiKeyFromHeader: vi.fn().mockImplementation(async () => {
+        getAndValidateApiKeyFromHeader: vi.fn().mockImplementation(async (apiKey: string) => {
           if (input?.apiKeyBehavior === "throw") {
             throw new Error("Invalid API key");
           }
-          return input?.apiKeyOutput ?? { id: "123", userId: input?.user?.id };
+          return input?.apiKeyOutputs?.[apiKey] ?? input?.apiKeyOutput ?? { id: "123", userId: input?.user?.id };
         })
       })
     );
@@ -454,7 +554,8 @@ describe(AuthInterceptor.name, () => {
               var: {
                 clientInfo: {
                   ip: "127.0.0.1",
-                  fingerprint: "123"
+                  fingerprint: "123",
+                  browserId: "3f2b1c9a-8d4e-4b7a-9c1d-5e6f7a8b9c0d"
                 }
               }
             }
@@ -497,11 +598,14 @@ describe(AuthInterceptor.name, () => {
       executionContextService,
       organizationContextResolver,
       organizationContext,
+      reservationContextResolver,
+      reservationContext,
       requestSpan,
       observedAuthMethods,
       observedUserIds,
       accountStatusService,
-      callInterceptor: (request: { method?: string; path?: string } = {}) => app.request(request.path ?? "/", { method: request.method ?? "GET", headers })
+      callInterceptor: (request: { method?: string; path?: string; apiKey?: string } = {}) =>
+        app.request(request.path ?? "/", { method: request.method ?? "GET", headers: request.apiKey ? { "x-api-key": request.apiKey } : headers })
     };
   }
 
@@ -513,8 +617,10 @@ describe(AuthInterceptor.name, () => {
     apiKeyBehavior?: "throw";
     withoutRequestSpan?: boolean;
     apiKeyOutput?: ApiKeyOutput;
+    apiKeyOutputs?: Record<string, ApiKeyOutput>;
     headers?: Record<string, string>;
     organizationContextRejection?: Error;
+    reservationContextRejection?: Error;
     userReason?: string;
   }
 });

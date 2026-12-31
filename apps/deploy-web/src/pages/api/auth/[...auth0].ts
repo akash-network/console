@@ -15,6 +15,7 @@ import { getStateMismatchReturnTo } from "@src/lib/auth0/getStateMismatchReturnT
 import { isAccessTokenExpired } from "@src/lib/auth0/isAccessTokenExpired/isAccessTokenExpired";
 import { isInvalidSessionError } from "@src/lib/auth0/isInvalidSessionError/isInvalidSessionError";
 import { loadSessionProfile } from "@src/lib/auth0/loadSessionProfile/loadSessionProfile";
+import { readBrowserId } from "@src/lib/browser-id/browser-id-cookie";
 import { readBrowserTimezone } from "@src/lib/browser-timezone/browser-timezone-cookie";
 import { defineApiHandler } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
 import { readReferralCode } from "@src/lib/referral/referral-cookie";
@@ -50,7 +51,11 @@ const authHandler = once((services: AppServices) =>
         await handleCallback(req, res, {
           afterCallback: async (req: NextApiRequest, res: NextApiResponse, session: Session) => {
             try {
-              const { userSettings, isNewUser } = await services.sessionService.createLocalUser(session, { timezone: readBrowserTimezone(req), referralCode: readReferralCode(req.cookies) });
+              const { userSettings, isNewUser } = await services.sessionService.createLocalUser(session, {
+                timezone: readBrowserTimezone(req),
+                referralCode: readReferralCode(req.cookies),
+                browserId: readBrowserId(req.cookies)
+              });
               session.user = { ...session.user, ...userSettings };
               if (isNewUser) setAccountCreatedCookie(res);
             } catch (error) {

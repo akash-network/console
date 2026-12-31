@@ -56,7 +56,7 @@ describe(CommunityTemplateService.name, () => {
 
     it("describes each listed template as a card with its usage, not scored while nobody counted", async () => {
       const row = createRow({ publisher: { name: "Lambda Garage", handle: "lambda-garage", isVerified: true } });
-      const usage: TemplateUsageSummary = { deploys: 1284, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.94, forks: 37 };
+      const usage: TemplateUsageSummary = { deploys: 1284, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.94, stillUpAfter7d: null, forks: 37 };
       const { service, communityTemplateRepository, templateUsageEventRepository } = setup({ rows: [row], usages: new Map([[row.id, usage]]) });
 
       const cards = await service.listCards();
@@ -75,7 +75,7 @@ describe(CommunityTemplateService.name, () => {
           versionCount: row.versionCount,
           publishedAt: row.publishedAt,
           updatedAt: row.updatedAt,
-          usage: { deploys: 1284, stillUpAfter24h: 0.94, forks: 37 },
+          usage: { deploys: 1284, stillUpAfter24h: 0.94, stillUpAfter7d: null, forks: 37 },
           scores: { popular: null, trending: null, isTrending: false }
         }
       ]);
@@ -91,8 +91,8 @@ describe(CommunityTemplateService.name, () => {
 
       expect(cards.map(card => card.id)).toEqual([first.id, second.id]);
       expect(cards.map(card => card.usage)).toEqual([
-        { deploys: 0, stillUpAfter24h: null, forks: 0 },
-        { deploys: 0, stillUpAfter24h: null, forks: 0 }
+        { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
+        { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }
       ]);
     });
 
@@ -123,8 +123,8 @@ describe(CommunityTemplateService.name, () => {
     it("answers the listed templates with the usage of the awesome-akash templates by id", async () => {
       const row = createRow();
       const officialUsages = new Map<string, TemplateUsageSummary>([
-        ["akash-network-awesome-akash-nginx", { deploys: 9, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.5, forks: 0 }],
-        ["constructor", { deploys: 1, lastDeployedAt: null, stillUpAfter24h: null, forks: 0 }]
+        ["akash-network-awesome-akash-nginx", { deploys: 9, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.5, stillUpAfter7d: null, forks: 0 }],
+        ["constructor", { deploys: 1, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }]
       ]);
       const officialScores = new Map([["akash-network-awesome-akash-nginx", { popularScore: 7.25, trendingScore: 0.8, isTrending: true }]]);
       const { service, templateUsageEventRepository, templateScoreRepository } = setup({ rows: [row], officialUsages, officialScores });
@@ -133,8 +133,14 @@ describe(CommunityTemplateService.name, () => {
 
       expect(gallery.templates.map(card => card.id)).toEqual([row.id]);
       expect(gallery.officialUsage).toEqual({
-        "akash-network-awesome-akash-nginx": { deploys: 9, stillUpAfter24h: 0.5, forks: 0, scores: { popular: 7.25, trending: 0.8, isTrending: true } },
-        constructor: { deploys: 1, stillUpAfter24h: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } }
+        "akash-network-awesome-akash-nginx": {
+          deploys: 9,
+          stillUpAfter24h: 0.5,
+          stillUpAfter7d: null,
+          forks: 0,
+          scores: { popular: 7.25, trending: 0.8, isTrending: true }
+        },
+        constructor: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } }
       });
       expect(templateScoreRepository.findByRefs).toHaveBeenCalledWith("awesome_akash", ["akash-network-awesome-akash-nginx", "constructor"]);
       expect(gallery.trendingRowMinTemplates).toBe(6);

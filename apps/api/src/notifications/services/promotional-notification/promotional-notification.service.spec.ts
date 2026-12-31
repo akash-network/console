@@ -6,6 +6,7 @@ import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import type { CreateNotificationInput, NotificationService } from "@src/notifications/services/notification/notification.service";
+import { envSchema } from "@src/user/config/env.config";
 import { readProductUpdateUnsubscribeToken } from "@src/user/lib/product-update-unsubscribe-token/product-update-unsubscribe-token";
 import { PromotionalNotificationService } from "./promotional-notification.service";
 
@@ -94,7 +95,7 @@ describe(PromotionalNotificationService.name, () => {
 
     const service = new PromotionalNotificationService(
       notificationService,
-      { EMAIL_UNSUBSCRIBE_SECRET: input.secret },
+      { ...envSchema.parse({}), EMAIL_UNSUBSCRIBE_SECRET: input.secret },
       mockConfigService<DeploymentConfigService>({ DEPLOY_WEB_BASE_URL: WEB_ORIGIN }),
       mockConfigService<CoreConfigService>({ SERVER_ORIGIN: API_ORIGIN }),
       createLogger

@@ -5,9 +5,11 @@ import { ReverseDeletedPaymentCommissionHandler } from "@src/affiliate/services/
 import { SyncAffiliateCommissionHandler } from "@src/affiliate/services/affiliate-commission/sync-affiliate-commission.handler";
 import { InviteAffiliateHandler } from "@src/affiliate/services/affiliate-invitation/invite-affiliate.handler";
 import { ApiKeyExpiryReminderHandler } from "@src/auth/services/api-key-expiry-reminder/api-key-expiry-reminder.handler";
+import { CancelAbandonedAuthenticationHandler } from "@src/billing/services/abandoned-authentication/cancel-abandoned-authentication.handler";
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";
 import { CardPaymentInvoiceHandler } from "@src/billing/services/card-payment-invoice/card-payment-invoice.handler";
 import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
+import { FollowUpTrialActivationHandler } from "@src/billing/services/follow-up-trial-activation/follow-up-trial-activation.handler";
 import { GpuWinBackCheckHandler } from "@src/billing/services/gpu-win-back/gpu-win-back-check.handler";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
@@ -43,6 +45,7 @@ import { NotifyAssistantUserBlockHandler } from "@src/feedback/services/notify-a
 import { NotifyProblemReportHandler } from "@src/feedback/services/notify-problem-report/notify-problem-report.handler";
 import { SweepFeedbackHandler } from "@src/feedback/services/sweep-feedback/sweep-feedback.handler";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
 import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { ConfirmGpuPoolsHandler } from "@src/gpu-waitlist/services/confirm-gpu-pools/confirm-gpu-pools.handler";
 import { GpuAvailableNoticeHandler } from "@src/gpu-waitlist/services/gpu-available-notice/gpu-available-notice.handler";
@@ -69,6 +72,7 @@ import { CheckTemplateDeploymentStillRunningHandler } from "@src/template-market
 import { NotifyTemplatePublishersHandler } from "@src/template-marketplace/services/notify-template-publishers/notify-template-publishers.handler";
 import { RecomputeTemplateScoresHandler } from "@src/template-marketplace/services/recompute-template-scores/recompute-template-scores.handler";
 import { ResolveTemplateVersionImageDigestsHandler } from "@src/template-marketplace/services/resolve-template-version-image-digests/resolve-template-version-image-digests.handler";
+import { ScheduleMissedTemplateWeekChecksHandler } from "@src/template-marketplace/services/schedule-missed-template-week-checks/schedule-missed-template-week-checks.handler";
 import { SendTemplatePublisherDigestHandler } from "@src/template-marketplace/services/send-template-publisher-digest/send-template-publisher-digest.handler";
 import { TemplateModerationRecordedHandler } from "@src/template-marketplace/services/template-moderation-recorded/template-moderation-recorded.handler";
 import { WatchPopularTemplateImagesHandler } from "@src/template-marketplace/services/watch-popular-template-images/watch-popular-template-images.handler";
@@ -77,6 +81,7 @@ import { ApplyAccountTerminationHandler } from "@src/user/services/apply-account
 import { CloseAccountDeploymentsHandler } from "@src/user/services/close-account-deployments/close-account-deployments.handler";
 import { NotifyAccountStatusChangeHandler } from "@src/user/services/notify-account-status-change/notify-account-status-change.handler";
 import { PurgeDeletedAccountHandler } from "@src/user/services/purge-deleted-account/purge-deleted-account.handler";
+import { AlertSanctionedRegionAccessHandler } from "@src/user/services/sanctioned-region-alert/sanctioned-region-alert.handler";
 import { BlockEmailDomainOfHeldSignupHandler } from "@src/workload-abuse/services/block-email-domain-of-held-signup/block-email-domain-of-held-signup.handler";
 import { BlockEmailDomainOfTerminatedAccountHandler } from "@src/workload-abuse/services/block-email-domain-of-terminated-account/block-email-domain-of-terminated-account.handler";
 import { BlockEmailDomainOfWalletHandler } from "@src/workload-abuse/services/block-email-domain-of-wallet/block-email-domain-of-wallet.handler";
@@ -89,6 +94,7 @@ import { ReviewNewEmailDomainSignupsHandler } from "@src/workload-abuse/services
 import { ReviewRefusedTrialHandler } from "@src/workload-abuse/services/review-refused-trial/review-refused-trial.handler";
 import { ReviewTrialAfterRefusedSignupHandler } from "@src/workload-abuse/services/review-trial-after-refused-signup/review-trial-after-refused-signup.handler";
 import { ReviewTrialSignupHandler } from "@src/workload-abuse/services/review-trial-signup/review-trial-signup.handler";
+import { SendYearRecapHandler } from "@src/year-recap/services/year-recap-send/send-year-recap.handler";
 import { AutoRechargeSucceededHandler } from "../services/auto-recharge-succeeded/auto-recharge-succeeded.handler";
 import { CloseExpiredDeploymentHandler } from "../services/close-expired-deployment/close-expired-deployment.handler";
 import { CloseTrialDeploymentHandler } from "../services/close-trial-deployment/close-trial-deployment.handler";
@@ -130,6 +136,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(CreditsAddedSlackAlertHandler),
     container.resolve(CardPaymentInvoiceHandler),
     container.resolve(ActivateTrialHandler),
+    container.resolve(FollowUpTrialActivationHandler),
     container.resolve(DeleteUnbackedDeploymentSettingHandler),
     container.resolve(CloseDeploymentHandler),
     container.resolve(ReconcileDeploymentCloseHandler),
@@ -156,6 +163,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(ResolveTemplateVersionImageDigestsHandler),
     container.resolve(WatchPopularTemplateImagesHandler),
     container.resolve(RecomputeTemplateScoresHandler),
+    container.resolve(ScheduleMissedTemplateWeekChecksHandler),
     container.resolve(SendTemplatePublisherDigestHandler),
     container.resolve(EnforceTrialAbuseHandler),
     container.resolve(LockBlockedDomainWalletHandler),
@@ -187,6 +195,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(CloseAccountDeploymentsHandler),
     container.resolve(ApplyAccountTerminationHandler),
     container.resolve(NotifyAccountStatusChangeHandler),
+    container.resolve(AlertSanctionedRegionAccessHandler),
     container.resolve(ExpireConfigureDraftHandler),
     container.resolve(OrganizationInvitationEmailHandler),
     container.resolve(AdminAccessRequestEmailHandler),
@@ -207,10 +216,13 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(SweepFeedbackHandler),
     container.resolve(SyncAffiliateCommissionHandler),
     container.resolve(ReverseDeletedPaymentCommissionHandler),
+    container.resolve(CancelAbandonedAuthenticationHandler),
     container.resolve(InviteAffiliateHandler),
     container.resolve(SyncStripeCustomerEmailHandler),
     container.resolve(AdvanceAppBuildHandler),
-    container.resolve(QueuePushedAppBuildHandler)
+    container.resolve(QueuePushedAppBuildHandler),
+    container.resolve(PruneAppImagesHandler),
+    container.resolve(SendYearRecapHandler)
   ]);
 }
 

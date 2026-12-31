@@ -714,7 +714,10 @@ const TEMPLATE = { id: "tpl-1", title: "Llama server", usage: { ...USAGE, stillU
 
 const VERSION = { version: 2, deploys: 1 };
 
-const COMMUNITY_GALLERY = { templates: [{ id: "tpl-1", title: "Llama server" }], officialUsage: { llama: { deploys: 3, stillUpAfter24h: null, forks: 0 } } };
+const COMMUNITY_GALLERY = {
+  templates: [{ id: "tpl-1", title: "Llama server" }],
+  officialUsage: { llama: { deploys: 3, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } }
+};
 const OWN_PUBLISHER = { name: "Lambda Garage", handle: "lambda-garage", bio: null, links: [], canEdit: true };
 const PUBLISHER_PAGE = { name: "Lambda Garage", handle: "lambda-garage", bio: null, links: [], templates: [] };
 const LIST_ITEM = { id: "tpl-1", title: "Llama server", usage: USAGE };

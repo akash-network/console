@@ -1,9 +1,11 @@
+import createError from "http-errors";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
+import type { GithubSharedTokenBudget } from "@src/git-deployment/services/github-shared-token-budget/github-shared-token-budget.service";
 import { GithubService, MAX_REPOSITORY_FILE_BYTES } from "./github.service";
 
 const API_URL = "https://github-api.example.com";
@@ -61,6 +63,20 @@ describe(GithubService.name, () => {
     });
   });
 
+  describe("authorizeUrl", () => {
+    it("returns GitHub's authorization screen for the app's client, carrying the state", () => {
+      const { service } = setup({ settings: APP_SETTINGS });
+
+      expect(service.authorizeUrl("payload.signature")).toBe(`${WEB_URL}/login/oauth/authorize?client_id=Iv1.client-id&state=payload.signature`);
+    });
+
+    it("throws a 503 when the GitHub App is not configured", () => {
+      const { service } = setup({});
+
+      expect(() => service.authorizeUrl("payload.signature")).toThrow(expect.objectContaining(NOT_CONFIGURED));
+    });
+  });
+
   describe("cloneUrl", () => {
     it("returns the repository's Git URL on GitHub", () => {
       const { service } = setup({});
@@ -69,25 +85,21 @@ describe(GithubService.name, () => {
     });
   });
 
-  describe("findInstallationOfUser", () => {
-    it("returns the installation the user can reach, exchanging the code for a user token first", async () => {
-      const { service, requests } = setup({
-        settings: { ...APP_SETTINGS, GITHUB_PAT: "console-pat" },
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({
-            installations: [
-              { id: 111, account: { login: "someone-else", type: "User" } },
-              { id: 222, account: { login: "akash-network", type: "Organization" } }
-            ]
-          })
-        ]
-      });
+  describe("findInstallationsOfUser", () => {
+    it("returns the installations whose every repository the user can read, exchanging the code for a user token first", async () => {
+      const { service, fetchMock, requests } = setup({ settings: { ...APP_SETTINGS, GITHUB_PAT: "console-pat" } });
+      serveInstallations(fetchMock, [
+        { id: 111, login: "someone-else", type: "User", readableByUser: [1, 2], coveredByInstallation: [1, 2] },
+        { id: 222, login: "akash-network", readableByUser: [3, 4, 5], coveredByInstallation: [3, 4, 5] }
+      ]);
 
-      const installation = await service.findInstallationOfUser("oauth-code", "222");
+      const installations = await service.findInstallationsOfUser("oauth-code");
 
-      expect(installation).toEqual({ installationId: "222", accountLogin: "akash-network", accountType: "Organization" });
-      expect(requests()).toEqual([
+      expect(installations).toEqual([
+        { installationId: "111", accountLogin: "someone-else", accountType: "User" },
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
+      expect(requests().slice(0, 2)).toEqual([
         {
           url: `${WEB_URL}/login/oauth/access_token`,
           method: "POST",
@@ -103,41 +115,159 @@ describe(GithubService.name, () => {
       ]);
     });
 
-    it("finds an installation listed past GitHub's first page", async () => {
-      const nextPage = `${API_URL}/user/installations?per_page=100&page=2`;
-      const { service, requests } = setup({
-        settings: APP_SETTINGS,
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] }, 200, {
-            link: `<${nextPage}>; rel="next", <${nextPage}>; rel="last"`
-          }),
-          jsonResponse({ installations: [{ id: 222, account: { login: "akash-network", type: "Organization" } }] })
-        ]
+    it("lists the repositories of each installation first as the user, then as the installation", async () => {
+      const { service, fetchMock, requests } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }]);
+
+      await service.findInstallationsOfUser("oauth-code");
+
+      expect(requests().slice(2)).toEqual([
+        {
+          url: `${API_URL}/user/installations/222/repositories?per_page=100`,
+          headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" },
+          signal: expect.any(AbortSignal)
+        },
+        expect.objectContaining({ url: `${API_URL}/app/installations/222/access_tokens`, method: "POST", body: {} }),
+        {
+          url: `${API_URL}/installation/repositories?per_page=100`,
+          headers: { ...GITHUB_HEADERS, Authorization: "Bearer ghs_222" },
+          signal: expect.any(AbortSignal)
+        }
+      ]);
+    });
+
+    it("leaves out an installation covering repositories the user cannot read", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [
+        { id: 111, login: "victim-org", readableByUser: [1], coveredByInstallation: [1, 2] },
+        { id: 222, login: "akash-network", readableByUser: [3, 4, 5], coveredByInstallation: [3, 4, 5] }
+      ]);
+
+      const installations = await service.findInstallationsOfUser("oauth-code");
+
+      expect(installations).toEqual([{ installationId: "222", accountLogin: "akash-network", accountType: "Organization" }]);
+    });
+
+    it("leaves out an installation whose repositories changed during the check even when both lists are the same length", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 111, login: "victim-org", readableByUser: [1], coveredByInstallation: [2] }]);
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("keeps an installation that covers no repository", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [], coveredByInstallation: [] }]);
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
+    });
+
+    it("compares repositories listed past GitHub's first page", async () => {
+      const userNextPage = `${API_URL}/user/installations/222/repositories?per_page=100&page=2`;
+      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [], coveredByInstallation: [] }], {
+        "/user/installations/222/repositories?per_page=100": () => repositoryPage([1], userNextPage),
+        "/user/installations/222/repositories?per_page=100&page=2": () => repositoryPage([2]),
+        "/installation/repositories?per_page=100": () => repositoryPage([2], installationNextPage),
+        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1])
       });
 
-      const installation = await service.findInstallationOfUser("oauth-code", "222");
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
+    });
 
-      expect(installation).toEqual({ installationId: "222", accountLogin: "akash-network", accountType: "Organization" });
+    it("keeps an installation covering more repositories than Console reads when the user can read as many as it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": authorization =>
+          authorization === "Bearer user-token" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401),
+        "/installation/repositories?per_page=1": authorization =>
+          authorization === "Bearer ghs_222" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401)
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
+    });
+
+    it("leaves out an installation covering more repositories than Console reads when the user can read fewer than it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1499, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] })
+      });
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("leaves out an installation too large to list when its total changes during the check", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installationTotals = [1500, 1499];
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: installationTotals.shift(), repositories: [] })
+      });
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("checks at most five installations at a time", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installations = Array.from({ length: 12 }, (_, index) => ({
+        id: 100 + index,
+        login: `account-${index}`,
+        readableByUser: [index],
+        coveredByInstallation: [index]
+      }));
+      const checksInFlight = serveInstallations(fetchMock, installations);
+
+      const found = await service.findInstallationsOfUser("oauth-code");
+
+      expect(found).toHaveLength(12);
+      expect(checksInFlight.max()).toBe(5);
+    });
+
+    it("returns installations listed past GitHub's first page", async () => {
+      const nextPage = `${API_URL}/user/installations?per_page=100&page=2`;
+      const { service, fetchMock, requests } = setup({ settings: APP_SETTINGS });
+      serveInstallations(
+        fetchMock,
+        [
+          { id: 111, login: "someone-else", type: "User", readableByUser: [1], coveredByInstallation: [1] },
+          { id: 222, login: "akash-network", readableByUser: [2], coveredByInstallation: [2] }
+        ],
+        {
+          "/user/installations?per_page=100": () =>
+            jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] }, 200, {
+              link: `<${nextPage}>; rel="next", <${nextPage}>; rel="last"`
+            }),
+          "/user/installations?per_page=100&page=2": () =>
+            jsonResponse({ installations: [{ id: 222, account: { login: "akash-network", type: "Organization" } }] })
+        }
+      );
+
+      const installations = await service.findInstallationsOfUser("oauth-code");
+
+      expect(installations).toEqual([
+        { installationId: "111", accountLogin: "someone-else", accountType: "User" },
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
       expect(requests()[2]).toEqual({ url: nextPage, headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" }, signal: expect.any(AbortSignal) });
     });
 
-    it("returns undefined when the user cannot reach the installation", async () => {
-      const { service } = setup({
-        settings: APP_SETTINGS,
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] })
-        ]
-      });
+    it("returns no installation when the user reaches none", async () => {
+      const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({ installations: [] })] });
 
-      expect(await service.findInstallationOfUser("oauth-code", "222")).toBeUndefined();
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
     });
 
     it("throws a 400 when GitHub refuses the code", async () => {
       const { service, requests } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ error: "bad_verification_code" })] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({
         status: 400,
         message: "GitHub did not accept this authorization. Start connecting again.",
         errorCode: "github_authorization_refused"
@@ -148,21 +278,130 @@ describe(GithubService.name, () => {
     it("throws a 400 when the code exchange answers with an error status", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [new Response("Internal Server Error", { status: 500 })] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({ status: 400, errorCode: "github_authorization_refused" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 400, errorCode: "github_authorization_refused" });
     });
 
-    it("throws a 502 when the user's installations cannot be listed", async () => {
+    it("throws a 503 when the user's installations cannot be listed", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({}, 500)] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
+    });
+
+    it("throws a 503 when the repositories the user can read in an installation cannot be listed", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/user/installations/222/repositories?per_page=100": () => jsonResponse({}, 500)
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
+    });
+
+    it("throws a 429 when GitHub rate limits listing the repositories an installation covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/installation/repositories?per_page=100": () => jsonResponse({}, 403, { "x-ratelimit-remaining": "0" })
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 429, errorCode: "github_rate_limited" });
+    });
+
+    it.each([
+      { case: "Console is no longer installed on", path: "/app/installations/222/access_tokens", response: () => jsonResponse({ message: "Not Found" }, 404) },
+      {
+        case: "is suspended",
+        path: "/app/installations/222/access_tokens",
+        response: () => jsonResponse({ message: "This installation has been suspended" }, 403)
+      },
+      { case: "GitHub no longer lists for the user", path: "/user/installations/222/repositories?per_page=100", response: () => jsonResponse({}, 404) },
+      { case: "refuses the user's listing", path: "/user/installations/222/repositories?per_page=100", response: () => jsonResponse({}, 403) },
+      { case: "refuses the installation's listing", path: "/installation/repositories?per_page=100", response: () => jsonResponse({}, 403) }
+    ])("leaves out an installation that $case and keeps the others", async ({ path, response }) => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installations = [
+        { id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] },
+        { id: 333, login: "ovrclk", readableByUser: [2, 3], coveredByInstallation: [2, 3] }
+      ];
+      serveInstallations(fetchMock, installations, {
+        [path]: authorization => (authorization === "Bearer ghs_333" ? repositoryPage([2, 3]) : response())
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["333"]);
+    });
+
+    it("throws a 503 when GitHub fails to issue an installation's token", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/app/installations/222/access_tokens": () => jsonResponse({}, 500)
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
     it("throws a 503 without calling GitHub when the GitHub App is not configured", async () => {
       const { service, requests } = setup({});
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject(NOT_CONFIGURED);
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject(NOT_CONFIGURED);
       expect(requests()).toEqual([]);
     });
+
+    function endlessInstallationPages() {
+      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+
+      return {
+        "/installation/repositories?per_page=100": () => repositoryPage([1], installationNextPage),
+        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1], installationNextPage)
+      };
+    }
+
+    function repositoryPage(ids: number[], nextPage?: string) {
+      return jsonResponse(
+        { total_count: ids.length, repositories: ids.map(id => ({ id, full_name: `akash-network/repository-${id}`, default_branch: "main", private: true })) },
+        200,
+        nextPage ? { link: `<${nextPage}>; rel="next"` } : {}
+      );
+    }
+
+    function serveInstallations(
+      fetchMock: ReturnType<typeof setup>["fetchMock"],
+      installations: { id: number; login: string; type?: string; readableByUser: number[]; coveredByInstallation: number[] }[],
+      overrides: Record<string, (authorization: string | undefined) => Response> = {}
+    ) {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const routes: Record<string, (authorization: string | undefined) => Response> = {
+        "/login/oauth/access_token": () => jsonResponse({ access_token: "user-token" }),
+        "/user/installations?per_page=100": () =>
+          jsonResponse({ installations: installations.map(({ id, login, type = "Organization" }) => ({ id, account: { login, type } })) }),
+        "/installation/repositories?per_page=100": authorization => {
+          const installation = installations.find(({ id }) => authorization === `Bearer ghs_${id}`);
+          return installation ? repositoryPage(installation.coveredByInstallation) : jsonResponse({}, 401);
+        },
+        ...Object.fromEntries(
+          installations.flatMap(({ id, readableByUser }) => [
+            [
+              `/user/installations/${id}/repositories?per_page=100`,
+              (authorization: string | undefined) => (authorization === "Bearer user-token" ? repositoryPage(readableByUser) : jsonResponse({}, 401))
+            ],
+            [`/app/installations/${id}/access_tokens`, () => jsonResponse({ token: `ghs_${id}` }, 201)]
+          ])
+        ),
+        ...overrides
+      };
+
+      fetchMock.mockImplementation(async (url, init) => {
+        const { pathname, search } = new URL(String(url));
+        const respond = routes[`${pathname}${search}`];
+        const isCheck = pathname.startsWith("/user/installations/");
+
+        if (isCheck) maxInFlight = Math.max(maxInFlight, ++inFlight);
+        await new Promise(resolve => setTimeout(resolve, 1));
+        if (isCheck) inFlight--;
+
+        return respond ? respond((init?.headers as Record<string, string> | undefined)?.Authorization) : jsonResponse({ message: "Not Found" }, 404);
+      });
+
+      return { max: () => maxInFlight };
+    }
   });
 
   describe("createInstallationToken", () => {
@@ -215,18 +454,28 @@ describe(GithubService.name, () => {
       });
     });
 
-    it("throws a 502 for a 422 when no repository is named", async () => {
+    it("throws a 503 for a 422 when no repository is named", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({}, 422)] });
 
-      await expect(service.createInstallationToken("222")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+      await expect(service.createInstallationToken("222")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
-    it("throws a 502 when GitHub refuses to issue the token", async () => {
+    it.each([undefined, REPOSITORY])("throws a 404 when Console is no longer installed on the GitHub account, for repository %o", async repository => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ message: "Not Found" }, 404)] });
 
+      await expect(service.createInstallationToken("222", repository)).rejects.toMatchObject({
+        status: 404,
+        message: "Console is no longer installed on this GitHub account. Connect it again.",
+        errorCode: "github_installation_not_found"
+      });
+    });
+
+    it("throws a 503 naming GitHub's status when GitHub refuses to issue the token", async () => {
+      const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ message: "Bad credentials" }, 401)] });
+
       await expect(service.createInstallationToken("222", REPOSITORY)).rejects.toMatchObject({
-        status: 502,
-        message: "GitHub answered with status 404",
+        status: 503,
+        message: "GitHub could not be read right now (it answered with status 401). Try again in a few minutes.",
         errorCode: "github_unavailable"
       });
     });
@@ -352,7 +601,7 @@ describe(GithubService.name, () => {
     it("does not read again anonymously when GitHub refuses a token it was given", async () => {
       const { service, fetchMock, logger } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse({ message: "Bad credentials" }, 401)] });
 
-      await expect(service.findRepository(REPOSITORY, "ghs_revoked")).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 401" });
+      await expect(service.findRepository(REPOSITORY, "ghs_revoked")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(logger.warn).not.toHaveBeenCalled();
     });
@@ -360,7 +609,7 @@ describe(GithubService.name, () => {
     it("does not read again when an anonymous read is refused", async () => {
       const { service, fetchMock } = setup({ responses: [jsonResponse({ message: "Requires authentication" }, 401)] });
 
-      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 502 });
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 503 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -380,10 +629,13 @@ describe(GithubService.name, () => {
       expect(await service.findRepository(REPOSITORY)).toBeUndefined();
     });
 
-    it("throws a 502 when GitHub fails", async () => {
+    it("throws a 503 when GitHub fails", async () => {
       const { service } = setup({ responses: [jsonResponse({}, 500)] });
 
-      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 500" });
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({
+        status: 503,
+        message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes."
+      });
     });
   });
 
@@ -415,7 +667,7 @@ describe(GithubService.name, () => {
     it.each([
       [{ "x-ratelimit-remaining": "0" }, 429, "github_rate_limited"],
       [{ "retry-after": "60" }, 429, "github_rate_limited"],
-      [{ "x-ratelimit-remaining": "4999" }, 502, "github_unavailable"]
+      [{ "x-ratelimit-remaining": "4999" }, 403, "github_access_refused"]
     ])("classifies a 403 with headers %o as status %i", async (headers, status, errorCode) => {
       const { service } = setup({ responses: [jsonResponse({}, 403, headers)] });
 
@@ -423,10 +675,33 @@ describe(GithubService.name, () => {
     });
 
     it.each([
-      [403, { status: 502, message: "GitHub answered with status 403", errorCode: "github_unavailable" }],
+      [
+        403,
+        {
+          status: 403,
+          message: "GitHub refused to let Console read this repository. Its owner may limit which apps and tokens can read it.",
+          errorCode: "github_access_refused"
+        }
+      ],
       [429, { status: 429, message: "GitHub is limiting requests right now. Try again in a few minutes.", errorCode: "github_rate_limited" }],
-      [404, { status: 502, message: "GitHub answered with status 404", errorCode: "github_unavailable" }],
-      [500, { status: 502, message: "GitHub answered with status 500", errorCode: "github_unavailable" }]
+      [
+        404,
+        {
+          status: 404,
+          message: "GitHub found nothing to read at this repository and branch. Check that both exist and have at least one commit.",
+          errorCode: "github_content_not_found"
+        }
+      ],
+      [409, { status: 404, errorCode: "github_content_not_found" }],
+      [
+        500,
+        {
+          status: 503,
+          message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes.",
+          errorCode: "github_unavailable"
+        }
+      ],
+      [502, { status: 503, message: "GitHub could not be read right now (it answered with status 502). Try again in a few minutes." }]
     ])("throws for a GitHub answer with status %i", async (status, error) => {
       const { service } = setup({ responses: [jsonResponse({}, status)] });
 
@@ -465,7 +740,7 @@ describe(GithubService.name, () => {
     });
   });
 
-  describe("listRootFiles", () => {
+  describe("listFiles", () => {
     it("returns the names of the files at the top of the repository, leaving out directories and links", async () => {
       const { service, requests } = setup({
         responses: [
@@ -478,7 +753,7 @@ describe(GithubService.name, () => {
         ]
       });
 
-      const files = await service.listRootFiles(REPOSITORY, "feature/dark-mode", "ghs_token");
+      const files = await service.listFiles(REPOSITORY, null, "feature/dark-mode", "ghs_token");
 
       expect(files).toEqual(["package.json", "Dockerfile"]);
       expect(requests()).toEqual([
@@ -488,6 +763,39 @@ describe(GithubService.name, () => {
           signal: expect.any(AbortSignal)
         }
       ]);
+    });
+
+    it("lists a directory of the repository, encoding each of its folders on its own", async () => {
+      const { service, requests } = setup({ responses: [jsonResponse([{ name: "package.json", type: "file" }])] });
+
+      const files = await service.listFiles(REPOSITORY, "apps/my web#1", "main");
+
+      expect(files).toEqual(["package.json"]);
+      expect(requests()).toEqual([expect.objectContaining({ url: `${API_URL}/repos/akash-network/console/contents/apps/my%20web%231?ref=main` })]);
+    });
+
+    it("throws a 404 when the repository root cannot be read", async () => {
+      const { service } = setup({ responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      await expect(service.listFiles(REPOSITORY, null, "main")).rejects.toMatchObject({ status: 404, errorCode: "github_content_not_found" });
+    });
+
+    it("returns undefined for a missing directory", async () => {
+      const { service } = setup({ responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      expect(await service.listFiles(REPOSITORY, "apps/web", "main")).toBeUndefined();
+    });
+
+    it("returns undefined for a path that names a file", async () => {
+      const { service } = setup({ responses: [jsonResponse({ name: "web", type: "file", content: "" })] });
+
+      expect(await service.listFiles(REPOSITORY, "apps/web", "main")).toBeUndefined();
+    });
+
+    it("throws a 503 when GitHub fails", async () => {
+      const { service } = setup({ responses: [jsonResponse({}, 500)] });
+
+      await expect(service.listFiles(REPOSITORY, "apps/web", "main")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
   });
 
@@ -500,7 +808,7 @@ describe(GithubService.name, () => {
       expect(content).toBe('{"name":"web"}');
       expect(requests()).toEqual([
         {
-          url: `${API_URL}/repos/akash-network/console/contents/apps%2Fweb%2Fpackage.json?ref=feature%2Fdark-mode`,
+          url: `${API_URL}/repos/akash-network/console/contents/apps/web/package.json?ref=feature%2Fdark-mode`,
           headers: { ...GITHUB_HEADERS, Accept: "application/vnd.github.raw+json", Authorization: "Bearer ghs_token" },
           signal: expect.any(AbortSignal)
         }
@@ -513,10 +821,10 @@ describe(GithubService.name, () => {
       expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
     });
 
-    it("throws a 502 when GitHub fails", async () => {
+    it("throws a 503 when GitHub fails", async () => {
       const { service } = setup({ responses: [jsonResponse({}, 500)] });
 
-      await expect(service.readFile(REPOSITORY, "package.json", "main")).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 500" });
+      await expect(service.readFile(REPOSITORY, "package.json", "main")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
     it("returns the content when GitHub announces exactly the size bound", async () => {
@@ -564,6 +872,203 @@ describe(GithubService.name, () => {
     });
   });
 
+  describe("when a read names no token", () => {
+    const REPOSITORY_PAYLOAD = { id: 42, full_name: "akash-network/console", default_branch: "main", private: false };
+
+    it("answers a repeated read from memory without asking GitHub or charging the budget again", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      const first = await service.findRepository(REPOSITORY);
+      const second = await service.findRepository(REPOSITORY);
+
+      expect(second).toEqual(first);
+      expect(second).toEqual({ id: "42", fullName: "akash-network/console", defaultBranch: "main", isPrivate: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sharedTokenBudget.charge).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers a repeated read of a missing file from memory", async () => {
+      const { service, fetchMock } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the headers GitHub sent with a read it answers from memory", async () => {
+      const { service, fetchMock } = setup({
+        responses: [
+          jsonResponse([{ name: "main" }], 200, { link: `<${API_URL}/repos/akash-network/console/branches?page=2>; rel="next"` }),
+          jsonResponse([{ name: "dev" }])
+        ]
+      });
+
+      expect(await service.listBranches(REPOSITORY)).toEqual(["main", "dev"]);
+      expect(await service.listBranches(REPOSITORY)).toEqual(["main", "dev"]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("caches anonymous reads too when there is no shared token, without charging the budget", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ responses: [jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      await service.findRepository(REPOSITORY);
+      await service.findRepository(REPOSITORY);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sharedTokenBudget.charge).not.toHaveBeenCalled();
+    });
+
+    it("keeps the raw read of a path apart from its JSON read", async () => {
+      const { service, fetchMock } = setup({ responses: [new Response('{"name":"web"}'), jsonResponse({ name: "package.json", type: "file" })] });
+
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBe('{"name":"web"}');
+      expect(await service.listFiles(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([403, 429, 500])("asks GitHub again after it answered %d", async status => {
+      const { service, fetchMock } = setup({ responses: [jsonResponse({}, status), jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: expect.any(Number) });
+      expect(await service.findRepository(REPOSITORY)).toMatchObject({ id: "42" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks GitHub again once the cached read is older than the configured time", async () => {
+      const { service, fetchMock } = setup({
+        settings: { GIT_DEPLOYMENTS_GITHUB_PAT_CACHE_TTL_SECONDS: "60" },
+        responses: [jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+      const startedAt = performance.now();
+      const now = vi.spyOn(performance, "now");
+      onTestFinished(() => now.mockRestore());
+
+      now.mockReturnValue(startedAt);
+      await service.findRepository(REPOSITORY);
+      now.mockReturnValue(startedAt + 59_000);
+      await letCachedClockTick();
+      await service.findRepository(REPOSITORY);
+      now.mockReturnValue(startedAt + 61_000);
+      await letCachedClockTick();
+      await service.findRepository(REPOSITORY);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks GitHub every time for a read made with a token, without charging the budget", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({
+        settings: { GITHUB_PAT: "console-pat" },
+        responses: [jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+
+      await service.findRepository(REPOSITORY, "ghs_token");
+      await service.findRepository(REPOSITORY, "ghs_token");
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sharedTokenBudget.charge).not.toHaveBeenCalled();
+    });
+
+    it("does not answer a tokenless read from a read made with a token", async () => {
+      const { service, fetchMock } = setup({
+        responses: [jsonResponse({ ...REPOSITORY_PAYLOAD, private: true }), jsonResponse({ message: "Not Found" }, 404)]
+      });
+
+      await service.findRepository(REPOSITORY, "ghs_token");
+
+      expect(await service.findRepository(REPOSITORY)).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses without asking GitHub when the budget is spent", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ settings: { GITHUB_PAT: "console-pat" } });
+      const refusal = createError(429, "Too many GitHub reads", { errorCode: "github_budget_exceeded" });
+      sharedTokenBudget.charge.mockImplementation(() => {
+        throw refusal;
+      });
+
+      await expect(service.findRepository(REPOSITORY)).rejects.toBe(refusal);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("charges the budget once for a read retried anonymously", async () => {
+      const { service, sharedTokenBudget } = setup({
+        settings: { GITHUB_PAT: "expired-pat" },
+        responses: [jsonResponse({ message: "Bad credentials" }, 401), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+
+      await service.findRepository(REPOSITORY);
+
+      expect(sharedTokenBudget.charge).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks GitHub again for a read too large to keep, still returning it whole", async () => {
+      const entries = Array.from({ length: 4_000 }, (_, index) => ({ name: `${"f".repeat(300)}-${index}`, type: "file" }));
+      const { service, fetchMock } = setup({ responses: [chunkedResponse(JSON.stringify(entries)), chunkedResponse(JSON.stringify(entries))] });
+
+      const first = await service.listFiles(REPOSITORY, null, "main");
+      const second = await service.listFiles(REPOSITORY, null, "main");
+
+      expect(first).toEqual(entries.map(({ name }) => name));
+      expect(second).toEqual(first);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps a read of exactly the cached size bound", async () => {
+      const { service, fetchMock } = setup({ responses: [chunkedResponse("a".repeat(1024 * 1024))] });
+
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the headers of a read too large to keep, so a long branch list still follows its next page", async () => {
+      const longNames = Array.from({ length: 4_000 }, (_, index) => ({ name: `${"b".repeat(300)}-${index}` }));
+      const nextPage = `<${API_URL}/repos/akash-network/console/branches?page=2>; rel="next"`;
+      const { service } = setup({ responses: [chunkedResponse(JSON.stringify(longNames), { headers: { link: nextPage } }), jsonResponse([{ name: "main" }])] });
+
+      const branches = await service.listBranches(REPOSITORY);
+
+      expect(branches).toHaveLength(4_001);
+      expect(branches.at(-1)).toBe("main");
+    });
+
+    it("stops reading a file too large to keep once the caller has read enough", async () => {
+      const cancel = vi.fn();
+      const { service } = setup({ responses: [chunkedResponse("a".repeat(4 * 1024 * 1024), { cancel })] });
+
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    it("returns an empty read GitHub sent without a body", async () => {
+      const { service, fetchMock } = setup({ responses: [new Response(null, { status: 200 }), new Response(null, { status: 200 })] });
+
+      expect(await service.readFile(REPOSITORY, "empty.txt", "main")).toBe("");
+      expect(await service.readFile(REPOSITORY, "empty.txt", "main")).toBe("");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  async function letCachedClockTick() {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+
+  function chunkedResponse(text: string, { cancel, headers }: { cancel?: () => void; headers?: Record<string, string> } = {}) {
+    const bytes = new TextEncoder().encode(text);
+    const chunkBytes = 64 * 1024;
+    let offset = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) return controller.close();
+        controller.enqueue(bytes.subarray(offset, offset + chunkBytes));
+        offset += chunkBytes;
+      },
+      cancel
+    });
+
+    return new Response(body, { headers });
+  }
+
   function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
   }
@@ -582,8 +1087,9 @@ describe(GithubService.name, () => {
       }));
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
-    const service = new GithubService(config, createLogger);
+    const sharedTokenBudget = mock<GithubSharedTokenBudget>();
+    const service = new GithubService(config, createLogger, sharedTokenBudget);
 
-    return { service, fetchMock, requests, logger, createLogger };
+    return { service, fetchMock, requests, logger, createLogger, sharedTokenBudget };
   }
 });

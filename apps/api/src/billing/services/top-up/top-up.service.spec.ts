@@ -12,6 +12,7 @@ import type { TrialValidationService } from "@src/billing/services/trial-validat
 import type { UserRepository } from "@src/user/repositories";
 import type { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
+import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { TopUpService } from "./top-up.service";
 
 import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
@@ -29,6 +30,19 @@ describe(TopUpService.name, () => {
         data: { reason: "Chargeback" }
       });
       expect(trialActivationJobService.assertActivatedOrTrialRefused).not.toHaveBeenCalled();
+      expect(stripeTransactionService.createPaymentIntent).not.toHaveBeenCalled();
+    });
+
+    it("refuses the top-up of an account its sanctioned-region screening suspends at checkout", async () => {
+      const { service, stripeTransactionService, sanctionedRegionScreeningService } = setup();
+      const payer = createUserPayer({ user: { accountStatus: "active" } });
+      sanctionedRegionScreeningService.screen.mockImplementation(async user => ({ ...user, accountStatus: "suspended" }));
+
+      await expect(service.topUp(payer, { paymentMethodId: faker.string.uuid(), amount: 100 })).rejects.toMatchObject({
+        status: 403,
+        errorCode: "account_suspended"
+      });
+      expect(sanctionedRegionScreeningService.screen).toHaveBeenCalledWith(payer.user, "checkout");
       expect(stripeTransactionService.createPaymentIntent).not.toHaveBeenCalled();
     });
 
@@ -349,6 +363,7 @@ describe(TopUpService.name, () => {
     const paymentRefusalService = mock<PaymentRefusalService>();
     const accountStatusService = mock<AccountStatusService>({ findUserReasonOf: vi.fn().mockResolvedValue(input.userReason ?? null) });
     const accountStatusGuard = new AccountStatusGuard(mock<UserRepository>(), accountStatusService);
+    const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
     const service = new TopUpService(
       userWalletRepository,
       trialActivationJobService,
@@ -356,7 +371,8 @@ describe(TopUpService.name, () => {
       paymentMethodService,
       stripeTransactionService,
       paymentRefusalService,
-      accountStatusGuard
+      accountStatusGuard,
+      sanctionedRegionScreeningService
     );
 
     return {
@@ -367,6 +383,7 @@ describe(TopUpService.name, () => {
       paymentMethodService,
       stripeTransactionService,
       paymentRefusalService,
+      sanctionedRegionScreeningService,
       payingUser
     };
   }

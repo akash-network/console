@@ -55,6 +55,7 @@ export interface TemplateGalleryProps {
 export const TemplateGallery: FC<TemplateGalleryProps> = ({ firstPage, dependencies: d = DEPENDENCIES }) => {
   const isMarketplaceEnabled = d.useFlag("template_marketplace");
   const urlState = d.useTemplateGalleryUrlState();
+  const reservationId = d.useFlag("reservations") ? urlState.reservation : undefined;
   const { isLoading, categories } = d.useTemplates();
   const { user } = d.useCustomUser();
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
@@ -158,7 +159,7 @@ export const TemplateGallery: FC<TemplateGalleryProps> = ({ firstPage, dependenc
               {communityGallery ? (
                 <CommunityGalleryView gallery={communityGallery} view={urlState} dependencies={d} />
               ) : (
-                sections.map(section => <TemplateSectionView key={section.title} section={section} dependencies={d} />)
+                sections.map(section => <TemplateSectionView key={section.title} section={section} reservationId={reservationId} dependencies={d} />)
               )}
 
               {hasNoMatch && (
@@ -221,7 +222,11 @@ const CommunityGalleryView: FC<{
   );
 };
 
-const TemplateSectionView: FC<{ section: TemplateSection; dependencies: typeof DEPENDENCIES }> = ({ section, dependencies: d }) => {
+const TemplateSectionView: FC<{ section: TemplateSection; reservationId?: string; dependencies: typeof DEPENDENCIES }> = ({
+  section,
+  reservationId,
+  dependencies: d
+}) => {
   const headingId = useId();
 
   return (
@@ -231,7 +236,7 @@ const TemplateSectionView: FC<{ section: TemplateSection; dependencies: typeof D
       </h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1400px]:grid-cols-3">
         {section.templates.map(template => (
-          <d.TemplateCard key={template.id} template={template} isPopular={isPopularTemplate(template)} />
+          <d.TemplateCard key={template.id} template={template} isPopular={isPopularTemplate(template)} reservationId={reservationId} />
         ))}
       </div>
     </section>

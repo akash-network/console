@@ -89,17 +89,25 @@ describe("FundingImpactReviewSection", () => {
     expect(callout).toHaveTextContent("Visa **** 4242 is charged $100 for credits");
   });
 
-  it("sends the user to set up a card and auto top-up when no payment method is on file", async () => {
+  it("shows no label when the credits cover the deployment and no card is saved", () => {
     setup({ impact: visible({ state: "no-payment-method", cardLabel: null }) });
 
-    expect(screen.getByText("No payment method")).toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveTextContent(/^Escrow ~\$144 · available after \$56$/);
+  });
+
+  it("offers a card and auto top-up as optional when the credits cover the deployment", async () => {
+    setup({ impact: visible({ state: "no-payment-method", cardLabel: null }) });
+
     await userEvent.click(screen.getByRole("button", { name: /Escrow/ }));
 
-    expect(screen.getByText(/nothing is charged automatically/)).toBeInTheDocument();
+    expect(screen.getByText("Optional: add a card and turn on Auto Top-Up to keep this deployment funded when your credits run low.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/charged \$/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add Credits" })).not.toBeInTheDocument();
 
     const cta = screen.getByRole("link", { name: "Add Payment Method" });
+    expect(cta).toHaveClass("border-input");
+    expect(cta).not.toHaveClass("bg-primary");
     expect(cta).toHaveAttribute("href", UrlService.billing({ setupAutoTopUp: true }));
     expect(cta).toHaveAttribute("target", "_blank");
   });
@@ -160,6 +168,15 @@ describe("FundingImpactReviewSection", () => {
     });
   });
 
+  it("says what the locked GPU costs in the sheet its Add Credits button opens for a trial", async () => {
+    const { openAddCredits } = setup({ impact: visible({ state: "not-enough-available" }), trialGpu: { hourlyPriceUsd: 3 } });
+
+    await userEvent.click(screen.getByRole("button", { name: /Escrow/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Credits" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ context: "review_funding_impact", trialGpu: { hourlyPriceUsd: 3 } }));
+  });
+
   function visible(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {
     return {
       kind: "visible",
@@ -172,11 +189,12 @@ describe("FundingImpactReviewSection", () => {
       chargeUsd: 100,
       cardLabel: "Visa **** 4242",
       trialDurationHours: 24,
+      trialShortfall: null,
       ...overrides
     };
   }
 
-  function setup(input: { impact: FundingImpact; runtimeLimitHours?: number }) {
+  function setup(input: { impact: FundingImpact; runtimeLimitHours?: number; trialGpu?: { hourlyPriceUsd?: number } }) {
     const openAddCredits = vi.fn();
     const useAddCredits: typeof DEPENDENCIES.useAddCredits = () => openAddCredits;
     const BalanceBreakdownBar: typeof DEPENDENCIES.BalanceBreakdownBar = ({ segments, threshold }) => (
@@ -198,6 +216,7 @@ describe("FundingImpactReviewSection", () => {
         <FundingImpactReviewSection
           impact={input.impact}
           runtimeLimitHours={input.runtimeLimitHours}
+          trialGpu={input.trialGpu}
           dependencies={{ useAddCredits, BalanceBreakdownBar, UsdValue, Link, Skeleton }}
         />
       )

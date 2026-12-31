@@ -6,16 +6,28 @@ import { cn, copyTextToClipboard } from "@akashnetwork/ui/utils";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, ArrowUpRight, Braces, Check, ChevronDown, ChevronUp, Container, Copy, KeyRound, Rocket, Sparkles, Terminal } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { useOnboardingApiKey } from "@src/components/onboarding-picker/ApiKeySetup/useOnboardingApiKey";
+import { TrialActivationStatus } from "@src/components/onboarding-picker/TrialActivationStatus/TrialActivationStatus";
 import { AI_AGENTS_DOCS_URL, AKASH_SKILL_INSTALL_COMMAND, AKT_DOCS_URL, API_REFERENCE_URL } from "@src/config/agent-setup.config";
 import { useServices } from "@src/context/ServicesProvider";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
+import { TrialCoverage } from "./TrialCoverage/TrialCoverage";
 import { useGetStartedChecklist } from "./useGetStartedChecklist";
 import { useGetStartedQuickPicks } from "./useGetStartedQuickPicks";
 
-export const DEPENDENCIES = { useGetStartedChecklist, useGetStartedQuickPicks, useMarkAutoDeployStart, useOnboardingApiKey, useRouter, useServices };
+export const DEPENDENCIES = {
+  useGetStartedChecklist,
+  useGetStartedQuickPicks,
+  useMarkAutoDeployStart,
+  useOnboardingApiKey,
+  useRouter,
+  useSearchParams,
+  useServices,
+  TrialCoverage,
+  TrialActivationStatus
+};
 
 export const AKASHML_URL = "https://playground.akashml.com/?utm_source=akash-console&utm_medium=get-started&utm_campaign=trial-onboarding";
 
@@ -50,19 +62,42 @@ const exportApiKeyLine = (apiKey: string) => `export AKASH_API_KEY="${apiKey}"`;
 const aktLoginLine = (apiKey: string) => `akt console login ${apiKey}`;
 
 export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { dependencies?: typeof DEPENDENCIES }) {
-  const { isVisible, steps, hasSetUpTools, doneCount, stepCount, isComplete, dismiss, markAgentSetupCopied } = d.useGetStartedChecklist();
+  const {
+    isVisible,
+    isAwaitingTrial,
+    isTrialActivationSlow,
+    isFirstDeployFree,
+    steps,
+    hasSetUpTools,
+    doneCount,
+    stepCount,
+    isComplete,
+    dismiss,
+    markAgentSetupCopied
+  } = d.useGetStartedChecklist();
   const router = d.useRouter();
   const [quickPick] = d.useGetStartedQuickPicks();
   const markAutoDeployStart = d.useMarkAutoDeployStart();
   const { urlService, analyticsService } = d.useServices();
-  const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const searchParams = d.useSearchParams();
+  const isToolsIntent = searchParams?.get("intent") === "tools";
+  const [isToolsOpen, setIsToolsOpen] = useState(isToolsIntent);
   const [isCreatedKeyReleased, setIsCreatedKeyReleased] = useState(false);
   const onboardingApiKey = d.useOnboardingApiKey({ enabled: isVisible && isToolsOpen });
   const isHoldingUncopiedKey = !!onboardingApiKey.createdApiKey?.apiKey && !isCreatedKeyReleased;
 
+  if (isAwaitingTrial) {
+    return (
+      <div className="mb-8">
+        <d.TrialActivationStatus isSlow={isTrialActivationSlow} hint="Your free first deployment is offered here as soon as it's ready." />
+      </div>
+    );
+  }
+
   if (!isVisible && !isHoldingUncopiedKey) return null;
 
-  const nextStep = !steps.hasDeployed ? "deploy" : !hasSetUpTools ? "tools" : undefined;
+  const firstPendingStep = !steps.hasDeployed ? "deploy" : !hasSetUpTools ? "tools" : undefined;
+  const nextStep = isToolsIntent && !hasSetUpTools ? "tools" : firstPendingStep;
 
   const trackStepClick = (step: GetStartedStep, option: string) => {
     analyticsService.track("get_started_step_click", { category: "onboarding", step, option });
@@ -134,6 +169,8 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
         </Button>
       </div>
 
+      {isFirstDeployFree && <d.TrialCoverage />}
+
       <ol className="flex flex-col gap-3">
         <StepBar
           Icon={Rocket}
@@ -142,7 +179,7 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
           description={
             steps.hasDeployed
               ? "Your first app is live. Deploy another any time."
-              : "Start with a ready-made page, or bring your own Docker image. Runs on your trial credits."
+              : `${isFirstDeployFree ? "Free on your trial credit. " : ""}Start with a ready-made page, or bring your own Docker image.`
           }
           actions={
             <>
@@ -155,6 +192,7 @@ export function GetStartedChecklist({ dependencies: d = DEPENDENCIES }: { depend
               {quickPick && (
                 <Button variant={nextStep === "deploy" ? "default" : "outline"} size="sm" className={BAR_BUTTON_CLASSES} onClick={deployQuickPick}>
                   Deploy {quickPick.label}
+                  {isFirstDeployFree && " free"}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               )}

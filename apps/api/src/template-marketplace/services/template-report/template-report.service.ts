@@ -48,7 +48,7 @@ export class TemplateReportService {
     const templateVersionId = template.currentVersionId;
 
     return await this.txService.transaction(async () => {
-      await this.templateRateLimiterService.assertWithinLimits("report", { userId: reporterUserId, organizationId: reporterOrganizationId });
+      await this.templateRateLimiterService.recordWithinLimits("report", { userId: reporterUserId, organizationId: reporterOrganizationId });
       const filed = await this.templateReportRepository.fileUnlessReported({
         templateId: id,
         templateVersionId,

@@ -687,6 +687,43 @@ describe(AccountDeletionService.name, () => {
       ]);
     });
 
+    it("refuses a new trial to a sign-up with the browser id of a deleted trial account after its network changed, once enforced", async () => {
+      const { service, account, token, answerActiveDeployments, setBrowserIdOf, startTrialOf, limitReturningTrials, signUpAgain } = await setup();
+      answerActiveDeployments([]);
+      limitReturningTrials({ cooldownHours: 4, browserMatchMode: "enforce" });
+      const browserId = await setBrowserIdOf(account, faker.string.uuid());
+      await startTrialOf(account, { isTrialing: true, activatedAt: new Date() });
+
+      await service.confirm({ token });
+      const { user, wallet, grantTrial } = await signUpAgain({
+        userId: `auth0|${faker.string.alphanumeric(24)}`,
+        email: faker.internet.email().toLowerCase(),
+        lastBrowserId: browserId
+      });
+
+      expect(grantTrial).not.toHaveBeenCalled();
+      expect(wallet).toMatchObject({ isTrialing: false, abuseLockedAt: expect.any(Date), abuseLockedReason: DELETED_TRIAL_ACCOUNT_LOCK_REASON });
+      expect(await findJobRows(ReviewRefusedTrial[JOB_NAME], { data: { userId: user.id } })).toHaveLength(1);
+    });
+
+    it("grants that sign-up its trial while browser id matching only reports", async () => {
+      const { service, account, token, answerActiveDeployments, setBrowserIdOf, startTrialOf, limitReturningTrials, signUpAgain } = await setup();
+      answerActiveDeployments([]);
+      limitReturningTrials({ cooldownHours: 4, browserMatchMode: "report" });
+      const browserId = await setBrowserIdOf(account, faker.string.uuid());
+      await startTrialOf(account, { isTrialing: true, activatedAt: new Date() });
+
+      await service.confirm({ token });
+      const { wallet, grantTrial } = await signUpAgain({
+        userId: `auth0|${faker.string.alphanumeric(24)}`,
+        email: faker.internet.email().toLowerCase(),
+        lastBrowserId: browserId
+      });
+
+      expect(grantTrial).toHaveBeenCalledWith(expect.anything(), { addressIndex: wallet.id });
+      expect(wallet).toMatchObject({ isTrialing: true, abuseLockedAt: null });
+    });
+
     it("grants a trial to the same email and browser after the e2e suite deleted its trial account on the e2e inbox domain", async () => {
       const { service, db, account, token, answerActiveDeployments, setEmailOf, setFingerprintOf, startTrialOf, limitReturningTrials, signUpAgain } =
         await setup();
@@ -766,12 +803,14 @@ describe(AccountDeletionService.name, () => {
       expect(wallet).toMatchObject({ isTrialing: true, activatedAt: expect.any(Date) });
     });
 
-    it("keeps no identity, email, fingerprint or user id of a deleted trial account in plain text", async () => {
-      const { service, db, account, token, answerActiveDeployments, setEmailOf, setFingerprintOf, startTrialOf, limitReturningTrials } = await setup();
+    it("keeps no identity, email, fingerprint, browser id or user id of a deleted trial account in plain text", async () => {
+      const { service, db, account, token, answerActiveDeployments, setEmailOf, setFingerprintOf, setBrowserIdOf, startTrialOf, limitReturningTrials } =
+        await setup();
       answerActiveDeployments([]);
       limitReturningTrials({ cooldownHours: 4 });
       const email = await setEmailOf(account, faker.internet.email());
       const fingerprint = await setFingerprintOf(account, faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" }));
+      const browserId = await setBrowserIdOf(account, faker.string.uuid());
       await startTrialOf(account, { isTrialing: true, activatedAt: new Date() });
 
       await service.confirm({ token });
@@ -786,6 +825,7 @@ describe(AccountDeletionService.name, () => {
           identityHash: expect.stringMatching(/^[0-9a-f]{64}$/),
           emailHash: expect.stringMatching(/^[0-9a-f]{64}$/),
           fingerprintHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+          browserIdHash: expect.stringMatching(/^[0-9a-f]{64}$/),
           walletAddress: account.address,
           refusedUserId: null,
           createdAt: expect.any(Date)
@@ -795,6 +835,7 @@ describe(AccountDeletionService.name, () => {
       expect(stored).not.toContain(account.user.userId!.toLowerCase());
       expect(stored).not.toContain(email.toLowerCase());
       expect(stored).not.toContain(fingerprint);
+      expect(stored).not.toContain(browserId);
       expect(stored).not.toContain(account.user.id);
     });
 
@@ -1047,7 +1088,22 @@ describe(AccountDeletionService.name, () => {
         .where(eq(resolveTable("UserWallets").id, wallet.id));
     }
 
-    function limitReturningTrials(limits: { cooldownHours: number; maxReturns?: number; matchesFingerprint?: boolean; e2eEmailDomain?: string }) {
+    async function setBrowserIdOf({ user }: Awaited<ReturnType<typeof seedAccount>>, browserId: string) {
+      await db
+        .update(resolveTable("Users"))
+        .set({ lastBrowserId: browserId })
+        .where(eq(resolveTable("Users").id, user.id));
+
+      return browserId;
+    }
+
+    function limitReturningTrials(limits: {
+      cooldownHours: number;
+      maxReturns?: number;
+      matchesFingerprint?: boolean;
+      e2eEmailDomain?: string;
+      browserMatchMode?: "off" | "report" | "enforce";
+    }) {
       const workloadAbuseConfig = container.resolve(WorkloadAbuseConfigService);
       const readWorkloadAbuseConfig = workloadAbuseConfig.get.bind(workloadAbuseConfig);
       const overrides: Partial<Record<Parameters<typeof readWorkloadAbuseConfig>[0], unknown>> = {
@@ -1055,13 +1111,14 @@ describe(AccountDeletionService.name, () => {
         WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS: limits.cooldownHours,
         WORKLOAD_ABUSE_DELETED_TRIAL_MAX_RETURNS: limits.maxReturns ?? 5,
         WORKLOAD_ABUSE_DELETED_TRIAL_MATCH_FINGERPRINT: limits.matchesFingerprint ?? true,
-        WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: limits.e2eEmailDomain
+        WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: limits.e2eEmailDomain,
+        WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE: limits.browserMatchMode ?? "report"
       };
       vi.spyOn(workloadAbuseConfig, "get").mockImplementation((key =>
         key in overrides ? overrides[key] : readWorkloadAbuseConfig(key)) as typeof workloadAbuseConfig.get);
     }
 
-    async function signUpAgain(identity: { userId: string; email: string; lastFingerprint?: string }) {
+    async function signUpAgain(identity: { userId: string; email: string; lastFingerprint?: string; lastBrowserId?: string }) {
       const lastFingerprint = identity.lastFingerprint ?? faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" });
       const user = await seedUser({ ...identity, lastFingerprint, emailVerified: true });
       await personalOrganizationService.ensureForUser(user);
@@ -1207,6 +1264,7 @@ describe(AccountDeletionService.name, () => {
       answerBalanceOf,
       setEmailOf,
       setFingerprintOf,
+      setBrowserIdOf,
       lockForWorkloadAbuse,
       startTrialOf,
       limitReturningTrials,

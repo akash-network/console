@@ -96,6 +96,20 @@ describe("DeploymentDangerZone", () => {
     expect(screen.getByText("Stop all services and permanently tear down this deployment. This action can't be undone.")).toBeInTheDocument();
   });
 
+  it("says a reserved deployment's GPUs go back to the reservation when it closes", () => {
+    setup({ reservedGpus: "6 H100s" });
+
+    expect(screen.getByText("Closing it gives its 6 H100s back to your reservation right away.")).toBeInTheDocument();
+    expect(screen.queryByText(/permanently tear down/)).not.toBeInTheDocument();
+  });
+
+  it("says a reserved deployment is closing while its close runs in the background", () => {
+    setup({ reservedGpus: "6 H100s", closingDseqs: [DSEQ] });
+
+    expect(screen.getByText("This deployment is closing. You'll get a notification when it's done.")).toBeInTheDocument();
+    expect(screen.queryByText(/back to your reservation/)).not.toBeInTheDocument();
+  });
+
   it("keeps close deployment enabled for a suspended user", () => {
     setup({ accountStatus: "suspended" });
 
@@ -117,6 +131,7 @@ describe("DeploymentDangerZone", () => {
     closeNeverAnswers?: boolean;
     closingDseqs?: string[];
     accountStatus?: AccountStatus;
+    reservedGpus?: string;
   }) {
     const onClosed = vi.fn();
     const confirmCloseDeployment = vi.fn().mockResolvedValue(input.closeReason ?? null);
@@ -136,6 +151,7 @@ describe("DeploymentDangerZone", () => {
       <DeploymentDangerZone
         deployment={mock<DeploymentDto>({ dseq: DSEQ, state: "active" })}
         onClosed={onClosed}
+        reservedGpus={input.reservedGpus}
         dependencies={MockComponents(DEPENDENCIES, {
           useServices,
           useCloseDeploymentConfirm,

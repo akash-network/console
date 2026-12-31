@@ -1,6 +1,8 @@
+import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import createError from "http-errors";
 import { singleton } from "tsyringe";
 
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import type { HardwareRequestOfferStatus, HardwareRequestOfferTerms, HardwareRequestStatus } from "@src/hardware-request/model-schemas";
@@ -14,6 +16,8 @@ import { HardwareRequestBrokerService } from "@src/hardware-request/services/har
 import { HardwareRequestFunnelJob } from "@src/hardware-request/services/hardware-request-funnel/hardware-request-funnel.handler";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { AuditorService } from "@src/provider/services/auditors/auditors.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import { ProviderInventoryStateHttpService } from "@src/provider/services/provider-inventory-state-http/provider-inventory-state-http.service";
 
 export type HardwareRequestOfferDraft = { providerAddress: string; usdPerGpuHour: number; terms: HardwareRequestOfferTerms; expiresAt: string };
 
@@ -32,7 +36,9 @@ export class HardwareRequestOfferBrokerService {
     private readonly txService: TxService,
     private readonly hardwareRequestEventRepository: HardwareRequestEventRepository,
     private readonly hardwareRequestBrokerService: HardwareRequestBrokerService,
-    private readonly jobQueueService: JobQueueService
+    private readonly jobQueueService: JobQueueService,
+    private readonly providerInventoryStateHttpService: ProviderInventoryStateHttpService,
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService
   ) {}
 
   async create(hardwareRequestId: string, draft: HardwareRequestOfferDraft): Promise<HardwareRequestOfferOutput> {
@@ -127,15 +133,25 @@ export class HardwareRequestOfferBrokerService {
 
     if (!provider) throw createError(422, "No provider has this address");
 
-    const auditors = new Set((await this.auditorService.getAuditors()).map(auditor => auditor.address));
+    const [auditorList, providerUptime7d] = await Promise.all([this.auditorService.getAuditors(), this.#findUptime7d(provider)]);
+    const auditors = new Set(auditorList.map(auditor => auditor.address));
 
     return {
       providerAddress,
       providerAudited: provider.providerAttributeSignatures.some(signature => auditors.has(signature.auditor)),
-      providerUptime7d: provider.uptime7d ?? null,
+      providerUptime7d,
       usdPerGpuHour,
       terms,
       expiresAt: new Date(expiresAt)
     };
+  }
+
+  async #findUptime7d(provider: Provider): Promise<number | null> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
+      route: "/internal/hardware-requests/{id}/offers",
+      fromProviderInventory: async () => (await this.providerInventoryStateHttpService.findProviderUptime(provider.owner))?.uptime7d ?? null,
+      fromLegacy: async () => provider.uptime7d ?? null
+    });
   }
 }

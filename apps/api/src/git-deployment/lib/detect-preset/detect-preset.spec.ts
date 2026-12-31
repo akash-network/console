@@ -109,7 +109,7 @@ describe(detectPreset.name, () => {
       ["Gemfile", { id: "ruby", label: "Ruby" }],
       ["pom.xml", { id: "java", label: "Java (Maven)" }],
       ["build.gradle", { id: "java", label: "Java (Gradle)" }],
-      ["Cargo.toml", { id: "rust", label: "Rust" }],
+      ["Cargo.toml", { id: "rust", label: "Rust (not supported yet)" }],
       ["composer.json", { id: "php", label: "PHP" }]
     ] as const)("returns the language preset for %s", (file, preset) => {
       expect(detectPreset({ [file]: "" })).toEqual(preset);

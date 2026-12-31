@@ -19,7 +19,7 @@ export const buildCommunityTemplateCard = (overrides: Partial<CommunityTemplateC
     versionCount: 1,
     publishedAt,
     updatedAt: publishedAt,
-    usage: { deploys: 0, stillUpAfter24h: null, forks: 0 },
+    usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
     scores: { popular: null, trending: null, isTrending: false },
     ...overrides
   };
@@ -43,7 +43,7 @@ export const buildGalleryEntry = (overrides: Partial<GalleryEntry> = {}): Galler
     resources: null,
     versionCount: 1,
     publishedAt: faker.date.past().getTime(),
-    usage: { deploys: 0, stillUpAfter24h: null, forks: 0 },
+    usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
     scores: { popular: null, trending: null, isTrending: false },
     curatedRank: 2,
     searchText: title.toLowerCase(),

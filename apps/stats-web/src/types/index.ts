@@ -4,7 +4,6 @@ export * from "./block";
 export * from "./transaction";
 export * from "./address";
 export * from "./validator";
-export * from "./proposal";
 export * from "./deployment";
 export * from "./gpu";
 

@@ -1015,7 +1015,8 @@ describe("DeploymentDetail", () => {
     const DeploymentLaunchState = vi.fn(() => <div>launch-state</div>);
     const useDeploymentTemplate = vi.fn<typeof DEPENDENCIES.useDeploymentTemplate>(() => ({
       templateId: input?.templateId ?? input?.template?.id,
-      template: input?.template
+      template: input?.template,
+      templateVersion: undefined
     }));
     const DeploymentTemplateGuide = vi.fn(() => <div>template-guide</div>);
     const useDeploymentApp = vi.fn<typeof DEPENDENCIES.useDeploymentApp>(() => input?.app);

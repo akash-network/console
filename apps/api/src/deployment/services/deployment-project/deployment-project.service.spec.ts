@@ -3,6 +3,7 @@ import { faker } from "@faker-js/faker";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { organizationRules } from "@src/auth/services/ability/ability-rules";
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
@@ -18,11 +19,17 @@ import type { OrganizationRole } from "@src/organization/model-schemas/organizat
 import type { ProjectOutput, ProjectRepository } from "@src/organization/repositories/project/project.repository";
 import type { OrganizationActivityService } from "@src/organization/services/organization-activity/organization-activity.service";
 import type { ProjectScope } from "@src/organization/types/organization-context";
-import { DeploymentProjectService, PROJECT_REQUIRED_ERROR_CODE } from "./deployment-project.service";
+import { APP_IMPORT_FORBIDDEN_ERROR_CODE, DeploymentProjectService, PROJECT_REQUIRED_ERROR_CODE } from "./deployment-project.service";
 
 import { createApp } from "@test/seeders/git-deployment.seeder";
 import { createOrganizationContext, createProjectsScope } from "@test/seeders/organization-context.seeder";
 import { createUser } from "@test/seeders/user.seeder";
+
+const APP_IMPORT_FORBIDDEN = {
+  status: 403,
+  message: "Importing a repository needs write access to a project in this organization",
+  errorCode: APP_IMPORT_FORBIDDEN_ERROR_CODE
+};
 
 describe(DeploymentProjectService.name, () => {
   describe("resolveFilingProject", () => {
@@ -121,6 +128,28 @@ describe(DeploymentProjectService.name, () => {
       await expect(service.resolveFilingProject()).rejects.toMatchObject({ status: 400, errorCode: PROJECT_REQUIRED_ERROR_CODE });
     });
 
+    it("files an App into a project the caller may import into", async () => {
+      const { service, project } = setup();
+
+      await expect(service.resolveFilingProject(project.id, "App")).resolves.toBe(project.id);
+    });
+
+    it("refuses with 404 an App filed into a project outside the caller's scope", async () => {
+      const { service, project } = setup({ scopedProjectIds: [faker.string.uuid()] });
+
+      await expect(service.resolveFilingProject(project.id, "App")).rejects.toMatchObject({ status: 404, message: "Project not found" });
+    });
+
+    it("asks for a project to import the repository into when the default project is outside the caller's scope", async () => {
+      const { service } = setup({ scopedProjectIds: [faker.string.uuid()] });
+
+      await expect(service.resolveFilingProject(undefined, "App")).rejects.toMatchObject({
+        status: 400,
+        message: "Choose a project to import the repository into",
+        errorCode: PROJECT_REQUIRED_ERROR_CODE
+      });
+    });
+
     it("files a template into a project the caller may save templates in", async () => {
       const { service, project } = setup({ templateProjectIds: [faker.string.uuid()] });
 
@@ -137,6 +166,107 @@ describe(DeploymentProjectService.name, () => {
         message: "Choose a project to save the template in",
         errorCode: PROJECT_REQUIRED_ERROR_CODE
       });
+    });
+  });
+
+  describe("assertCanImportApp", () => {
+    it.each(["owner", "admin"] as const)("lets an organization-wide %s import into any live project", async role => {
+      const { service, projectRepository, context } = setup({ role, withOrganizationRules: true, activeProjectIds: [faker.string.uuid()] });
+
+      await expect(service.assertCanImportApp()).resolves.toBeUndefined();
+
+      expect(projectRepository.findActiveIdsOf).toHaveBeenCalledWith(context.organizationId);
+    });
+
+    it("refuses an organization-wide owner of an organization without a live project", async () => {
+      const { service } = setup({ role: "owner", withOrganizationRules: true, activeProjectIds: [] });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("lets a member import into the one project they may write to, without looking up the organization's projects", async () => {
+      const [readOnlyProjectId, writableProjectId] = [faker.string.uuid(), faker.string.uuid()];
+      const { service, projectRepository } = setup({
+        role: "member",
+        withOrganizationRules: true,
+        projectScope: createProjectsScope([readOnlyProjectId, writableProjectId], { writableProjectIds: [writableProjectId] })
+      });
+
+      await expect(service.assertCanImportApp()).resolves.toBeUndefined();
+
+      expect(projectRepository.findActiveIdsOf).not.toHaveBeenCalled();
+    });
+
+    it("lets a member reaching every project of the organization import", async () => {
+      const projectIds = [faker.string.uuid(), faker.string.uuid()];
+      const { service } = setup({ role: "member", withOrganizationRules: true, projectScope: createProjectsScope(projectIds) });
+
+      await expect(service.assertCanImportApp()).resolves.toBeUndefined();
+    });
+
+    it("lets a project-bound key import into the project it is bound to", async () => {
+      const projectId = faker.string.uuid();
+      const { service } = setup({ role: "member", withOrganizationRules: true, projectScope: createProjectsScope([projectId]), apiKeyProjectId: projectId });
+
+      await expect(service.assertCanImportApp()).resolves.toBeUndefined();
+    });
+
+    it("refuses a member granted no project", async () => {
+      const { service } = setup({ role: "member", withOrganizationRules: true, projectScope: createProjectsScope([]) });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a member who may only read the projects they reach", async () => {
+      const { service } = setup({
+        role: "member",
+        withOrganizationRules: true,
+        projectScope: createProjectsScope([faker.string.uuid()], { writableProjectIds: [] })
+      });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a member whose writable project lies outside the projects they reach", async () => {
+      const { service } = setup({
+        role: "member",
+        withOrganizationRules: true,
+        projectScope: createProjectsScope([faker.string.uuid()], { writableProjectIds: [faker.string.uuid()] })
+      });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a viewer of a project", async () => {
+      const projectId = faker.string.uuid();
+      const { service } = setup({ role: "viewer", withOrganizationRules: true, projectScope: createProjectsScope([projectId], { writableProjectIds: [projectId] }) });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a billing member", async () => {
+      const { service } = setup({ role: "billing", withOrganizationRules: true, projectScope: createProjectsScope([]) });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a project-bound key narrowed to no project", async () => {
+      const { service } = setup({
+        role: "member",
+        withOrganizationRules: true,
+        projectScope: createProjectsScope([]),
+        apiKeyProjectId: faker.string.uuid()
+      });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+    });
+
+    it("refuses a request running in no organization", async () => {
+      const { service, projectRepository } = setup({ withoutContext: true });
+
+      await expect(service.assertCanImportApp()).rejects.toMatchObject(APP_IMPORT_FORBIDDEN);
+
+      expect(projectRepository.findActiveIdsOf).not.toHaveBeenCalled();
     });
   });
 
@@ -342,14 +472,20 @@ describe(DeploymentProjectService.name, () => {
     projectScope?: ProjectScope;
     templateProjectIds?: string[];
     withoutContext?: boolean;
+    withOrganizationRules?: boolean;
+    apiKeyProjectId?: string;
+    activeProjectIds?: string[];
   }) {
     const user = createUser();
     const context = createOrganizationContext({ role: input?.role ?? "owner", projectScope: input?.projectScope });
     const projectConditions = input?.scopedProjectIds ? { projectId: { $in: input.scopedProjectIds } } : {};
-    const ability = createMongoAbility<MongoAbility>([
-      { action: "create", subject: "DeploymentSetting", conditions: { organizationId: context.organizationId, userId: user.id, ...projectConditions } },
-      { action: "create", subject: "Template", conditions: { organizationId: context.organizationId, projectId: { $in: input?.templateProjectIds ?? [] } } }
-    ]);
+    const ability = input?.withOrganizationRules
+      ? createMongoAbility<MongoAbility>(organizationRules(user, context, input.apiKeyProjectId ? { projectId: input.apiKeyProjectId } : undefined))
+      : createMongoAbility<MongoAbility>([
+          { action: "create", subject: "DeploymentSetting", conditions: { organizationId: context.organizationId, userId: user.id, ...projectConditions } },
+          { action: "create", subject: "Template", conditions: { organizationId: context.organizationId, projectId: { $in: input?.templateProjectIds ?? [] } } },
+          { action: "create", subject: "App", conditions: { organizationId: context.organizationId, ...projectConditions } }
+        ]);
     const project = mock<ProjectOutput>({ id: faker.string.uuid(), organizationId: context.organizationId, name: faker.word.noun() });
     const target = mock<ProjectOutput>({ id: faker.string.uuid(), organizationId: context.organizationId, name: faker.word.noun() });
     const deployment = mock<DeploymentSettingsOutput>({
@@ -363,6 +499,7 @@ describe(DeploymentProjectService.name, () => {
     const projectRepository = mock<ProjectRepository>();
     projectRepository.findOneBy.mockResolvedValue(project);
     projectRepository.findActiveAndLock.mockResolvedValue(target);
+    projectRepository.findActiveIdsOf.mockResolvedValue(input?.activeProjectIds ?? []);
     const scopedSettingRepository = mock<DeploymentSettingRepository>();
     scopedSettingRepository.find.mockResolvedValue([deployment]);
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();

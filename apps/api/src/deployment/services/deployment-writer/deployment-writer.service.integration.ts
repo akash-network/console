@@ -478,7 +478,7 @@ describe(DeploymentWriterService.name, () => {
 
     it("records what it changed on its pending activity, on its apply and in the feed of the organization the deployment is filed in", async () => {
       const { user, dseq, patchInBackground, findActivities, findTeamActivities } = await setup({ name: "web-update" });
-      const changes = { services: [{ service: "web", image: "nginx:1.27" }] };
+      const changes = { services: [{ service: "web", previousImage: "nginx", image: "nginx:1.27" }] };
 
       const accepted = await patchInBackground();
 

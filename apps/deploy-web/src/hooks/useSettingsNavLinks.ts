@@ -1,6 +1,6 @@
 "use client";
 import type { ComponentType } from "react";
-import { ChartColumnIncreasing, Cpu, CreditCard, Gift, KeyRound, MessageSquareWarning, Settings, Users } from "lucide-react";
+import { CalendarClock, ChartColumnIncreasing, Cpu, CreditCard, Gift, KeyRound, MessageSquareWarning, Settings, Users } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { canViewBillingAndUsage, hasGeneralSettingsPage, hasMembersPage } from "@src/components/organizations/organizationAccess";
@@ -8,6 +8,7 @@ import { useActiveOrganization } from "@src/context/OrganizationProvider/Organiz
 import { useFlag } from "@src/hooks/useFlag";
 import { useAffiliateEligibilityQuery } from "@src/queries/useAffiliateEligibilityQuery";
 import { useAffiliateProfileQuery } from "@src/queries/useAffiliateProfileQuery";
+import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { isRouteActive } from "@src/utils/isRouteActive";
 import { UrlService } from "@src/utils/urlUtils";
 
@@ -18,7 +19,7 @@ export type SettingsNavLink = {
   icon: ComponentType<{ className?: string }>;
 };
 
-export const DEPENDENCIES = { usePathname, useFlag, useActiveOrganization, useAffiliateProfileQuery, useAffiliateEligibilityQuery };
+export const DEPENDENCIES = { usePathname, useFlag, useActiveOrganization, useAffiliateProfileQuery, useAffiliateEligibilityQuery, useTeamReservationsQuery };
 
 /**
  * Single source of truth for the settings navigation items, shared by the top-nav Settings dropdown
@@ -32,6 +33,8 @@ export function useSettingsNavLinks({ dependencies: d = DEPENDENCIES }: { depend
   const { data: eligibility } = d.useAffiliateEligibilityQuery({
     enabled: isOpenEnrollmentEnabled && affiliateProfile === null
   });
+  const { data: reservations } = d.useTeamReservationsQuery();
+  const showsReservation = activeOrganization?.type === "team" && !!reservations?.length;
   const showsGeneral = !!activeOrganization && hasGeneralSettingsPage(activeOrganization.type);
   const showsMembers = !!activeOrganization && hasMembersPage(activeOrganization.type);
   const showsBillingAndUsage = !activeOrganization || canViewBillingAndUsage(activeOrganization.role);
@@ -41,6 +44,9 @@ export function useSettingsNavLinks({ dependencies: d = DEPENDENCIES }: { depend
   return [
     ...(showsGeneral ? [{ title: "General", url: UrlService.organizationSettings(), isActive: isRouteActive(pathname, "/organization"), icon: Settings }] : []),
     ...(showsMembers ? [{ title: "Members", url: UrlService.members(), isActive: isRouteActive(pathname, "/members"), icon: Users }] : []),
+    ...(showsReservation
+      ? [{ title: "Reservation", url: UrlService.reservation(), isActive: isRouteActive(pathname, "/reservation"), icon: CalendarClock }]
+      : []),
     ...(showsBillingAndUsage ? [{ title: "Billing", url: UrlService.billing(), isActive: isRouteActive(pathname, "/billing"), icon: CreditCard }] : []),
     { title: "API Keys", url: UrlService.userApiKeys(), isActive: isRouteActive(pathname, "/user/api-keys"), icon: KeyRound },
     ...(showsBillingAndUsage ? [{ title: "Usage", url: UrlService.usage(), isActive: isRouteActive(pathname, "/usage"), icon: ChartColumnIncreasing }] : []),

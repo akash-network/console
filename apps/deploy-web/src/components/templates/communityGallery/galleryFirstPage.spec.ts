@@ -74,7 +74,7 @@ describe(buildGalleryFirstPage.name, () => {
           title: `Community ${String(index).padStart(2, "0")}`,
           categories: ["Tools"],
           publishedAt: new Date(Date.UTC(2026, 0, 1 + index)).toISOString(),
-          usage: { deploys: index + 1, stillUpAfter24h: null, forks: 0 },
+          usage: { deploys: index + 1, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
           scores: { popular: index + 1, trending: index, isTrending: index >= firstTrendingIndex }
         })
       ),

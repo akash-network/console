@@ -28,6 +28,10 @@ const EnvNamesSchema = z.array(z.string());
 const DeploymentServiceChangesSchema = z.object({
   service: z.string().openapi({ description: "The service the update changed." }),
   image: z.string().optional().openapi({ description: "The image the service now runs, when the update changed it." }),
+  previousImage: z
+    .string()
+    .optional()
+    .openapi({ description: "The image the service ran before, when the update changed it on a service that already had one." }),
   addedEnv: EnvNamesSchema.optional().openapi({ description: "Environment variables the update added, by name." }),
   changedEnv: EnvNamesSchema.optional().openapi({ description: "Environment variables the update gave a new value, by name." }),
   removedEnv: EnvNamesSchema.optional().openapi({ description: "Environment variables the update removed, by name." }),

@@ -1,4 +1,4 @@
-import type { ProviderSnapshotNode } from "@akashnetwork/database/dbSchemas/akash";
+import type { NodeWithCpus } from "@src/utils/cpu-model/cpu-model";
 
 export type CpuArchAgreement = "match" | "mismatch" | "unknown";
 
@@ -21,7 +21,7 @@ export function normalizeCpuArch(arch: string | null | undefined): string | null
   return CPU_ARCH_ALIASES[trimmed] ?? trimmed;
 }
 
-export function getReportedCpuArchs(nodes: ProviderSnapshotNode[]): string[] {
+export function getReportedCpuArchs(nodes: NodeWithCpus[]): string[] {
   const archs = nodes
     .flatMap(node => node.cpus ?? [])
     .map(cpu => normalizeCpuArch(cpu.arch))

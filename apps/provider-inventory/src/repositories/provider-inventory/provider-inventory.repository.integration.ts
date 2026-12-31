@@ -1,6 +1,6 @@
 import "@src/providers";
 
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
@@ -291,6 +291,139 @@ describe(ProviderInventoryRepository.name, () => {
     });
   });
 
+  describe("findOnlineProvidersToEnrich", () => {
+    it("returns the owner, host and last known ip of every online provider", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1b", hostUri: "https://b:8443", enrichment: { ip: "203.0.113.10" } });
+      await seed(db, { owner: "akash1a", hostUri: "https://a:8443" });
+      await seed(db, { owner: "akash1offline", isOnline: false, isOnlineSince: null });
+
+      const providers = await repository.findOnlineProvidersToEnrich();
+
+      expect(providers).toEqual([
+        { owner: "akash1a", hostUri: "https://a:8443", ip: null },
+        { owner: "akash1b", hostUri: "https://b:8443", ip: "203.0.113.10" }
+      ]);
+    });
+  });
+
+  describe("updateVersions", () => {
+    it("stores the versions and when they were checked without touching updatedAt", async () => {
+      const { repository, db } = setup();
+      const lastStreamWriteAt = new Date("2026-01-01T00:00:00Z");
+      await seed(db, { owner: "akash1a", updatedAt: lastStreamWriteAt });
+      await seed(db, { owner: "akash1other" });
+      const checkStartedAt = await dbNow(db);
+
+      await repository.updateVersions("akash1a", { akashVersion: "0.6.4", cosmosSdkVersion: "0.45.16" });
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({ akashVersion: "0.6.4", cosmosSdkVersion: "0.45.16", updatedAt: lastStreamWriteAt });
+      expect(row.versionsCheckedAt?.getTime()).toBeGreaterThanOrEqual(checkStartedAt.getTime());
+      const [other] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1other"));
+      expect(other).toMatchObject({ akashVersion: null, cosmosSdkVersion: null, versionsCheckedAt: null });
+    });
+
+    it("clears versions the provider no longer reports as semver", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1a", enrichment: { akashVersion: "0.6.4", cosmosSdkVersion: "0.45.16" } });
+
+      await repository.updateVersions("akash1a", { akashVersion: null, cosmosSdkVersion: null });
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({ akashVersion: null, cosmosSdkVersion: null });
+    });
+  });
+
+  describe("updateLocation", () => {
+    it("stores the ip, its location and when it was checked without touching updatedAt", async () => {
+      const { repository, db } = setup();
+      const lastStreamWriteAt = new Date("2026-01-01T00:00:00Z");
+      await seed(db, { owner: "akash1a", updatedAt: lastStreamWriteAt });
+      await seed(db, { owner: "akash1other" });
+      const checkStartedAt = await dbNow(db);
+
+      await repository.updateLocation("akash1a", {
+        ip: "203.0.113.10",
+        region: "Ontario",
+        regionCode: "ON",
+        country: "Canada",
+        countryCode: "CA",
+        lat: 43.6532,
+        lon: -79.3832
+      });
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({
+        ip: "203.0.113.10",
+        ipRegion: "Ontario",
+        ipRegionCode: "ON",
+        ipCountry: "Canada",
+        ipCountryCode: "CA",
+        ipLat: "43.6532",
+        ipLon: "-79.3832",
+        updatedAt: lastStreamWriteAt
+      });
+      expect(row.locationCheckedAt?.getTime()).toBeGreaterThanOrEqual(checkStartedAt.getTime());
+      const [other] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1other"));
+      expect(other).toMatchObject({ ip: null, ipCountry: null, locationCheckedAt: null });
+    });
+  });
+
+  describe("markLocationChecked", () => {
+    it("stamps when the location was checked and leaves the stored location and updatedAt alone", async () => {
+      const { repository, db } = setup();
+      const lastStreamWriteAt = new Date("2026-01-01T00:00:00Z");
+      await seed(db, { owner: "akash1a", updatedAt: lastStreamWriteAt, enrichment: STORED_ENRICHMENT });
+      await seed(db, { owner: "akash1other" });
+      const checkStartedAt = await dbNow(db);
+
+      await repository.markLocationChecked("akash1a");
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({ ...STORED_ENRICHMENT, locationCheckedAt: expect.any(Date), updatedAt: lastStreamWriteAt });
+      expect(row.locationCheckedAt?.getTime()).toBeGreaterThan(STORED_ENRICHMENT.locationCheckedAt.getTime());
+      expect(row.locationCheckedAt?.getTime()).toBeGreaterThanOrEqual(checkStartedAt.getTime());
+      const [other] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1other"));
+      expect(other.locationCheckedAt).toBeNull();
+    });
+  });
+
+  describe("versions and location kept across other writes", () => {
+    it("are not overwritten by an inventory update from the stream", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1a", enrichment: STORED_ENRICHMENT });
+
+      await repository.updateInventory(createProvider({ owner: "akash1a" }), createCluster({ cpu: 1000n }));
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject(STORED_ENRICHMENT);
+    });
+
+    it("are not overwritten when discovery upserts the provider's chain record", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1a", hostUri: "https://old:8443", enrichment: STORED_ENRICHMENT });
+
+      await repository.bulkUpsertProviders([
+        createProvider({ owner: "akash1a", hostUri: "https://new:8443", selfAttributes: [{ key: "region", value: "ca" }] })
+      ]);
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({ hostUri: "https://new:8443", ...STORED_ENRICHMENT });
+    });
+
+    it("are not overwritten when the provider is marked online or offline", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1a", isOnline: false, isOnlineSince: null, enrichment: STORED_ENRICHMENT });
+
+      await repository.markAsOnline("akash1a");
+      await repository.bulkMarkOffline(["akash1a"], new Date(Date.now() + 60_000));
+
+      const [row] = await db.select().from(providerInventory).where(eq(providerInventory.owner, "akash1a"));
+      expect(row).toMatchObject({ isOnline: false, ...STORED_ENRICHMENT });
+    });
+  });
+
   describe("markAsOnline", () => {
     it("flips an offline provider to online and stamps isOnlineSince", async () => {
       const { repository, db } = setup();
@@ -421,6 +554,25 @@ describe(ProviderInventoryRepository.name, () => {
   }
 });
 
+const STORED_ENRICHMENT = {
+  akashVersion: "0.6.4",
+  cosmosSdkVersion: "0.45.16",
+  versionsCheckedAt: new Date("2026-02-01T00:00:00Z"),
+  ip: "203.0.113.10",
+  ipRegion: "Ontario",
+  ipRegionCode: "ON",
+  ipCountry: "Canada",
+  ipCountryCode: "CA",
+  ipLat: "43.6532",
+  ipLon: "-79.3832",
+  locationCheckedAt: new Date("2026-02-01T00:00:00Z")
+};
+
+async function dbNow(db: PostgresJsDatabase): Promise<Date> {
+  const [{ now }] = await db.execute<{ now: string }>(sql`SELECT now()::text AS now`);
+  return new Date(now);
+}
+
 async function collect<T>(stream: AsyncGenerator<T>): Promise<T[]> {
   const result: T[] = [];
   for await (const item of stream) result.push(item);
@@ -436,6 +588,7 @@ interface SeedInput {
   signedAttributes?: { key: string; value: string; auditor: string }[];
   auditedBy?: string[];
   updatedAt?: Date;
+  enrichment?: Partial<typeof providerInventory.$inferInsert>;
 }
 
 async function seed(db: PostgresJsDatabase, input: SeedInput): Promise<void> {
@@ -447,7 +600,8 @@ async function seed(db: PostgresJsDatabase, input: SeedInput): Promise<void> {
     selfAttributes: input.selfAttributes ?? [],
     signedAttributes: input.signedAttributes ?? [],
     auditedBy: input.auditedBy ?? [],
-    ...(input.updatedAt && { updatedAt: input.updatedAt })
+    ...(input.updatedAt && { updatedAt: input.updatedAt }),
+    ...input.enrichment
   });
 }
 

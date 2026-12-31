@@ -2,36 +2,42 @@
 
 import type { FC, MouseEvent } from "react";
 import { useId, useMemo } from "react";
-import { Avatar, AvatarFallback, AvatarImage, buttonVariants } from "@akashnetwork/ui/components";
+import { Avatar, AvatarFallback, AvatarImage, Button, buttonVariants } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { ArrowLeft, ArrowRight, LayoutTemplate } from "lucide-react";
+import { ArrowLeft, ArrowRight, GitFork, LayoutTemplate } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { BlockedGpuAlternatives } from "@src/components/deployments/BlockedGpuAlternatives/BlockedGpuAlternatives";
+import { SUMMARY_MAX_LENGTH, TITLE_MAX_LENGTH } from "@src/components/deployments/ConfigureDeployment/templateMode/SaveTemplateDialog/SaveTemplateDialog";
+import { requestedReservationIdOf } from "@src/components/reservations/ReservationDeployContext";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import { useHasInAppHistory } from "@src/hooks/useHasInAppHistory";
+import { useSaveAsTemplate } from "@src/hooks/useSaveAsTemplate/useSaveAsTemplate";
 import { useUser } from "@src/hooks/useUser";
 import type { ApiTemplate } from "@src/types";
 import { UrlService } from "@src/utils/urlUtils";
 import Layout from "../layout/Layout";
-import { needsGpu, needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
+import { importServices, needsGpu, needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
 import { TemplateDeploysAs } from "./TemplateDeploysAs/TemplateDeploysAs";
 import { TemplateDocuments } from "./TemplateDocuments/TemplateDocuments";
 import { describeAwesomeAkashTemplate } from "./templateEvents/templateEvents";
 import { useTrackTemplateEvent } from "./templateEvents/useTrackTemplateEvent";
 
 const OVERLINE_CLASSES = "font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
+const FORK_CLASSES = "shrink-0 gap-2 rounded-[10px] font-semibold";
 
 export const DEPENDENCIES = {
   useRouter,
+  useSearchParams,
   useHasInAppHistory,
   useUser,
   useWallet,
   useFlag,
   useServices,
+  useSaveAsTemplate,
   useTrackTemplateEvent,
   Layout,
   TemplateDocuments,
@@ -59,8 +65,14 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
     [isTrialGpuDisabled, template.deploy, blockedGpuModels]
   );
   const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
+  const services = useMemo(() => importServices(template.deploy), [template.deploy]);
   const { user } = d.useUser();
-  const deployUrl = UrlService.configureDeployment({ templateId: template.id });
+  const requestedReservationId = requestedReservationIdOf(d.useSearchParams());
+  const reservation = d.useFlag("reservations") ? requestedReservationId : undefined;
+  const deployUrl = UrlService.configureDeployment({ templateId: template.id, reservation });
+  const saveAsTemplate = d.useSaveAsTemplate();
+
+  const forkable = isMarketplaceEnabled && template.id && template.deploy ? { id: template.id, sdl: template.deploy } : undefined;
 
   const returnToPreviousPage = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!hasInAppHistory || isOpeningElsewhere(event)) return;
@@ -93,13 +105,41 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
             </div>
           </div>
 
-          <Link
-            href={user?.userId ? deployUrl : UrlService.newLogin({ returnTo: deployUrl })}
-            className={cn(buttonVariants(), "shrink-0 gap-2 rounded-[10px] font-semibold")}
-          >
-            Deploy template
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {forkable &&
+              (user?.userId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    saveAsTemplate({
+                      sdl: forkable.sdl,
+                      suggestedTitle: template.name?.slice(0, TITLE_MAX_LENGTH),
+                      suggestedSummary: template.summary?.slice(0, SUMMARY_MAX_LENGTH)
+                    })
+                  }
+                  className={FORK_CLASSES}
+                >
+                  <GitFork className="h-4 w-4" aria-hidden="true" />
+                  Fork
+                </Button>
+              ) : (
+                <Link
+                  href={UrlService.newLogin({ returnTo: UrlService.templateDetails(forkable.id) })}
+                  className={cn(buttonVariants({ variant: "outline" }), FORK_CLASSES)}
+                >
+                  <GitFork className="h-4 w-4" aria-hidden="true" />
+                  Fork
+                </Link>
+              ))}
+            <Link
+              href={user?.userId ? deployUrl : UrlService.newLogin({ returnTo: deployUrl })}
+              className={cn(buttonVariants(), "shrink-0 gap-2 rounded-[10px] font-semibold")}
+            >
+              Deploy template
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
         </header>
 
         <div className="mt-[22px] grid items-start gap-5 min-[1080px]:grid-cols-[minmax(0,1fr)_300px]">
@@ -107,7 +147,12 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
 
           <aside className="flex min-w-0 flex-col gap-3.5">
             {offersTrialGpuAlternatives && (
-              <d.BlockedGpuAlternatives templateId={template.id} placement="template_detail" {...(isTrialGpuDisabled ? { isEveryGpuLocked: true } : {})} />
+              <d.BlockedGpuAlternatives
+                templateId={template.id}
+                placement="template_detail"
+                services={services}
+                {...(isTrialGpuDisabled ? { isEveryGpuLocked: true } : {})}
+              />
             )}
             <d.TemplateDeploysAs sdl={template.deploy} />
 

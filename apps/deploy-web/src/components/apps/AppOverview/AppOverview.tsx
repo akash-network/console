@@ -2,7 +2,7 @@
 import { extractApiErrorMessage } from "@akashnetwork/openapi-sdk";
 import { Alert, AlertDescription, AlertTitle, Button, LoadingButton, Snackbar } from "@akashnetwork/ui/components";
 import { usePopup } from "@akashnetwork/ui/context";
-import { GitBranch, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { Folder, GitBranch, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSnackbar } from "notistack";
@@ -129,6 +129,12 @@ export function AppOverview({ app, dependencies: d = DEPENDENCIES }: Props) {
                 <GitBranch className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 {app.productionBranch}
               </span>
+              {app.rootDirectory && (
+                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate font-mono">{app.rootDirectory}</span>
+                </span>
+              )}
             </Fact>
           </dl>
         ) : (

@@ -19,12 +19,15 @@ import { TrialCreditSpendRollupService } from "@src/dashboard/services/trial-cre
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
 import { LeaseGpuController } from "@src/deployment/controllers/lease-gpu.controller";
+import { PullCredentialRotationService } from "@src/git-deployment/services/pull-credential-rotation/pull-credential-rotation.service";
 import { GpuMarketPriceService } from "@src/gpu/services/gpu-market-price/gpu-market-price.service";
 import { ProviderController } from "@src/provider/controllers/provider/provider.controller";
 import { DataKeyRekeyController } from "@src/secret/controllers/data-key-rekey/data-key-rekey.controller";
 import { DataKeyRewrapController } from "@src/secret/controllers/data-key-rewrap/data-key-rewrap.controller";
 import { TeamSecretsResealController } from "@src/secret/controllers/team-secrets-reseal/team-secrets-reseal.controller";
 import { WorkloadAbuseController } from "@src/workload-abuse/controllers/workload-abuse.controller";
+import { writeYearRecapPreviews } from "@src/year-recap/lib/year-recap-preview-files/year-recap-preview-files";
+import { YearRecapCampaignService } from "@src/year-recap/services/year-recap-send/year-recap-campaign.service";
 import { APP_INITIALIZER, ON_APP_START } from "../core/providers/app-initializer";
 
 const program = new Command();
@@ -295,6 +298,18 @@ program
   });
 
 program
+  .command("rotate-git-app-pull-credentials")
+  .description(
+    "Write a pull credential of its own into every running Git deployment App and revoke the ones it replaces, so the shared registry credential can be removed"
+  )
+  .option("-d, --dry-run", "Count the Apps a real run would try to give a new credential, without changing anything", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(PullCredentialRotationService).rotateAll({ dryRun: options.dryRun });
+    });
+  });
+
+program
   .command("link-auth0-accounts")
   .description("Interactively link a secondary Auth0 account into a primary one (Auth0 only, no DB writes)")
   .action(async (options, command) => {
@@ -304,6 +319,37 @@ program
   });
 
 const logger = createOtelLogger({ context: "CLI" });
+
+const yearRecapYear = (value: string) => z.coerce.number().int().min(2020).parse(value);
+const yearRecapTop = (value: string) => z.coerce.number().int().positive().parse(value);
+
+program
+  .command("year-recap-preview")
+  .description("Write the year recap email of each builder as an HTML file, with an index.html, without queuing or sending anything")
+  .requiredOption("-y, --year <year>", "The year to recap, January through November", yearRecapYear)
+  .requiredOption("-o, --out <dir>", "Directory the HTML files are written to")
+  .option("-e, --email <email...>", "Only the accounts with these emails")
+  .option("-t, --top <number>", "Only this many of the most active builders", yearRecapTop)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      const previews = await container.resolve(YearRecapCampaignService).preview({ year: options.year, emails: options.email, top: options.top });
+      await writeYearRecapPreviews(options.out, previews);
+      logger.info({ event: "YEAR_RECAP_PREVIEWS_WRITTEN", year: options.year, previews: previews.length, out: options.out });
+    });
+  });
+
+program
+  .command("year-recap-send")
+  .description("Queue the year recap email of each builder; the API's job worker builds and sends them, once per person and year")
+  .requiredOption("-y, --year <year>", "The year to recap, January through November", yearRecapYear)
+  .option("-e, --email <email...>", "Only the accounts with these emails")
+  .option("-t, --top <number>", "Only this many of the most active builders", yearRecapTop)
+  .option("-d, --dry-run", "Count who would be queued without queuing anything", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(YearRecapCampaignService).send({ year: options.year, emails: options.email, top: options.top, dryRun: options.dryRun });
+    });
+  });
 
 async function executeCliHandler(name: string, handler: () => Promise<unknown>, options?: { type?: "action" | "daemon" }) {
   await context.with(trace.setSpan(context.active(), tracer.startSpan(name)), async () => {
@@ -327,6 +373,7 @@ async function executeCliHandler(name: string, handler: () => Promise<unknown>, 
           lastIp: null,
           lastUserAgent: null,
           lastFingerprint: null,
+          lastBrowserId: null,
           youtubeUsername: null,
           twitterUsername: null,
           githubUsername: null,

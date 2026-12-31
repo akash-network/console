@@ -11,3 +11,4 @@ export * from "@src/billing/routes/wallet-balances/wallet-balances.router";
 export * from "@src/billing/routes/fee-allowances/fee-allowances.router";
 export * from "@src/billing/routes/usage/usage.router";
 export * from "@src/billing/routes/wallet-settings/wallet-settings.router";
+export * from "@src/billing/routes/team-reservation/team-reservation.router";

@@ -1,6 +1,6 @@
 export const netConfigData = {
   mainnet: {
-    version: "v2.4.0",
+    version: "v2.4.1",
     faucetUrl: null,
     apiUrls: [
       "https://rpc.akt.dev/rest",

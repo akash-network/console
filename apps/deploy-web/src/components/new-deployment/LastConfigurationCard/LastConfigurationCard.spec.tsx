@@ -118,6 +118,14 @@ services:
     expect(screen.getByRole("button", { name: /Redeploy/ })).toHaveAccessibleDescription("Deployed May 12, 2026");
   });
 
+  it("redeploys on the reservation the page deploys on", async () => {
+    const { redeploy } = setup({ definition: { name: "acme-storefront", sdl: WEB_SDL }, deployment: { dseq: "100" }, reservationId: "res-1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Redeploy acme-storefront" }));
+
+    expect(redeploy).toHaveBeenCalledWith(expect.objectContaining({ reservationId: "res-1" }));
+  });
+
   it("redeploys the stored sdl, carrying the stored secrets over from the deployment", async () => {
     const { redeploy, analyticsService } = setup({
       definition: { name: "acme-storefront", sdl: WEB_SDL },
@@ -234,6 +242,58 @@ services:
     });
   });
 
+  describe("when the trial credit is held by the user's own open deployments", () => {
+    const HELD_CREDIT = { isTrialing: true, isOutOfDeployCredit: true, heldTrialCreditUsd: 0.98, deployBalanceUsd: 0, minimumDepositUsd: 0.5 };
+
+    it("redeploys when the new deployment releases enough of it", async () => {
+      const { redeploy, openAddCredits } = setup({ ...HELD_CREDIT, releasableTrialCreditUsd: 0.5 });
+
+      await userEvent.click(screen.getByRole("button", { name: "Redeploy acme-storefront" }));
+
+      expect(redeploy).toHaveBeenCalled();
+      expect(openAddCredits).not.toHaveBeenCalled();
+      expect(screen.getByRole("button")).toHaveAccessibleDescription("Deployed May 12, 2026 ghcr.io/acme/storefront:2.8.1");
+    });
+
+    it("counts the credit left towards the deposit beside what is released", () => {
+      setup({ ...HELD_CREDIT, deployBalanceUsd: 0.25, releasableTrialCreditUsd: 0.25 });
+
+      expect(screen.getByRole("button", { name: "Redeploy acme-storefront" })).toBeInTheDocument();
+    });
+
+    it("offers to add credits when the new deployment releases too little, saying the credit is held rather than used up", async () => {
+      const { redeploy, openAddCredits, analyticsService } = setup({ ...HELD_CREDIT, releasableTrialCreditUsd: 0 });
+
+      await userEvent.click(screen.getByRole("button", { name: "Add credits to redeploy acme-storefront" }));
+
+      expect(screen.getByRole("button")).toHaveAccessibleDescription(/Your free trial credit is held by your open deployments$/);
+      expect(redeploy).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "redeploy_last_configuration_add_credits_btn_clk",
+        expect.objectContaining({ variant: "trial_credit_held" })
+      );
+      expect(openAddCredits).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: "Your open deployments hold $0.98 of your free trial credit. Add credits to redeploy this configuration."
+        })
+      );
+    });
+
+    it("redeploys as usual while it is still unknown what the new deployment releases", () => {
+      setup({ ...HELD_CREDIT, releasableTrialCreditUsd: undefined });
+
+      expect(screen.getByRole("button", { name: "Redeploy acme-storefront" })).toBeInTheDocument();
+    });
+
+    it("looks up what a new deployment releases only once the credit is short and held", () => {
+      const { useReleasableTrialCredit } = setup(HELD_CREDIT);
+      setup({ ...HELD_CREDIT, isOutOfDeployCredit: false, useReleasableTrialCredit });
+      setup({ ...HELD_CREDIT, heldTrialCreditUsd: undefined, useReleasableTrialCredit });
+
+      expect(useReleasableTrialCredit.mock.calls).toEqual([[{ enabled: true }], [{ enabled: false }], [{ enabled: false }]]);
+    });
+  });
+
   it.each([
     { account: "a trial", isTrialing: true },
     { account: "a paying account", isTrialing: false }
@@ -261,11 +321,17 @@ services:
     createdAt?: string;
     providers?: ApiProviderList[];
     targetProjectId?: string;
+    reservationId?: string;
     isTrialing?: boolean;
     isOutOfDeployCredit?: boolean;
     deployBalanceUsd?: number;
     minimumDepositUsd?: number;
+    heldTrialCreditUsd?: number;
+    releasableTrialCreditUsd?: number;
+    useReleasableTrialCredit?: ReturnType<typeof vi.fn<typeof DEPENDENCIES.useReleasableTrialCredit>>;
   }) {
+    const useReleasableTrialCredit =
+      input.useReleasableTrialCredit ?? vi.fn<typeof DEPENDENCIES.useReleasableTrialCredit>(() => input.releasableTrialCreditUsd);
     const redeploy = vi.fn();
     const openAddCredits = vi.fn<ReturnType<typeof DEPENDENCIES.useAddCredits>>();
     const useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false });
@@ -308,6 +374,7 @@ services:
           deployment={deployment}
           definition={definition}
           targetProjectId={input.targetProjectId}
+          reservationId={input.reservationId}
           dependencies={{
             ...DEPENDENCIES,
             useRedeploy: () => redeploy,
@@ -315,6 +382,8 @@ services:
             useProvidersByAddresses,
             useWallet,
             useIsOutOfDeployCredit,
+            useHeldTrialCredit: () => input.heldTrialCreditUsd,
+            useReleasableTrialCredit,
             useWalletBalance,
             useDeploymentFundingConfigQuery,
             useAddCredits: () => openAddCredits,
@@ -324,6 +393,6 @@ services:
       </TestContainerProvider>
     );
 
-    return { redeploy, openAddCredits, analyticsService, deployment, useBlock, useProvidersByAddresses, DeploymentSpecSummary };
+    return { redeploy, openAddCredits, analyticsService, deployment, useBlock, useProvidersByAddresses, useReleasableTrialCredit, DeploymentSpecSummary };
   }
 });

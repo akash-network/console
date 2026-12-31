@@ -43,6 +43,7 @@ describe(AnalyticsService.name, () => {
       service.identify({ id: faker.string.uuid() });
       expect(init).toHaveBeenCalled();
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: "@amplitude/plugin-session-replay-browser" }));
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: "link-token-redaction" }));
     });
 
     it("does not initialize Amplitude when the api key is blank", () => {
@@ -656,7 +657,7 @@ describe(AnalyticsService.name, () => {
         try {
           let sentEvent = event;
           for (const [plugin] of add.mock.calls) {
-            if (plugin.type === "enrichment") sentEvent = await plugin.execute(sentEvent);
+            if (plugin.type === "enrichment" && plugin.execute) sentEvent = await plugin.execute(sentEvent);
           }
           return sentEvent;
         } finally {

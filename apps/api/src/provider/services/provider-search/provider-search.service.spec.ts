@@ -269,7 +269,7 @@ describe(ProviderSearchService.name, () => {
 
       await service.search(createQuery());
 
-      expect(providerService.getProviderList).toHaveBeenCalledExactlyOnceWith(false);
+      expect(providerService.getProviderList).toHaveBeenCalledExactlyOnceWith(false, "/v1/provider-search");
     });
   });
 
@@ -313,7 +313,7 @@ describe(ProviderSearchService.name, () => {
           stats
         }
       ]);
-      expect(providerService.getProviderList).toHaveBeenCalledExactlyOnceWith(false);
+      expect(providerService.getProviderList).toHaveBeenCalledExactlyOnceWith(false, "/v1/provider-locations");
     });
   });
 

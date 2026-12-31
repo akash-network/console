@@ -6,7 +6,7 @@ import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.p
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import type { UserOutput } from "@src/user/repositories";
-import { hashAccount, hashFingerprint } from "@src/workload-abuse/lib/account-hashes/account-hashes";
+import { hashAccount, hashBrowserId, hashFingerprint } from "@src/workload-abuse/lib/account-hashes/account-hashes";
 import {
   type DeletedTrialAccountHashes,
   type DeletedTrialAccountOutput,
@@ -15,7 +15,7 @@ import {
 import { ReviewRefusedTrial } from "@src/workload-abuse/services/review-refused-trial/review-refused-trial.handler";
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 
-type Account = Pick<UserOutput, "id" | "userId" | "email" | "emailVerified" | "lastFingerprint">;
+type Account = Pick<UserOutput, "id" | "userId" | "email" | "emailVerified" | "lastFingerprint" | "lastBrowserId">;
 
 interface TrialRefusal {
   latestDeletion: DeletedTrialAccountOutput;
@@ -45,8 +45,8 @@ export class DeletedTrialAccountService {
       return;
     }
 
-    const hashes = this.#hashesOf(account);
-    if (!hashes.identityHash && !hashes.emailHash && !hashes.fingerprintHash) return;
+    const hashes = this.#hashesOf(account, { includesBrowserId: this.#browserMatchMode() !== "off" });
+    if (Object.values(hashes).every(hash => !hash)) return;
 
     await this.deletedTrialAccountRepository.deleteOlderThan(subDays(new Date(), memoryDays));
     await this.deletedTrialAccountRepository.create({ ...hashes, walletAddress: wallet.address });
@@ -59,8 +59,12 @@ export class DeletedTrialAccountService {
 
   /** The review is queued in the transaction that marks the refusal, so it is raised once per refused account and never lost. */
   async refusesTrialOf(account: Account): Promise<boolean> {
-    const refusal = await this.#findRefusalOf(account);
-    if (!refusal) return false;
+    const browserMatchMode = this.#browserMatchMode();
+    const refusal = await this.#findRefusalOf(account, this.#lookupHashesOf(account, { includesBrowserId: browserMatchMode === "enforce" }));
+    if (!refusal) {
+      if (browserMatchMode === "report") await this.#reportBrowserIdRefusalOf(account);
+      return false;
+    }
 
     const { latestDeletion, deletionsOnRecord } = refusal;
 
@@ -80,12 +84,21 @@ export class DeletedTrialAccountService {
     return true;
   }
 
-  async #findRefusalOf(account: Account): Promise<TrialRefusal | undefined> {
+  async #reportBrowserIdRefusalOf(account: Account): Promise<void> {
+    if (!account.lastBrowserId) return;
+
+    const refusal = await this.#findRefusalOf(account, this.#lookupHashesOf(account, { includesBrowserId: true }));
+    if (!refusal) return;
+
+    this.logger.info({ event: "TRIAL_REFUSED_AFTER_ACCOUNT_DELETION_BROWSER_DRY_RUN", userId: account.id, deletionsOnRecord: refusal.deletionsOnRecord });
+  }
+
+  async #findRefusalOf(account: Account, hashes: DeletedTrialAccountHashes): Promise<TrialRefusal | undefined> {
     const memoryDays = this.workloadAbuseConfigService.get("WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS");
     if (!memoryDays) return undefined;
 
     const now = new Date();
-    const deletions = await this.deletedTrialAccountRepository.findByAnyHashSince(this.#lookupHashesOf(account), subDays(now, memoryDays));
+    const deletions = await this.deletedTrialAccountRepository.findByAnyHashSince(hashes, subDays(now, memoryDays));
     const [latestDeletion] = deletions;
     if (!latestDeletion) return undefined;
 
@@ -104,16 +117,24 @@ export class DeletedTrialAccountService {
     return !!e2eEmailDomain && !!emailVerified && !!email && email.trim().toLowerCase().endsWith(`@${e2eEmailDomain}`);
   }
 
-  #lookupHashesOf(account: Account): DeletedTrialAccountHashes {
-    const hashes = this.#hashesOf(account);
+  #browserMatchMode() {
+    return this.workloadAbuseConfigService.get("WORKLOAD_ABUSE_DELETED_TRIAL_BROWSER_MATCH_MODE");
+  }
+
+  #lookupHashesOf(account: Account, options: { includesBrowserId: boolean }): DeletedTrialAccountHashes {
+    const hashes = this.#hashesOf(account, options);
     const matchesFingerprint = this.workloadAbuseConfigService.get("WORKLOAD_ABUSE_DELETED_TRIAL_MATCH_FINGERPRINT");
 
     return matchesFingerprint ? hashes : { ...hashes, fingerprintHash: null };
   }
 
-  #hashesOf(account: Account): DeletedTrialAccountHashes {
+  #hashesOf(account: Account, { includesBrowserId }: { includesBrowserId: boolean }): DeletedTrialAccountHashes {
     const secret = this.workloadAbuseConfigService.get("WORKLOAD_ABUSE_ACCOUNT_HASH_SECRET");
 
-    return { ...hashAccount(secret, account), fingerprintHash: hashFingerprint(secret, account.lastFingerprint) };
+    return {
+      ...hashAccount(secret, account),
+      fingerprintHash: hashFingerprint(secret, account.lastFingerprint),
+      browserIdHash: includesBrowserId ? hashBrowserId(secret, account.lastBrowserId) : null
+    };
   }
 }

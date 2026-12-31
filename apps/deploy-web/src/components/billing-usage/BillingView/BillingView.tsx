@@ -47,7 +47,8 @@ const STATUS_LABELS: Record<string, string> = {
   succeeded: "Successful",
   pending: "Pending",
   failed: "Failed",
-  refunded: "Refunded"
+  refunded: "Refunded",
+  requires_action: "Incomplete"
 };
 
 const COLUMN_HEADERS = ["Date", "Amount", "Account source", "Status"];

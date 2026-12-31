@@ -136,9 +136,40 @@ describe(WalletReaderService.name, () => {
 
       await expect(service.getWalletById(1)).rejects.toMatchObject({ status: 403, message: "UserWallet is not initialized" });
     });
+
+    it("finds a reservation's wallet, which only a request deploying on that reservation hands a job", async () => {
+      const wallet = createOrganizationWallet({ reservationId: "reservation-1" });
+      const { service, userWalletRepository, reservationWalletRepository } = setup({ walletById: undefined, reservationWalletById: wallet });
+
+      await expect(service.getWalletById(wallet.id)).resolves.toBe(wallet);
+      expect(reservationWalletRepository.findById).toHaveBeenCalledWith(wallet.id);
+      expect(userWalletRepository.accessibleBy).toHaveBeenCalledTimes(2);
+      expect(userWalletRepository.accessibleBy.mock.calls.map(([, action]) => action)).toEqual(["sign", "sign"]);
+    });
+
+    it("answers 404 for a wallet the on-demand lookup missed that isn't a reservation's either", async () => {
+      const { service } = setup({ walletById: undefined, reservationWalletById: createOrganizationWallet({ reservationId: null }) });
+
+      await expect(service.getWalletById(1)).rejects.toMatchObject({ status: 404, message: "UserWallet Not Found" });
+    });
+
+    it("never looks for a reservation's wallet when the on-demand wallet is found", async () => {
+      const wallet = createOrganizationWallet();
+      const { service, userWalletRepository } = setup({ walletById: wallet });
+
+      await service.getWalletById(wallet.id);
+      expect(userWalletRepository.withReservationWallets).not.toHaveBeenCalled();
+    });
   });
 
-  function setup(input: { wallet?: UserWalletOutput; walletById?: UserWalletOutput; trialEndsAt?: Date | null; trialDurationDays?: number | null }) {
+  function setup(input: {
+    wallet?: UserWalletOutput;
+    walletById?: UserWalletOutput;
+    reservationWalletById?: UserWalletOutput;
+    trialEndsAt?: Date | null;
+    trialDurationDays?: number | null;
+  }) {
+    const reservationWalletRepository = mock<UserWalletRepository>({ findById: vi.fn().mockResolvedValue(input.reservationWalletById) });
     const userWalletRepository = mock<UserWalletRepository>({
       findOneUsedBy: vi.fn().mockResolvedValue(input.wallet),
       findById: vi.fn().mockResolvedValue(input.walletById),
@@ -155,6 +186,7 @@ describe(WalletReaderService.name, () => {
       })
     });
     userWalletRepository.accessibleBy.mockReturnValue(userWalletRepository);
+    userWalletRepository.withReservationWallets.mockReturnValue(reservationWalletRepository);
     const authService = mock<AuthService>({ ability: {} });
     const trialValidationService = mock<TrialValidationService>({
       getTrialWindow: vi.fn().mockReturnValue({ trialEndsAt: input.trialEndsAt ?? null, trialDurationDays: input.trialDurationDays ?? null })
@@ -162,6 +194,6 @@ describe(WalletReaderService.name, () => {
 
     const service = new WalletReaderService(userWalletRepository, authService as AuthService, trialValidationService);
 
-    return { service, userWalletRepository, authService, trialValidationService };
+    return { service, userWalletRepository, reservationWalletRepository, authService, trialValidationService };
   }
 });

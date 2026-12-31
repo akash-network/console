@@ -36,6 +36,7 @@ export class UserController {
       ip: httpVars.clientInfo?.ip,
       userAgent: httpVars.clientInfo?.userAgent,
       fingerprint: httpVars.clientInfo?.fingerprint,
+      browserId: httpVars.clientInfo?.browserId,
       referralCode: data.referralCode
     });
     return { data: user, isNewUser };
@@ -44,7 +45,7 @@ export class UserController {
   @Protected([{ action: "read", subject: "User" }])
   async getCurrentUser(): Promise<{ data: CurrentUserSchema }> {
     assert(this.authService.currentUser, 401);
-    const { lastUsedOrganizationId, trialUnavailableAt, ...user } = this.authService.currentUser;
+    const { lastUsedOrganizationId, trialUnavailableAt, lastBrowserId, ...user } = this.authService.currentUser;
     const accountStatusReason = await this.accountStatusService.findUserReasonOf(user);
 
     return { data: { ...user, accountStatusReason, isTrialUnavailable: !!trialUnavailableAt } as CurrentUserSchema };

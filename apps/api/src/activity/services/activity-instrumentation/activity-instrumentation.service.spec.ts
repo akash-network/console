@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { activityInitiatorEnum, activityStatusEnum, activityTypeEnum } from "@src/activity/model-schemas";
-import type { ActivityRepository, PendingActivitySummary } from "@src/activity/repositories/activity/activity.repository";
+import type { ActivityOutput, ActivityRepository, PendingActivitySummary } from "@src/activity/repositories/activity/activity.repository";
 import type { CreateLogger, MetricsService } from "@src/core";
 import type { TxService } from "@src/core/services";
+import type { LeaseOutcomeAnalyticsService } from "@src/deployment/services/lease-outcome-analytics/lease-outcome-analytics.service";
 import { ActivityInstrumentationService } from "./activity-instrumentation.service";
 
 import { createActivity } from "@test/seeders/activity.seeder";
@@ -69,7 +70,7 @@ describe(ActivityInstrumentationService.name, () => {
     it.each(["succeeded", "failed"] as const)("counts an activity recorded as %s by type, status and initiator", status => {
       const { service, recorded, opened } = setup();
 
-      service.trackRecorded({ type: "deployment_close", status, initiator: "system" });
+      service.trackRecorded(createActivity({ type: "deployment_close", status, initiator: "system" }));
 
       expect(recorded.add).toHaveBeenCalledWith(1, { type: "deployment_close", status, initiator: "system" });
       expect(opened.add).not.toHaveBeenCalledWith(1, expect.anything());
@@ -78,10 +79,39 @@ describe(ActivityInstrumentationService.name, () => {
     it("counts an activity recorded in progress as opened, since it settles later", () => {
       const { service, recorded, opened } = setup();
 
-      service.trackRecorded({ type: "deployment_close", status: "pending", initiator: "user" });
+      service.trackRecorded(createActivity({ type: "deployment_close", status: "pending", initiator: "user" }));
 
       expect(opened.add).toHaveBeenCalledWith(1, { type: "deployment_close", initiator: "user" });
       expect(recorded.add).not.toHaveBeenCalledWith(1, expect.anything());
+    });
+
+    it("reports the outcome of an activity recorded with one", () => {
+      const { service, leaseOutcomeAnalytics } = setup();
+      const activity = createActivity({ type: "lease_create", status: "failed" });
+
+      service.trackRecorded(activity);
+
+      expect(leaseOutcomeAnalytics.track).toHaveBeenCalledWith(activity);
+    });
+
+    it("reports no outcome for an activity recorded in progress", () => {
+      const { service, leaseOutcomeAnalytics } = setup();
+
+      service.trackRecorded(createActivity({ type: "lease_create", status: "pending" }));
+
+      expect(leaseOutcomeAnalytics.track).not.toHaveBeenCalled();
+    });
+
+    it("still reports the outcome when the counter fails", () => {
+      const { service, recorded, leaseOutcomeAnalytics } = setup();
+      recorded.add.mockImplementation(() => {
+        throw new Error("exporter down");
+      });
+      const activity = createActivity({ type: "lease_create", status: "succeeded" });
+
+      service.trackRecorded(activity);
+
+      expect(leaseOutcomeAnalytics.track).toHaveBeenCalledWith(activity);
     });
 
     it("never fails the action it measures", () => {
@@ -91,7 +121,7 @@ describe(ActivityInstrumentationService.name, () => {
         throw error;
       });
 
-      expect(() => service.trackRecorded({ type: "deployment_close", status: "succeeded", initiator: "user" })).not.toThrow();
+      expect(() => service.trackRecorded(createActivity({ type: "deployment_close", status: "succeeded", initiator: "user" }))).not.toThrow();
       expect(logger.warn).toHaveBeenCalledWith({ event: "ACTIVITY_METRICS_FAILED", error });
     });
   });
@@ -116,6 +146,35 @@ describe(ActivityInstrumentationService.name, () => {
       expect(settleDuration.record).not.toHaveBeenCalled();
     });
 
+    it("reports the outcome the activity settled on", () => {
+      const { service, leaseOutcomeAnalytics } = setup();
+      const activity = createActivity({ type: "lease_create", status: "succeeded" });
+
+      service.trackSettled(activity);
+
+      expect(leaseOutcomeAnalytics.track).toHaveBeenCalledWith(activity);
+    });
+
+    it("reports no outcome for an activity left in progress", () => {
+      const { service, leaseOutcomeAnalytics } = setup();
+
+      service.trackSettled(createActivity({ type: "lease_create", status: "pending" }));
+
+      expect(leaseOutcomeAnalytics.track).not.toHaveBeenCalled();
+    });
+
+    it("still reports the outcome when the duration cannot be recorded", () => {
+      const { service, settleDuration, leaseOutcomeAnalytics } = setup();
+      settleDuration.record.mockImplementation(() => {
+        throw new Error("exporter down");
+      });
+      const activity = createActivity({ type: "lease_create", status: "failed" });
+
+      service.trackSettled(activity);
+
+      expect(leaseOutcomeAnalytics.track).toHaveBeenCalledWith(activity);
+    });
+
     it("never fails the action it measures", () => {
       const { service, settleDuration, logger } = setup();
       const error = new Error("exporter down");
@@ -134,7 +193,8 @@ describe(ActivityInstrumentationService.name, () => {
       [
         "a record",
         "activities_recorded_total",
-        (service: ActivityInstrumentationService) => service.trackRecorded({ type: "deployment_close", status: "succeeded", initiator: "system" })
+        (service: ActivityInstrumentationService) =>
+          service.trackRecorded(createActivity({ type: "deployment_close", status: "succeeded", initiator: "system" }))
       ],
       ["a settle", "activities_settled_total", (service: ActivityInstrumentationService) => service.trackSettled(createActivity({ status: "failed" }))]
     ] as const)("counts %s only once the transaction it was written in commits", (_, metric, track) => {
@@ -149,13 +209,29 @@ describe(ActivityInstrumentationService.name, () => {
     });
 
     it("counts nothing for a transaction that never commits", () => {
-      const { service, opened, settleDuration } = setup({ inTransaction: true });
+      const { service, opened, settleDuration, leaseOutcomeAnalytics } = setup({ inTransaction: true });
 
       service.trackOpened({ type: "deployment_close", initiator: "user" });
       service.trackSettled(createActivity({ status: "succeeded" }));
 
       expect(opened.add).not.toHaveBeenCalledWith(1, expect.anything());
       expect(settleDuration.record).not.toHaveBeenCalled();
+      expect(leaseOutcomeAnalytics.track).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["recorded", (service: ActivityInstrumentationService, activity: ActivityOutput) => service.trackRecorded(activity)],
+      ["settled", (service: ActivityInstrumentationService, activity: ActivityOutput) => service.trackSettled(activity)]
+    ] as const)("reports an outcome %s only once the transaction commits", (_, track) => {
+      const { service, leaseOutcomeAnalytics, commit } = setup({ inTransaction: true });
+      const activity = createActivity({ type: "lease_create", status: "succeeded" });
+
+      track(service, activity);
+      const reportedBeforeCommit = leaseOutcomeAnalytics.track.mock.calls.length;
+      commit();
+
+      expect(reportedBeforeCommit).toBe(0);
+      expect(leaseOutcomeAnalytics.track).toHaveBeenCalledWith(activity);
     });
   });
 
@@ -253,7 +329,9 @@ describe(ActivityInstrumentationService.name, () => {
     txService.afterCommit.mockImplementation(run => (input.inTransaction ? onCommit.push(run) : run()));
     const commit = () => onCommit.forEach(run => run());
 
-    const service = new ActivityInstrumentationService(metricsService, activityRepository, txService, createLogger);
+    const leaseOutcomeAnalytics = mock<LeaseOutcomeAnalyticsService>();
+
+    const service = new ActivityInstrumentationService(metricsService, activityRepository, txService, leaseOutcomeAnalytics, createLogger);
 
     async function observeBacklog() {
       const result = mock<BatchObservableResult>();
@@ -275,6 +353,7 @@ describe(ActivityInstrumentationService.name, () => {
       oldestPendingAge,
       logger,
       createLogger,
+      leaseOutcomeAnalytics,
       commit,
       observeBacklog
     };

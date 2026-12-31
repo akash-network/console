@@ -1,5 +1,4 @@
 import { Provider, ProviderSnapshot, ProviderSnapshotNode, ProviderSnapshotNodeCPU, ProviderSnapshotNodeGPU } from "@akashnetwork/database/dbSchemas/akash";
-import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import { AxiosError } from "axios";
 import { add } from "date-fns";
 import assert from "http-assert";
@@ -9,20 +8,27 @@ import { inject, singleton } from "tsyringe";
 
 import { Memoize } from "@src/caching/helpers";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { LeaseStatusResponse } from "@src/deployment/http-schemas/lease.schema";
-import type { Auditor } from "@src/provider/http-schemas/auditor.schema";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { ProviderAuth, ProviderIdentity, ProviderProxyService } from "@src/provider/services/provider/provider-proxy.service";
 import { ProviderGpuDriverService } from "@src/provider/services/provider-gpu-driver/provider-gpu-driver.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import { ProviderInventoryHttpService } from "@src/provider/services/provider-inventory-http/provider-inventory-http.service";
+import { ProviderInventoryStatusService } from "@src/provider/services/provider-inventory-status/provider-inventory-status.service";
 import { ProviderJwtTokenService } from "@src/provider/services/provider-jwt-token/provider-jwt-token.service";
 import { ProviderDetail, ProviderList } from "@src/types/provider";
 import { toUTC } from "@src/utils";
 import { forEachInChunks } from "@src/utils/array/array";
 import { getCpuArchAgreement, getReportedCpuArchs } from "@src/utils/cpu-arch/cpu-arch";
 import { mapProviderToList } from "@src/utils/map/provider";
+import { fromLegacySnapshot, type ProviderStatus } from "@src/utils/map/provider-status";
 import { AuditorService } from "../auditors/auditors.service";
 import { ProviderAttributesSchemaService } from "../provider-attributes-schema/provider-attributes-schema.service";
+
+const PROVIDER_LIST_ROUTE = "/v1/providers";
+
+const PROVIDER_BATCH_SIZE = 200;
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -81,6 +87,8 @@ export class ProviderService {
     private readonly jwtTokenService: ProviderJwtTokenService,
     private readonly providerGpuDriverService: ProviderGpuDriverService,
     private readonly providerInventoryHttpService: ProviderInventoryHttpService,
+    private readonly providerInventoryStatusService: ProviderInventoryStatusService,
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: ProviderService.name });
@@ -229,34 +237,76 @@ export class ProviderService {
     }
   }
 
+  async getProviderList(trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderList[]> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
+      route,
+      fromProviderInventory: () => this.getProviderListFromInventory(trial),
+      fromLegacy: () => this.getLegacyProviderList(trial)
+    });
+  }
+
   @Memoize({ ttlInSeconds: 60 })
-  async getProviderList(trial = false): Promise<ProviderList[]> {
-    // Fetch providers in batches to avoid blocking event loop during Sequelize hydration
-    const BATCH_SIZE = 200;
-    const providersWithAttributesAndAuditors: Provider[] = [];
+  private async getProviderListFromInventory(trial: boolean): Promise<ProviderList[]> {
+    const [providers, statusOf] = await Promise.all([
+      this.#findEveryProviderWithAttributesAndAuditors(trial),
+      this.providerInventoryStatusService.findStatuses()
+    ]);
+
+    return await this.#toProviderListPerHost(
+      providers,
+      provider => statusOf(provider.owner).isOnline,
+      provider => statusOf(provider.owner)
+    );
+  }
+
+  @Memoize({ ttlInSeconds: 60 })
+  private async getLegacyProviderList(trial: boolean): Promise<ProviderList[]> {
+    const providersWithAttributesAndAuditors = await this.#findEveryProviderWithAttributesAndAuditors(trial);
+    const providerWithNodes = await this.#findInBatches(({ limit, offset }) => this.providerRepository.getProviderWithNodes({ limit, offset }));
+
+    const providerByOwner = new Map<string, Provider>();
+    await forEachInChunks(providerWithNodes, provider => {
+      providerByOwner.set(provider.owner, provider);
+    });
+
+    return await this.#toProviderListPerHost(
+      providersWithAttributesAndAuditors,
+      provider => provider.isOnline,
+      provider => fromLegacySnapshot(provider, providerByOwner.get(provider.owner)?.lastSuccessfulSnapshot)
+    );
+  }
+
+  async #findEveryProviderWithAttributesAndAuditors(trial: boolean): Promise<Provider[]> {
+    return await this.#findInBatches(({ limit, offset }) => this.providerRepository.getWithAttributesAndAuditors({ trial, limit, offset }));
+  }
+
+  /** Batches keep Sequelize hydration from blocking the event loop. */
+  async #findInBatches(findBatch: (page: { limit: number; offset: number }) => Promise<Provider[]>): Promise<Provider[]> {
+    const providers: Provider[] = [];
     let offset = 0;
     let batch: Provider[];
     do {
-      batch = await this.providerRepository.getWithAttributesAndAuditors({ trial, limit: BATCH_SIZE, offset });
-      providersWithAttributesAndAuditors.push(...batch);
-      offset += BATCH_SIZE;
-    } while (batch.length === BATCH_SIZE);
+      batch = await findBatch({ limit: PROVIDER_BATCH_SIZE, offset });
+      providers.push(...batch);
+      offset += PROVIDER_BATCH_SIZE;
+    } while (batch.length === PROVIDER_BATCH_SIZE);
 
-    const providerWithNodes: Provider[] = [];
-    offset = 0;
-    do {
-      batch = await this.providerRepository.getProviderWithNodes({ limit: BATCH_SIZE, offset });
-      providerWithNodes.push(...batch);
-      offset += BATCH_SIZE;
-    } while (batch.length === BATCH_SIZE);
+    return providers;
+  }
 
+  async #toProviderListPerHost(
+    providers: Provider[],
+    isOnlineOf: (provider: Provider) => boolean | undefined,
+    statusOf: (provider: Provider) => ProviderStatus
+  ): Promise<ProviderList[]> {
     const providerByHostUri = new Map<string, Provider>();
-    await forEachInChunks(providersWithAttributesAndAuditors, provider => {
+    await forEachInChunks(providers, provider => {
       const existing = providerByHostUri.get(provider.hostUri);
       if (
         !existing ||
-        (!existing.isOnline && provider.isOnline) ||
-        (existing.isOnline === provider.isOnline && provider.createdHeight > existing.createdHeight)
+        (!isOnlineOf(existing) && isOnlineOf(provider)) ||
+        (isOnlineOf(existing) === isOnlineOf(provider) && provider.createdHeight > existing.createdHeight)
       ) {
         providerByHostUri.set(provider.hostUri, provider);
       }
@@ -268,21 +318,37 @@ export class ProviderService {
       this.providerAttributesSchemaService.getProviderAttributesSchema()
     ]);
 
-    const providerByOwner = new Map<string, Provider>();
-    await forEachInChunks(providerWithNodes, provider => {
-      providerByOwner.set(provider.owner, provider);
-    });
     const finalProviders: ProviderList[] = [];
-
     await forEachInChunks(distinctProviders, provider => {
-      const lastSuccessfulSnapshot = providerByOwner.get(provider.owner)?.lastSuccessfulSnapshot;
-      finalProviders.push(mapProviderToList(provider, providerAttributeSchema, auditors, lastSuccessfulSnapshot));
+      finalProviders.push(mapProviderToList(provider, providerAttributeSchema, auditors, statusOf(provider)));
     });
 
     return finalProviders;
   }
 
-  async getProviderListByAddresses(addresses: string[], trial = false): Promise<ProviderList[]> {
+  async getProviderListByAddresses(addresses: string[], trial = false, route = PROVIDER_LIST_ROUTE): Promise<ProviderList[]> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
+      route,
+      fromProviderInventory: () => this.#getProviderListByAddressesFromInventory(addresses, trial),
+      fromLegacy: () => this.#getLegacyProviderListByAddresses(addresses, trial)
+    });
+  }
+
+  async #getProviderListByAddressesFromInventory(addresses: string[], trial: boolean): Promise<ProviderList[]> {
+    const [providersWithAttributesAndAuditors, statusOf, auditors, providerAttributeSchema] = await Promise.all([
+      this.providerRepository.getWithAttributesAndAuditors({ trial, addresses }),
+      this.providerInventoryStatusService.findStatuses(addresses),
+      this.auditorsService.getAuditors(),
+      this.providerAttributesSchemaService.getProviderAttributesSchema()
+    ]);
+
+    return distinctByOwner(providersWithAttributesAndAuditors).map(provider =>
+      mapProviderToList(provider, providerAttributeSchema, auditors, statusOf(provider.owner))
+    );
+  }
+
+  async #getLegacyProviderListByAddresses(addresses: string[], trial: boolean): Promise<ProviderList[]> {
     const [providersWithAttributesAndAuditors, providerWithNodes, auditors, providerAttributeSchema] = await Promise.all([
       this.providerRepository.getWithAttributesAndAuditors({ trial, addresses }),
       this.providerRepository.getProviderWithNodes({ addresses }),
@@ -290,37 +356,35 @@ export class ProviderService {
       this.providerAttributesSchemaService.getProviderAttributesSchema()
     ]);
 
-    return this.mapProviderResults(providersWithAttributesAndAuditors, providerWithNodes, auditors, providerAttributeSchema);
+    const snapshotByOwner = new Map(providerWithNodes.map(provider => [provider.owner, provider.lastSuccessfulSnapshot]));
+
+    return distinctByOwner(providersWithAttributesAndAuditors).map(provider =>
+      mapProviderToList(provider, providerAttributeSchema, auditors, fromLegacySnapshot(provider, snapshotByOwner.get(provider.owner)))
+    );
   }
 
-  private mapProviderResults(
-    providersWithAttributesAndAuditors: Provider[],
-    providerWithNodes: Provider[],
-    auditors: Auditor[],
-    providerAttributeSchema: ProviderAttributesSchema
-  ): ProviderList[] {
-    const seenProviders = new Set<string>();
-    const distinctProviders: Provider[] = [];
-    for (const provider of providersWithAttributesAndAuditors) {
-      if (!seenProviders.has(provider.owner)) {
-        seenProviders.add(provider.owner);
-        distinctProviders.push(provider);
-      }
-    }
-
-    const providerByOwner = new Map<string, Provider>();
-    for (const provider of providerWithNodes) {
-      providerByOwner.set(provider.owner, provider);
-    }
-
-    return distinctProviders.map(provider => {
-      const lastSuccessfulSnapshot = providerByOwner.get(provider.owner)?.lastSuccessfulSnapshot;
-      return mapProviderToList(provider, providerAttributeSchema, auditors, lastSuccessfulSnapshot);
+  async getProvider(address: string): Promise<ProviderDetail | null> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_PROVIDERS,
+      route: "/v1/providers/{address}",
+      fromProviderInventory: () => this.getProviderFromInventory(address),
+      fromLegacy: () => this.getLegacyProvider(address)
     });
   }
 
   @Memoize({ ttlInSeconds: 30, maxEntries: 500 })
-  async getProvider(address: string): Promise<ProviderDetail | null> {
+  private async getProviderFromInventory(address: string): Promise<ProviderDetail | null> {
+    const provider = await this.providerRepository.getProviderByAddressWithAttributes(address);
+
+    if (!provider) return null;
+
+    const { status, uptime } = await this.providerInventoryStatusService.findStatusDetail(provider.owner);
+
+    return await this.#toProviderDetail(provider, status, uptime);
+  }
+
+  @Memoize({ ttlInSeconds: 30, maxEntries: 500 })
+  private async getLegacyProvider(address: string): Promise<ProviderDetail | null> {
     const nowUtc = toUTC(new Date());
     const provider = await this.providerRepository.getProviderByAddressWithAttributes(address);
 
@@ -354,6 +418,18 @@ export class ProviderService {
         })
       : null;
 
+    return await this.#toProviderDetail(
+      provider,
+      fromLegacySnapshot(provider, lastSuccessfulSnapshot),
+      uptimeSnapshots.map(ps => ({
+        id: ps.id,
+        isOnline: ps.isOnline,
+        checkDate: ps.checkDate
+      }))
+    );
+  }
+
+  async #toProviderDetail(provider: Provider, status: ProviderStatus, uptime: ProviderDetail["uptime"]): Promise<ProviderDetail> {
     const [auditors, providerAttributeSchema, gpuDrivers, reclamationWindow] = await Promise.all([
       this.auditorsService.getAuditors(),
       this.providerAttributesSchemaService.getProviderAttributesSchema(),
@@ -361,8 +437,8 @@ export class ProviderService {
       this.#findReclamationWindowIfReadable(provider.owner)
     ]);
 
-    const providerList = mapProviderToList(provider, providerAttributeSchema, auditors, lastSuccessfulSnapshot ?? undefined);
-    const reportedCpuArchs = getReportedCpuArchs(lastSuccessfulSnapshot?.nodes ?? []);
+    const providerList = mapProviderToList(provider, providerAttributeSchema, auditors, status);
+    const reportedCpuArchs = getReportedCpuArchs(status.nodes);
 
     return {
       ...providerList,
@@ -370,11 +446,7 @@ export class ProviderService {
       cpuArchAgreement: getCpuArchAgreement(providerList.hardwareCpuArch, reportedCpuArchs),
       gpuDrivers,
       ...(reclamationWindow !== undefined && { reclamationWindow }),
-      uptime: uptimeSnapshots.map(ps => ({
-        id: ps.id,
-        isOnline: ps.isOnline,
-        checkDate: ps.checkDate
-      }))
+      uptime
     };
   }
 
@@ -386,4 +458,15 @@ export class ProviderService {
       return undefined;
     }
   }
+}
+
+function distinctByOwner(providers: Provider[]): Provider[] {
+  const seenOwners = new Set<string>();
+
+  return providers.filter(provider => {
+    if (seenOwners.has(provider.owner)) return false;
+
+    seenOwners.add(provider.owner);
+    return true;
+  });
 }

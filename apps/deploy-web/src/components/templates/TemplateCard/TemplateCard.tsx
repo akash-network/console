@@ -1,5 +1,5 @@
 "use client";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import type { TemplateHardware } from "@akashnetwork/http-sdk";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Cpu, Gpu, HardDrive, MemoryStick } from "lucide-react";
@@ -13,11 +13,14 @@ import { UrlService } from "@src/utils/urlUtils";
 export interface TemplateCardProps {
   template: TemplateOutputSummaryWithCategory;
   isPopular: boolean;
+  badge?: ReactNode;
+  /** The reservation the deploy asks for, carried on to the template's Deploy. */
+  reservationId?: string;
 }
 
-export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular }) => (
+export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular, badge, reservationId }) => (
   <Link
-    href={UrlService.templateDetails(template.id)}
+    href={UrlService.templateDetails(template.id, { reservation: reservationId })}
     prefetch={false}
     className="group flex flex-col rounded-[14px] border border-border bg-card px-[18px] pb-3.5 pt-4 text-card-foreground !no-underline shadow-sm transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-blue-600/45 hover:shadow-[0_4px_12px_-6px_rgba(0,0,0,0.12),0_0_0_1px_rgba(37,99,235,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
@@ -27,6 +30,7 @@ export const TemplateCard: FC<TemplateCardProps> = ({ template, isPopular }) => 
     </div>
 
     <p className="mt-2 line-clamp-2 min-h-[34px] break-words text-[12.5px] leading-[17px] text-muted-foreground">{template.summary}</p>
+    {badge}
 
     <div className="min-h-3.5 flex-1" />
     <div className="-mx-[18px] h-px bg-border" />

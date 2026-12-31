@@ -54,6 +54,10 @@ interface Props {
   isSearchActive?: boolean;
   onClearSearch?: () => void;
   selectedBidId?: string;
+  /** Bids Console recommends, marked beside their provider whichever bid ends up selected. */
+  recommendedBidIds?: string[];
+  /** The provider of the reservation this deployment is for, marked wherever it bids. */
+  reservedProviderAddress?: string;
   onSelect?: (bidId: string) => void;
   /** False disables every Select button — bids are only selectable while quoting, not while the deployment is being created, closed (cancelled), or deployed. */
   isSelectable?: boolean;
@@ -76,6 +80,8 @@ export const MarketplaceProvidersTable: FC<Props> = ({
   isSearchActive,
   onClearSearch,
   selectedBidId,
+  recommendedBidIds,
+  reservedProviderAddress,
   onSelect,
   isSelectable = true,
   gpuCount = 0,
@@ -97,6 +103,8 @@ export const MarketplaceProvidersTable: FC<Props> = ({
     () =>
       buildColumns(uptimeByOwner, {
         selectedBidId,
+        recommendedBidIds,
+        reservedProviderAddress,
         onSelect,
         isSelectable,
         showCost,
@@ -107,7 +115,21 @@ export const MarketplaceProvidersTable: FC<Props> = ({
         gpuVendors,
         selectOnRowClick
       }),
-    [uptimeByOwner, selectedBidId, onSelect, isSelectable, showCost, showGpu, isMerged, gpuCount, showProviderLink, gpuVendors, selectOnRowClick]
+    [
+      uptimeByOwner,
+      selectedBidId,
+      recommendedBidIds,
+      reservedProviderAddress,
+      onSelect,
+      isSelectable,
+      showCost,
+      showGpu,
+      isMerged,
+      gpuCount,
+      showProviderLink,
+      gpuVendors,
+      selectOnRowClick
+    ]
   );
 
   const table = useReactTable({
@@ -291,6 +313,8 @@ function buildColumns(
   uptimeByOwner: Map<string, ProviderUptime>,
   selection: {
     selectedBidId?: string;
+    recommendedBidIds?: string[];
+    reservedProviderAddress?: string;
     onSelect?: (bidId: string) => void;
     isSelectable: boolean;
     showCost: boolean;
@@ -308,10 +332,21 @@ function buildColumns(
       header: ({ column }) => <SortableHeader column={column} title="Provider" />,
       cell: info => {
         const isSelected = selection.selectOnRowClick && !!info.row.original.bidId && info.row.original.bidId === selection.selectedBidId;
+        const isRecommended = !!info.row.original.bidId && !!selection.recommendedBidIds?.includes(info.row.original.bidId);
         return (
           <div className="flex min-w-0 items-center gap-2">
             {isSelected && <CheckIcon role="img" aria-label="Selected provider" className="h-4 w-4 shrink-0 text-green-600" />}
             <MarketplaceProviderCell offer={info.row.original} showProviderLink={selection.showProviderLink} />
+            {isRecommended && (
+              <Badge variant="secondary" className="shrink-0">
+                Recommended
+              </Badge>
+            )}
+            {!!selection.reservedProviderAddress && info.row.original.owner === selection.reservedProviderAddress && (
+              <Badge variant="outline" className="shrink-0">
+                In your reservation
+              </Badge>
+            )}
           </div>
         );
       }

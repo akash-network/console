@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { PlacementType } from "@src/types";
 import { MAX_RUNTIME_LIMIT_HOURS, MAX_RUNTIME_LIMIT_INCREMENT_HOURS } from "@src/utils/runtimeLimitUtils";
+import { UrlService } from "@src/utils/urlUtils";
 import type { DEPENDENCIES } from "./ReviewAndDeployModal";
 import { ReviewAndDeployModal } from "./ReviewAndDeployModal";
 import type { FundingImpact } from "./useFundingImpact";
@@ -31,6 +32,72 @@ describe(ReviewAndDeployModal.name, () => {
     screen.getAllByTestId("price").forEach(price => expect(price).toHaveTextContent("monthly"));
   });
 
+  it("keeps the real prices and the funding impact on a reservation, and says the deploy still pays as usual", () => {
+    setup({ isOnReservation: true });
+
+    expect(screen.getAllByTestId("price").length).toBeGreaterThan(0);
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservationPreview data");
+    expect(screen.getByRole("note")).toHaveTextContent("This deploy isn't billed to your reservation, so it takes a deposit and pays the price above.");
+    expect(screen.queryByText(/Included/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No deposit/)).not.toBeInTheDocument();
+  });
+
+  it("says the deploy is included in the reservation, with no deposit, when the tab deploys on that reservation, so its wallet pays", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true });
+
+    expect(screen.getByRole("note")).toHaveTextContent("On your 8× H100 reservation");
+    expect(screen.getByRole("note")).toHaveTextContent("Included in your reservation, no deposit: your reservation's monthly fee covers this deploy.");
+    expect(screen.queryByText("Preview data")).not.toBeInTheDocument();
+    expect(screen.queryByText(/takes a deposit/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("funding-impact-section")).not.toBeInTheDocument();
+  });
+
+  it("keeps the deposit and the funding impact off the reservation's provider even when the tab deploys on the reservation", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true, selections: { p1: "akash1other/55/1/2" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+    expect(screen.queryByText(/Included in your reservation/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+  });
+
+  it("keeps the funding impact without a reservation even when the tab deploys on the reservation", () => {
+    setup({ isOnReservation: false, isPaidByReservation: true });
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+  });
+
+  it("says the deploy runs on the open market when the picked provider isn't the reservation's", () => {
+    setup({ isOnReservation: true, selections: { p1: "akash1other/55/1/2" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+    expect(screen.getByRole("note")).toHaveTextContent("this deploy runs on the open market and pays the price above");
+    expect(screen.queryByText(/On your 8× H100 reservation/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+  });
+
+  it("names the reservation only when every placement is on its provider", () => {
+    setup({ isOnReservation: true, selections: { p1: "akash1a/55/1/2", p2: "akash1other/55/2/1" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+  });
+
+  it("names no reservation before a provider is picked", () => {
+    setup({ isOnReservation: true, selections: {} });
+
+    expect(screen.getByRole("note")).toHaveTextContent("Not on your 8× H100 reservation");
+  });
+
+  it("keeps prices and the funding impact without a reservation, with no reservation note", () => {
+    setup({ isOnReservation: false });
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("funding-impact-section")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 placement priced")).toBeInTheDocument();
+  });
+
   it("confirms with onConfirm", async () => {
     const onConfirm = vi.fn();
     setup({ onConfirm });
@@ -42,14 +109,73 @@ describe(ReviewAndDeployModal.name, () => {
     const onBack = vi.fn();
     setup({ onBack, fundingImpact: visibleFundingImpact({ state: "not-enough-available" }) });
     await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
-    expect(onBack).toHaveBeenCalledWith("not-enough-available");
+    expect(onBack).toHaveBeenCalledWith("not-enough-available", { needsCreditsForGpu: false });
   });
 
   it("goes back with an unknown funding state while the funding impact is still loading", async () => {
     const onBack = vi.fn();
     setup({ onBack, fundingImpact: { kind: "loading" } });
     await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
-    expect(onBack).toHaveBeenCalledWith(null);
+    expect(onBack).toHaveBeenCalledWith(null, { needsCreditsForGpu: false });
+  });
+
+  it("reports that the review asked a trial for credits to run a GPU", async () => {
+    const onBack = vi.fn();
+    setup({ onBack, hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial" }) });
+
+    await userEvent.click(screen.getByRole("button", { name: /back to marketplace/i }));
+
+    expect(onBack).toHaveBeenCalledWith("trial", { needsCreditsForGpu: true });
+  });
+
+  it("says by how much a trial deployment is over its credit and how long it still runs", () => {
+    setup({ fundingImpact: shortTrialImpact({ overUsd: 21.5, requiredUsd: 72, coveredUsd: 50.5, neededHours: 24, coveredHours: 16.8 }) });
+
+    expect(screen.getByText("$21.50 more than your trial credit covers")).toBeInTheDocument();
+    expect(screen.getByText(/Running this for/)).toHaveTextContent(
+      "Running this for about 24 hours takes about $72.00 and your trial credit covers $50.50. You can still deploy it now, and it runs for about 16 hours before it stops."
+    );
+  });
+
+  it.each([
+    { coveredHours: 1.9, expected: "it runs for 1 hour before it stops" },
+    { coveredHours: 0.9, expected: "it runs for less than an hour before it stops" }
+  ])("says $expected when the trial credit buys $coveredHours hours", ({ coveredHours, expected }) => {
+    setup({ fundingImpact: shortTrialImpact({ coveredHours }) });
+    expect(screen.getByText(/Running this for/)).toHaveTextContent(expected);
+  });
+
+  it("still lets a trial short on credit confirm the deploy", async () => {
+    const onConfirm = vi.fn();
+    setup({ onConfirm, fundingImpact: shortTrialImpact() });
+
+    await userEvent.click(screen.getByRole("button", { name: /confirm and deploy/i }));
+
+    expect(onConfirm).toHaveBeenCalled();
+  });
+
+  it("offers a trial short on credit to add credits from the notice", async () => {
+    const { openAddCredits } = setup({ fundingImpact: shortTrialImpact() });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(
+      expect.objectContaining({ initialTab: "purchase", context: "review_trial_credit_short", suggestFirstDeployment: false })
+    );
+  });
+
+  it("shows no trial shortfall on a review whose credit covers the deployment", () => {
+    setup({ fundingImpact: visibleFundingImpact({ state: "not-enough-available" }) });
+
+    expect(screen.queryByText(/more than your trial credit covers/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add credits" })).not.toBeInTheDocument();
+  });
+
+  it("asks a trial for GPU credits rather than reporting a shortfall as well", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: shortTrialImpact() });
+
+    expect(screen.getByText("GPUs aren't included in your free trial")).toBeInTheDocument();
+    expect(screen.queryByText(/more than your trial credit covers/)).not.toBeInTheDocument();
   });
 
   it("tells a trial user up front that their trial credit covers the deployment and needs no payment", () => {
@@ -67,6 +193,29 @@ describe(ReviewAndDeployModal.name, () => {
     }
   );
 
+  it("tells a user without a card up front that their credits cover the deployment", () => {
+    setup({ fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+
+    expect(screen.getByText("Covered by your credits")).toBeInTheDocument();
+    expect(screen.getByText("You don't need a card to confirm.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm and deploy/i })).toBeEnabled();
+  });
+
+  it.each(["funded", "crosses-threshold", "trial", "not-enough-available"] as const)("does not mention a missing card when the funding state is %s", state => {
+    setup({ fundingImpact: visibleFundingImpact({ state }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("leaves credits out of a deploy the reservation pays for", () => {
+    setup({ isOnReservation: true, isPaidByReservation: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
+  it("does not claim credit coverage for a GPU that needs credits added first", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "no-payment-method" }) });
+    expect(screen.queryByText("Covered by your credits")).not.toBeInTheDocument();
+  });
+
   it("does not claim trial coverage while the funding impact is unknown", () => {
     setup({ fundingImpact: { kind: "loading" } });
     expect(screen.queryByText("Covered by your free trial credit")).not.toBeInTheDocument();
@@ -81,6 +230,40 @@ describe(ReviewAndDeployModal.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
 
     expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "purchase", context: "review_trial_gpu_locked" }));
+  });
+
+  it.each([
+    { case: "the picked bids cost", fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 }), hourlyPriceUsd: 3 },
+    { case: "nothing while their cost is unknown", fundingImpact: { kind: "loading" } as const, hourlyPriceUsd: undefined }
+  ])("opens the add credits sheet saying $case", async ({ fundingImpact, hourlyPriceUsd }) => {
+    const { openAddCredits } = setup({ hasGpu: true, isGpuLocked: true, fundingImpact });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd } }));
+  });
+
+  it("quotes no price in the add credits sheet while a placement is still unpriced", async () => {
+    const { openAddCredits } = setup({
+      hasGpu: true,
+      isGpuLocked: true,
+      pricedCount: 1,
+      totalCount: 2,
+      fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 })
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ trialGpu: { hourlyPriceUsd: undefined } }));
+  });
+
+  it.each([
+    { case: "a trial on a locked GPU", isGpuLocked: true, trialGpu: { hourlyPriceUsd: 3 } },
+    { case: "an account that can deploy the GPU", isGpuLocked: false, trialGpu: undefined }
+  ])("tells the funding summary about the GPU only for $case", ({ isGpuLocked, trialGpu }) => {
+    const { FundingImpactReviewSection } = setup({ hasGpu: true, isGpuLocked, fundingImpact: visibleFundingImpact({ dailyCostUsd: 72 }) });
+
+    expect(FundingImpactReviewSection.mock.lastCall?.[0].trialGpu).toEqual(trialGpu);
   });
 
   it("does not claim trial coverage for a GPU deployment the trial doesn't include", () => {
@@ -117,10 +300,23 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.getByRole("button", { name: /back to marketplace/i })).toBeDisabled();
   });
 
-  it("tells the user a deploy is taking longer than usual and offers a retry and a way back to the bids instead of the pending deploy", () => {
+  it("tells the user a sent deploy goes on without the page and where to follow it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. It keeps going if you leave this page, and you can follow it in Deployments.$/);
+    expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", UrlService.deploymentList());
+  });
+
+  it("asks the user to stay on the page while a step of the deploy still depends on it", () => {
+    setup({ isDeploying: true, isDeployTakingLong: true, continuesWithoutPage: false });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still deploying. Keep this page open until it finishes.$/);
+    expect(screen.queryByRole("link", { name: "Deployments" })).not.toBeInTheDocument();
+  });
+
+  it("offers a retry and a way back to the bids instead of the pending deploy once a deploy takes long", () => {
     setup({ isDeploying: true, isDeployTakingLong: true });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Taking longer than usual");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Back to bids" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Deploying…" })).not.toBeInTheDocument();
@@ -349,12 +545,13 @@ describe(ReviewAndDeployModal.name, () => {
     totalCount?: number;
     hasGpu?: boolean;
     onConfirm?: () => void;
-    onBack?: (fundingState: string | null) => void;
+    onBack?: (fundingState: string | null, shown: { needsCreditsForGpu: boolean }) => void;
     fundingImpact?: FundingImpact;
     onRetryDeploy?: () => void;
     onBackToBids?: () => void;
     isDeploying?: boolean;
     isDeployTakingLong?: boolean;
+    continuesWithoutPage?: boolean;
     runtimeLimitHours?: number;
     storedRuntimeLimitHours?: number;
     isStoredSettingLoading?: boolean;
@@ -366,6 +563,9 @@ describe(ReviewAndDeployModal.name, () => {
     isPatchPending?: boolean;
     patchError?: Error;
     secondPatchError?: Error;
+    isOnReservation?: boolean;
+    isPaidByReservation?: boolean;
+    selections?: Record<string, string>;
   }) {
     const rows = input.rows ?? [
       { placementId: "p1", placementName: "placement-1", region: "Any region", providerName: "Dune Networks", price: { amount: "100", denom: "uakt" } }
@@ -391,11 +591,11 @@ describe(ReviewAndDeployModal.name, () => {
       </div>
     );
     const useFundingImpact = vi.fn<typeof DEPENDENCIES.useFundingImpact>(() => input.fundingImpact ?? { kind: "hidden" });
-    const FundingImpactReviewSection: typeof DEPENDENCIES.FundingImpactReviewSection = ({ impact, runtimeLimitHours }) => (
+    const FundingImpactReviewSection = vi.fn(({ impact, runtimeLimitHours }: Parameters<typeof DEPENDENCIES.FundingImpactReviewSection>[0]) => (
       <div data-testid="funding-impact-section">
         {impact.kind} · {runtimeLimitHours === undefined ? "no limit" : `limit ${runtimeLimitHours}`}
       </div>
-    );
+    ));
     const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({
       isRestricted: input.isTrialing ?? false,
       isWalletReady: input.isWalletReady ?? true,
@@ -441,9 +641,10 @@ describe(ReviewAndDeployModal.name, () => {
         open
         isDeploying={input.isDeploying ?? false}
         isDeployTakingLong={input.isDeployTakingLong ?? false}
+        continuesWithoutPage={input.continuesWithoutPage ?? false}
         dseq="55"
         placements={[mock<PlacementType>({ id: "p1", name: "placement-1", regions: [] })]}
-        selections={{ p1: "akash1a/55/1/2" }}
+        selections={input.selections ?? { p1: "akash1a/55/1/2" }}
         runtimeLimitHours={runtimeLimitHours}
         onRuntimeLimitHoursChange={vi.fn()}
         onConfirm={input.onConfirm ?? vi.fn()}
@@ -463,7 +664,22 @@ describe(ReviewAndDeployModal.name, () => {
           useDeploymentSettingQuery,
           useUpdateDeploymentSettingMutation,
           useSnackbar,
-          Snackbar
+          Snackbar,
+          useTabReservationId: () => (input.isPaidByReservation ? "r1" : undefined),
+          useReservationDeploy: () =>
+            input.isOnReservation
+              ? mock<NonNullable<ReturnType<typeof DEPENDENCIES.useReservationDeploy>>>({
+                  reservation: {
+                    id: "r1",
+                    providerAddress: "akash1a",
+                    gpuModel: "H100",
+                    gpuCount: 8,
+                    startsAt: "2027-01-01",
+                    endsAt: "2027-12-31",
+                    monthlyFeeCents: 100
+                  }
+                })
+              : null
         }}
       />
     );
@@ -471,7 +687,15 @@ describe(ReviewAndDeployModal.name, () => {
     const { rerender } = render(modal(input.runtimeLimitHours));
     const setRuntimeLimitHours = (runtimeLimitHours: number | undefined) => rerender(modal(runtimeLimitHours));
 
-    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits };
+    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits, FundingImpactReviewSection };
+  }
+
+  function shortTrialImpact(overrides?: Partial<NonNullable<Extract<FundingImpact, { kind: "visible" }>["trialShortfall"]>>): FundingImpact {
+    return visibleFundingImpact({
+      state: "not-enough-available",
+      availableAfterUsd: null,
+      trialShortfall: { overUsd: 21.5, requiredUsd: 72, coveredUsd: 50.5, neededHours: 24, coveredHours: 16.8, ...overrides }
+    });
   }
 
   function visibleFundingImpact(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {
@@ -486,6 +710,7 @@ describe(ReviewAndDeployModal.name, () => {
       chargeUsd: 100,
       cardLabel: null,
       trialDurationHours: 24,
+      trialShortfall: null,
       ...overrides
     };
   }

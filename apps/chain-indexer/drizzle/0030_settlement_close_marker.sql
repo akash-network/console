@@ -1,0 +1,2 @@
+ALTER TABLE "akash"."bids" ADD COLUMN "closed_by_settlement" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "akash"."leases" ADD COLUMN "closed_by_settlement" boolean DEFAULT false NOT NULL;

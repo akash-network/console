@@ -8,10 +8,13 @@ import { NextSeo } from "next-seo";
 import { GpuAlertsSection } from "@src/components/gpu-alerts/GpuAlertsSection/GpuAlertsSection";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
+import { capacityRequestPrefill } from "@src/components/reservations/reservationCapacityRequest";
+import { hasEnded, useNow } from "@src/components/reservations/reservationFormat";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import { useUser } from "@src/hooks/useUser";
 import { useHardwareRequestsQuery } from "@src/queries/useHardwareRequestsQuery";
+import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { GpuQuoteRequestFlow } from "../GpuQuoteRequestFlow/GpuQuoteRequestFlow";
 import { canWithdraw } from "../gpuRequestAccess/gpuRequestAccess";
 import { GpuRequestOffers } from "../GpuRequestOffers/GpuRequestOffers";
@@ -31,15 +34,18 @@ export const DEPENDENCIES = {
   useFlag,
   useHardwareRequestsQuery,
   useUser,
-  useActiveOrganization
+  useActiveOrganization,
+  useTeamReservationsQuery,
+  useNow
 };
 
 type Props = {
   requestId?: string;
+  capacityForReservationId?: string;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPENDENCIES }) => {
+export const GpuRequestsPage: FC<Props> = ({ requestId, capacityForReservationId, dependencies: d = DEPENDENCIES }) => {
   const showsAlerts = d.useFlag("gpu_availability_alerts");
   const { data: requests, isLoading, isError } = d.useHardwareRequestsQuery();
   const { user } = d.useUser();
@@ -47,6 +53,17 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
   const viewer = { userId: user?.id, role: activeOrganization?.role };
   const [isRequesting, setIsRequesting] = useState(false);
   const [withdrawing, setWithdrawing] = useState<HardwareRequest | null>(null);
+  const [isExtendingReservation, setIsExtendingReservation] = useState(!!capacityForReservationId);
+  const isReservationsEnabled = d.useFlag("reservations");
+  const { data: reservations } = d.useTeamReservationsQuery();
+  const now = d.useNow();
+  const reservationToExtend = isReservationsEnabled
+    ? reservations?.find(({ id, endsAt }) => id === capacityForReservationId && !hasEnded(endsAt, now))
+    : undefined;
+  const startRequest = () => {
+    setIsExtendingReservation(false);
+    setIsRequesting(true);
+  };
   const newestFirst = [...(requests ?? [])].sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 
   return (
@@ -55,7 +72,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
       <d.SettingsLayout
         title="GPU requests"
         description="Hardware your organization asked us to source, and where each request stands."
-        headerActions={newestFirst.length > 0 && <NewRequestButton onClick={() => setIsRequesting(true)} />}
+        headerActions={newestFirst.length > 0 && <NewRequestButton onClick={startRequest} />}
       >
         {isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -78,7 +95,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
               When no provider has the hardware you need, send us a request. We&apos;ll source it and show its progress here.
             </p>
             <div className="mt-2">
-              <NewRequestButton onClick={() => setIsRequesting(true)} />
+              <NewRequestButton onClick={startRequest} />
             </div>
           </div>
         )}
@@ -99,6 +116,13 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
         {showsAlerts && <d.GpuAlertsSection />}
       </d.SettingsLayout>
       {isRequesting && <d.GpuQuoteRequestFlow source="requests_page" onClose={() => setIsRequesting(false)} />}
+      {isExtendingReservation && reservationToExtend && (
+        <d.GpuQuoteRequestFlow
+          source="reserve_capacity"
+          {...capacityRequestPrefill(reservationToExtend, now)}
+          onClose={() => setIsExtendingReservation(false)}
+        />
+      )}
       {withdrawing && <d.WithdrawGpuRequestDialog request={withdrawing} onClose={() => setWithdrawing(null)} />}
     </d.Layout>
   );

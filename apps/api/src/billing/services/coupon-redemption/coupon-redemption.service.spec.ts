@@ -12,6 +12,7 @@ import type { TxService } from "@src/core";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
 import type { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
+import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { CouponRedemptionService } from "./coupon-redemption.service";
 
 import { createTeamPayer } from "@test/seeders/payer.seeder";
@@ -35,6 +36,16 @@ describe(CouponRedemptionService.name, () => {
         data: { reason: "Chargeback" }
       });
       expect(findPromotionCode).not.toHaveBeenCalled();
+      expect(stripeTransactionService.recordCouponClaim).not.toHaveBeenCalled();
+    });
+
+    it("refuses the coupon of an account its sanctioned-region screening suspends at checkout", async () => {
+      const { service, stripeTransactionService, sanctionedRegionScreeningService } = setup();
+      const payer = payerOf(createUser({ accountStatus: "active" }));
+      sanctionedRegionScreeningService.screen.mockImplementation(async user => ({ ...user, accountStatus: "suspended" }));
+
+      await expect(service.redeemCoupon(payer, "PROMO")).rejects.toMatchObject({ status: 403, errorCode: "account_suspended" });
+      expect(sanctionedRegionScreeningService.screen).toHaveBeenCalledWith(payer.user, "checkout");
       expect(stripeTransactionService.recordCouponClaim).not.toHaveBeenCalled();
     });
 
@@ -482,6 +493,7 @@ describe(CouponRedemptionService.name, () => {
     const accountStatusService = mock<AccountStatusService>({ findUserReasonOf: vi.fn().mockResolvedValue(input.userReason ?? null) });
     const accountStatusGuard = new AccountStatusGuard(mock<UserRepository>(), accountStatusService);
 
+    const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
     const service = new CouponRedemptionService(
       stripe,
       customerService,
@@ -489,9 +501,10 @@ describe(CouponRedemptionService.name, () => {
       stripeTransactionRepository,
       txService,
       accountStatusGuard,
+      sanctionedRegionScreeningService,
       () => mock<LoggerService>()
     );
 
-    return { service, stripe, customerService, stripeTransactionService, stripeTransactionRepository, txService };
+    return { service, stripe, customerService, stripeTransactionService, stripeTransactionRepository, txService, sanctionedRegionScreeningService };
   }
 });

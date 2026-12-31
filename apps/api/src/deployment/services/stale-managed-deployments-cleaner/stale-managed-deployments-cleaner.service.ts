@@ -112,11 +112,21 @@ export class StaleManagedDeploymentsCleanerService {
   }
 
   async cleanUpForWallet(wallet: UserWalletOutput, maxLiveBlocks: number = this.MAX_LIVE_BLOCKS) {
-    const staleBeforeHeight = (await this.blockRepository.getLatestProcessedHeight()) - maxLiveBlocks;
     const managedWallet = { id: wallet.id, address: wallet.address!, userId: wallet.userId, organizationId: wallet.organizationId };
-    const deployments = await this.#findAbandoned({ owners: [managedWallet.address], staleBeforeHeight });
+    const deployments = await this.#findAbandonedOf(managedWallet.address, maxLiveBlocks);
 
     await this.#closeDeploymentsWithoutActiveLease(managedWallet, deployments);
+  }
+
+  /** Skips the chain read `cleanUpForWallet` makes before closing, so it can also count a deployment whose lease the indexer has not seen yet. */
+  async hasAbandonedForWallet(wallet: Pick<UserWalletOutput, "address">, maxLiveBlocks: number = this.MAX_LIVE_BLOCKS): Promise<boolean> {
+    return (await this.#findAbandonedOf(wallet.address!, maxLiveBlocks)).length > 0;
+  }
+
+  async #findAbandonedOf(owner: string, maxLiveBlocks: number): Promise<StaleDeployment[]> {
+    const staleBeforeHeight = (await this.blockRepository.getLatestProcessedHeight()) - maxLiveBlocks;
+
+    return await this.#findAbandoned({ owners: [owner], staleBeforeHeight });
   }
 
   /** One query screens the whole batch, so a batch holding no orphan at all costs exactly that one query. */

@@ -2,6 +2,7 @@ import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { ActivateTrial } from "@src/billing/events/activate-trial";
+import { FollowUpTrialActivation } from "@src/billing/events/follow-up-trial-activation";
 import { TrialEligibilityService } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import type { UserOutput } from "@src/user/repositories";
@@ -11,6 +12,13 @@ export const TRIAL_REFUSED_SPEND_MESSAGE =
   "A free trial isn't available for this account, so deploying needs credits. Contact support if you think this is a mistake.";
 
 export const TRIAL_REFUSED_ERROR_CODE = "trial_unavailable";
+
+/** The alert on `TRIAL_ACTIVATION_SLOW` reads as "activation takes longer than this". */
+export const TRIAL_ACTIVATION_FOLLOW_UP_SECONDS = 60;
+
+function activateTrialKeyFor(userId: UserOutput["id"]): string {
+  return `${ActivateTrial.name}.${userId}`;
+}
 
 @singleton()
 export class TrialActivationJobService {
@@ -32,9 +40,25 @@ export class TrialActivationJobService {
    * no-ops once the wallet is already activated.
    */
   async schedule(userId: UserOutput["id"]): Promise<void> {
-    await this.jobQueueService.enqueue(new ActivateTrial({ userId }), {
-      singletonKey: `${ActivateTrial.name}.${userId}`
-    });
+    await this.jobQueueService.enqueue(new ActivateTrial({ userId }), { singletonKey: activateTrialKeyFor(userId) });
+    await this.scheduleFollowUp({ userId, requestedAt: new Date().toISOString(), attempt: 1 });
+  }
+
+  /** No retries of its own, because the follow-up that asks for it comes back a minute later anyway. */
+  async retryOnce(userId: UserOutput["id"]): Promise<void> {
+    await this.jobQueueService.enqueue(new ActivateTrial({ userId }), { singletonKey: activateTrialKeyFor(userId), retryLimit: 0 });
+  }
+
+  /** Never fails its caller, since the activation it follows is already queued. */
+  async scheduleFollowUp(followUp: FollowUpTrialActivation["data"]): Promise<void> {
+    try {
+      await this.jobQueueService.enqueue(new FollowUpTrialActivation(followUp), {
+        singletonKey: `${FollowUpTrialActivation.name}.${followUp.userId}`,
+        startAfter: TRIAL_ACTIVATION_FOLLOW_UP_SECONDS
+      });
+    } catch (error) {
+      this.logger.error({ event: "FAILED_TO_SCHEDULE_TRIAL_ACTIVATION_FOLLOW_UP", userId: followUp.userId, error });
+    }
   }
 
   /**

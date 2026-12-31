@@ -150,7 +150,7 @@ describe(TemplateUsageService.name, () => {
       });
       expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-        new CheckTemplateDeploymentStillRunning({ deploymentSettingId: setting.id, walletId: wallet.id, dseq: setting.dseq, isTrial: true }),
+        new CheckTemplateDeploymentStillRunning({ deploymentSettingId: setting.id, walletId: wallet.id, dseq: setting.dseq, isTrial: true, checkpoint: "24h" }),
         { singletonKey: `checkTemplateDeploymentStillRunning.${setting.id}`, startAfter: addHours(leaseCreatedAt, 24) }
       );
     });
@@ -167,7 +167,13 @@ describe(TemplateUsageService.name, () => {
 
       expect(templateUsageEventRepository.record).toHaveBeenCalledWith(expect.objectContaining({ action: "lease_created", isTrial: wasTrialing }));
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-        new CheckTemplateDeploymentStillRunning({ deploymentSettingId: setting.id, walletId: wallet.id, dseq: setting.dseq, isTrial: wasTrialing }),
+        new CheckTemplateDeploymentStillRunning({
+          deploymentSettingId: setting.id,
+          walletId: wallet.id,
+          dseq: setting.dseq,
+          isTrial: wasTrialing,
+          checkpoint: "24h"
+        }),
         expect.anything()
       );
     });
@@ -250,7 +256,7 @@ describe(TemplateUsageService.name, () => {
       const setting = buildSetting({ templateVersionId: faker.string.uuid() });
       const { service, templateUsageEventRepository, deploymentSettingRepository, txService } = setup({ setting, templateIdOfVersion: templateId });
 
-      await service.recordStillRunning({ deploymentSettingId: setting.id, dseq: setting.dseq, isTrial: false });
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" });
 
       expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
       expect(deploymentSettingRepository.findById).toHaveBeenCalledWith(setting.id);
@@ -272,15 +278,81 @@ describe(TemplateUsageService.name, () => {
       const setting = buildSetting({ templateId: "hello-world" });
       const { service, templateUsageEventRepository } = setup({ setting });
 
-      await service.recordStillRunning({ deploymentSettingId: setting.id, dseq: setting.dseq, isTrial: true });
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: true, checkpoint: "24h" });
 
       expect(templateUsageEventRepository.record).toHaveBeenCalledWith(expect.objectContaining({ action: "still_running_24h", isTrial: true }));
+    });
+
+    it("follows a deployment still running after 24 hours up again a week after its lease started", async () => {
+      const setting = buildSetting({ templateId: "hello-world" });
+      const leaseCreatedAt = new Date("2026-11-07T10:00:00.000Z");
+      const { service, templateUsageEventRepository, jobQueueService } = setup({ setting, leaseCreatedAt });
+      const check = { ...checkOf(setting), isTrial: true };
+
+      await service.recordStillRunning({ ...check, checkpoint: "24h" });
+
+      expect(templateUsageEventRepository.findLeaseCreatedAt).toHaveBeenCalledWith(setting.id);
+      expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new CheckTemplateDeploymentStillRunning({ ...check, checkpoint: "7d" }), {
+        singletonKey: `checkTemplateDeploymentStillRunning.7d.${setting.id}`,
+        startAfter: new Date("2026-11-14T10:00:00.000Z")
+      });
+    });
+
+    it("still follows the deployment up when its 24-hour event was recorded before", async () => {
+      const setting = buildSetting({ templateId: "hello-world" });
+      const { service, jobQueueService } = setup({ setting, isNewEvent: false });
+
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" });
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("records a deployment still running a week after its lease and follows it up no further", async () => {
+      const setting = buildSetting({ templateId: "hello-world" });
+      const { service, templateUsageEventRepository, jobQueueService } = setup({ setting });
+
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: true, checkpoint: "7d" });
+
+      expect(templateUsageEventRepository.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "still_running_7d", deploymentSettingId: setting.id, isTrial: true })
+      );
+      expect(templateUsageEventRepository.findLeaseCreatedAt).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("follows nothing up for a deployment from no template", async () => {
+      const setting = buildSetting();
+      const { service, templateUsageEventRepository, jobQueueService } = setup({ setting });
+
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" });
+
+      expect(templateUsageEventRepository.record).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("follows nothing up for a deployment whose lease was never recorded", async () => {
+      const setting = buildSetting({ templateId: "hello-world" });
+      const { service, jobQueueService } = setup({ setting, leaseCreatedAt: null });
+
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" });
+
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("throws a failed follow-up so the job retries it", async () => {
+      const setting = buildSetting({ templateId: "hello-world" });
+      const { service, jobQueueService } = setup({ setting });
+      const failure = new Error("queue down");
+      jobQueueService.enqueue.mockRejectedValue(failure);
+
+      await expect(service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" })).rejects.toBe(failure);
     });
 
     it("records nothing for a deployment whose record is gone", async () => {
       const { service, templateUsageEventRepository, logger } = setup({ setting: undefined });
 
-      await service.recordStillRunning({ deploymentSettingId: faker.string.uuid(), dseq: "123", isTrial: false });
+      await service.recordStillRunning({ deploymentSettingId: faker.string.uuid(), walletId: 1, dseq: "123", isTrial: false, checkpoint: "24h" });
 
       expect(templateUsageEventRepository.record).not.toHaveBeenCalled();
       expect(logger.warn).not.toHaveBeenCalled();
@@ -292,10 +364,24 @@ describe(TemplateUsageService.name, () => {
       const failure = new Error("connection reset");
       templateUsageEventRepository.record.mockRejectedValue(failure);
 
-      await expect(service.recordStillRunning({ deploymentSettingId: setting.id, dseq: setting.dseq, isTrial: true })).rejects.toBe(failure);
+      await expect(service.recordStillRunning({ ...checkOf(setting), isTrial: true, checkpoint: "24h" })).rejects.toBe(failure);
 
       expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
       expect(logger.warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("scheduleWeekCheck", () => {
+    it("schedules the 7-day check of a lease a week after it started", async () => {
+      const { service, jobQueueService } = setup();
+      const check = { deploymentSettingId: faker.string.uuid(), walletId: 7, dseq: "123", isTrial: false };
+
+      await service.scheduleWeekCheck({ ...check, leaseCreatedAt: new Date("2026-12-12T08:30:00.000Z") });
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new CheckTemplateDeploymentStillRunning({ ...check, checkpoint: "7d" }), {
+        singletonKey: `checkTemplateDeploymentStillRunning.7d.${check.deploymentSettingId}`,
+        startAfter: new Date("2026-12-19T08:30:00.000Z")
+      });
     });
   });
 
@@ -482,18 +568,20 @@ describe(TemplateUsageService.name, () => {
       });
     });
 
-    it("tells analytics of a lease and of a deployment still running a day later, each once per deployment", async () => {
+    it("tells analytics of a lease and of a deployment still running a day and a week later, each once per deployment", async () => {
       const setting = buildSetting({ templateVersionId: faker.string.uuid() });
       const templateId = faker.string.uuid();
       const { service, analyticsService } = setup({ templateIdOfVersion: templateId, wallet: createUserWallet(), setting });
 
       await service.recordLeaseCreated({ walletId: 1, dseq: setting.dseq, leaseCreatedAt: new Date() });
-      await service.recordStillRunning({ deploymentSettingId: setting.id, dseq: setting.dseq, isTrial: false });
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "24h" });
+      await service.recordStillRunning({ ...checkOf(setting), isTrial: false, checkpoint: "7d" });
 
       const properties = { source: "community", template_id: templateId, template_version: 3, network: "mainnet" };
       expect(analyticsService.track.mock.calls).toEqual([
         [setting.userId, "template_lease_created", properties, { insertId: `template_lease_created:${setting.id}` }],
-        [setting.userId, "template_still_running_24h", properties, { insertId: `template_still_running_24h:${setting.id}` }]
+        [setting.userId, "template_still_running_24h", properties, { insertId: `template_still_running_24h:${setting.id}` }],
+        [setting.userId, "template_still_running_7d", properties, { insertId: `template_still_running_7d:${setting.id}` }]
       ]);
     });
 
@@ -547,7 +635,9 @@ describe(TemplateUsageService.name, () => {
         throw error;
       });
 
-      await expect(service.recordStillRunning({ deploymentSettingId: faker.string.uuid(), dseq: "1", isTrial: false })).resolves.toBeUndefined();
+      await expect(
+        service.recordStillRunning({ deploymentSettingId: faker.string.uuid(), walletId: 1, dseq: "1", isTrial: false, checkpoint: "24h" })
+      ).resolves.toBeUndefined();
       await service.recordDeployed(buildDefinition({ templateVersionId: faker.string.uuid() }), { isTrialing: false });
 
       expect(logger.warn).toHaveBeenCalledWith({ event: "TEMPLATE_USAGE_TRACK_FAILED", action: "deploy", error });
@@ -652,6 +742,10 @@ describe(TemplateUsageService.name, () => {
     };
   }
 
+  function checkOf(setting: DeploymentSettingsOutput) {
+    return { deploymentSettingId: setting.id, walletId: 1, dseq: setting.dseq };
+  }
+
   function buildSetting(overrides: { templateId?: string | null; templateVersionId?: string | null } = {}) {
     return mock<DeploymentSettingsOutput>({ ...buildDefinition(overrides) });
   }
@@ -668,6 +762,7 @@ describe(TemplateUsageService.name, () => {
       template?: Partial<VersionedTemplate>;
       isNewEvent?: boolean;
       isMarketplaceOff?: boolean;
+      leaseCreatedAt?: Date | null;
     } = {}
   ) {
     const templateUsageEventRepository = mock<TemplateUsageEventRepository>();
@@ -677,6 +772,7 @@ describe(TemplateUsageService.name, () => {
     );
     templateUsageEventRepository.record.mockResolvedValue(input.isNewEvent ?? true);
     templateUsageEventRepository.recordForkOncePerDay.mockResolvedValue(input.isNewEvent ?? true);
+    templateUsageEventRepository.findLeaseCreatedAt.mockResolvedValue(input.leaseCreatedAt === null ? undefined : input.leaseCreatedAt ?? new Date());
     const userWalletRepository = mock<UserWalletRepository>();
     userWalletRepository.findOneBy.mockResolvedValue(input.wallet);
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();

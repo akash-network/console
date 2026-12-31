@@ -1,73 +1,66 @@
-import { and, desc, eq, gt, type SQL, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { and, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
 import { TxService } from "@src/core/services";
+import type { RateLimitedTemplateAction } from "@src/template-marketplace/model-schemas/template-rate-limit-event/template-rate-limit-event.schema";
 
-export const RATE_LIMITED_TEMPLATE_ACTIONS = ["create", "version", "publish", "report"] as const;
-
-export type RateLimitedTemplateAction = (typeof RATE_LIMITED_TEMPLATE_ACTIONS)[number];
+export type { RateLimitedTemplateAction };
 
 export type RateLimitScope = { userId: string } | { organizationId: string };
 
 export type SlidingWindowLimit = { max: number; windowSeconds: number };
 
-type CountedRows = { happenedAt: PgColumn; where: SQL | undefined; joinsTemplates?: boolean };
+export type RateLimitedActor = { userId: string; organizationId: string };
 
 @singleton()
 export class TemplateRateLimitRepository {
   constructor(
     @InjectPg() private readonly pg: ApiPgDatabase,
-    @InjectPgTable("Templates") private readonly templates: ApiPgTables["Templates"],
-    @InjectPgTable("TemplateVersions") private readonly versions: ApiPgTables["TemplateVersions"],
-    @InjectPgTable("TemplateTermsAcceptances") private readonly acceptances: ApiPgTables["TemplateTermsAcceptances"],
-    @InjectPgTable("TemplateReports") private readonly reports: ApiPgTables["TemplateReports"],
+    @InjectPgTable("TemplateRateLimitEvents") private readonly events: ApiPgTables["TemplateRateLimitEvents"],
     private readonly txManager: TxService
   ) {}
 
-  /** Counts the rows the action itself leaves behind, so answers the seconds until the oldest one over the limit leaves the window, or nothing while there is room. */
+  get #cursor() {
+    return this.txManager.getPgTx() || this.pg;
+  }
+
+  /** Answers the seconds until the oldest action over the limit leaves the window, or nothing while there is room. */
   async findSecondsUntilRoom(
     action: RateLimitedTemplateAction,
     scope: RateLimitScope,
     { max, windowSeconds }: SlidingWindowLimit
   ): Promise<number | undefined> {
-    const { happenedAt, where, joinsTemplates } = this.#countedRows(action, scope);
     const window = sql`make_interval(secs => ${windowSeconds})`;
-    const cursor = this.txManager.getPgTx() || this.pg;
-    const base = cursor.select({ secondsUntilRoom: sql<string>`ceil(extract(epoch from ${happenedAt} + ${window} - now()))` }).from(happenedAt.table);
-    const counted = joinsTemplates ? base.innerJoin(this.templates, eq(this.templates.id, this.versions.templateId)) : base;
-    const [newestOverLimit] = await counted
-      .where(and(where, gt(happenedAt, sql`now() - ${window}`)))
-      .orderBy(desc(happenedAt))
+    const [newestOverLimit] = await this.#cursor
+      .select({ secondsUntilRoom: sql<string>`ceil(extract(epoch from ${this.events.happenedAt} + ${window} - now()))` })
+      .from(this.events)
+      .where(and(eq(this.events.action, action), this.#isInScope(scope), gt(this.events.happenedAt, sql`now() - ${window}`)))
+      .orderBy(desc(this.events.happenedAt))
       .offset(max - 1)
       .limit(1);
 
     return newestOverLimit ? Math.max(1, Number(newestOverLimit.secondsUntilRoom)) : undefined;
   }
 
-  /** A template's first version is counted as the template it comes with, so creating one never uses up version saves. */
-  #countedRows(action: RateLimitedTemplateAction, scope: RateLimitScope): CountedRows {
-    const isLaterVersion = gt(this.versions.version, 1);
+  async record(action: RateLimitedTemplateAction, { userId, organizationId }: RateLimitedActor): Promise<void> {
+    await this.#cursor.insert(this.events).values({ action, userId, organizationId });
+  }
 
-    if ("userId" in scope) {
-      return {
-        create: { happenedAt: this.templates.createdAt, where: eq(this.templates.authorId, scope.userId) },
-        version: { happenedAt: this.versions.createdAt, where: and(eq(this.versions.createdById, scope.userId), isLaterVersion) },
-        publish: { happenedAt: this.acceptances.acceptedAt, where: eq(this.acceptances.userId, scope.userId) },
-        report: { happenedAt: this.reports.createdAt, where: eq(this.reports.reporterUserId, scope.userId) }
-      }[action];
-    }
+  /** Also drops expired events of deleted organizations, which no organization would prune otherwise. */
+  async pruneOutsideWindow(action: RateLimitedTemplateAction, organizationId: string, windowSeconds: number): Promise<void> {
+    await this.#cursor
+      .delete(this.events)
+      .where(
+        and(
+          or(eq(this.events.organizationId, organizationId), isNull(this.events.organizationId)),
+          eq(this.events.action, action),
+          lte(this.events.happenedAt, sql`now() - make_interval(secs => ${windowSeconds})`)
+        )
+      );
+  }
 
-    return {
-      create: { happenedAt: this.templates.createdAt, where: eq(this.templates.organizationId, scope.organizationId) },
-      version: {
-        happenedAt: this.versions.createdAt,
-        where: and(eq(this.templates.organizationId, scope.organizationId), isLaterVersion),
-        joinsTemplates: true
-      },
-      publish: { happenedAt: this.acceptances.acceptedAt, where: eq(this.acceptances.organizationId, scope.organizationId) },
-      report: { happenedAt: this.reports.createdAt, where: eq(this.reports.reporterOrganizationId, scope.organizationId) }
-    }[action];
+  #isInScope(scope: RateLimitScope) {
+    return "userId" in scope ? eq(this.events.userId, scope.userId) : eq(this.events.organizationId, scope.organizationId);
   }
 }
