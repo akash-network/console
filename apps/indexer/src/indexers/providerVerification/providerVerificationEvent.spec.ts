@@ -144,6 +144,43 @@ describe("parseProviderVerificationEventImpact", () => {
     });
   });
 
+  it("preserves large integer IDs, skips empty attributes and orders repeated values", () => {
+    expect(
+      parseProviderVerificationEventImpact({
+        type: "akash.verification.v1.EventAttestationSubmitted",
+        attributes: [
+          { key: "audit_escrow_id", value: " 9007199254740993 " },
+          { key: "audit_escrow_id", value: "10" },
+          { key: "audit_escrow_id", value: "1e2" },
+          { key: "provider", value: "  akash1b  " },
+          { key: "provider", value: "akash1a" },
+          { key: "provider", value: null },
+          { key: "auditor", value: "  " },
+          { key: "auditor", value: "null" }
+        ]
+      })
+    ).toEqual({ ...EMPTY_IMPACT, providers: ["akash1a", "akash1b"], auditEscrowIds: ["10", "100", "9007199254740993"] });
+  });
+
+  it("orders maintenance records by provider and ID", () => {
+    expect(
+      parseProviderVerificationEventImpact({
+        type: "akash.provider.v1beta4.EventProviderMaintenanceOpened",
+        attributes: [
+          { key: "provider", value: "akash1b" },
+          { key: "provider", value: "akash1a" },
+          { key: "maintenance_id", value: "2" },
+          { key: "maintenance_id", value: "1" }
+        ]
+      }).maintenance
+    ).toEqual([
+      { provider: "akash1a", maintenanceId: "1" },
+      { provider: "akash1a", maintenanceId: "2" },
+      { provider: "akash1b", maintenanceId: "1" },
+      { provider: "akash1b", maintenanceId: "2" }
+    ]);
+  });
+
   it("returns a maintenance record identity", () => {
     expect(
       parseProviderVerificationEventImpact({

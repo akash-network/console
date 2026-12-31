@@ -1,8 +1,17 @@
-import { VerificationTier } from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import {
+  AttestationRecord,
+  AuditEscrowRecord,
+  ProviderBondRecord,
+  ProviderSnapshotRecord,
+  ProviderVerificationGraceRecord,
+  VerificationTier
+} from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import { ProviderMaintenanceWithStatus } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { Op } from "sequelize";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProviderVerificationRepository } from "./providerVerificationRepository";
-import type { ProviderVerificationProviderRows } from "./providerVerificationStateMapper";
+import { mapProviderVerificationProviderState, type ProviderVerificationProviderRows } from "./providerVerificationStateMapper";
 
 const mocks = vi.hoisted(() => {
   const transaction = { id: "provider-replacement" };
@@ -71,6 +80,113 @@ describe(`${ProviderVerificationRepository.name}.replaceProviderState`, () => {
       },
       { transaction: mocks.transaction }
     );
+  });
+
+  it("replaces only the selected provider and its dependent rows in one transaction", async () => {
+    const provider = "akash1provider";
+    const auditor = "akash1auditor";
+    const createdAt = new Date("2026-08-21T00:00:00Z");
+    const expiresAt = new Date("2026-09-01T00:00:00Z");
+    const rows = mapProviderVerificationProviderState(
+      {
+        provider,
+        observedHeight: "101",
+        attestations: [AttestationRecord.fromPartial({ provider, auditor, capabilities: [3], createdAt, expiresAt })],
+        auditEscrows: [AuditEscrowRecord.fromPartial({ provider, id: 9n, requestedCapabilities: [3], openedAt: createdAt, expiresAt })],
+        bond: ProviderBondRecord.fromPartial({ provider, unbondingEntries: [{ completionTime: expiresAt }] }),
+        requiredBondForCurrentTier: { denom: "uakt", amount: "80" },
+        grace: ProviderVerificationGraceRecord.fromPartial({ provider, id: 10n, sourceDiscrepancyIds: [11n], startedAt: createdAt, expiresAt }),
+        maintenances: [
+          ProviderMaintenanceWithStatus.fromPartial({ record: { provider, id: 12n, startsAt: createdAt, openedAt: createdAt, expectedEndsAt: expiresAt } })
+        ],
+        snapshot: ProviderSnapshotRecord.fromPartial({
+          provider,
+          resourceSummary: {},
+          postedAt: createdAt,
+          snapshotTimestamp: createdAt,
+          complianceDeadline: expiresAt
+        })
+      },
+      createdAt
+    );
+    const { models, transaction, connection } = mocks;
+    models.VerificationAuditEscrow.findAll.mockResolvedValue([{ id: "7" }]);
+    models.VerificationGrace.findAll.mockResolvedValue([{ id: "8" }]);
+
+    await expect(new ProviderVerificationRepository().replaceProviderState(rows)).resolves.toBe(true);
+
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining("pg_advisory_xact_lock"), {
+      replacements: { key: "provider-verification:provider:akash1provider" },
+      transaction
+    });
+    expect(models.VerificationProviderObservation.findByPk).toHaveBeenCalledWith(provider, {
+      attributes: ["observedHeight", "effectiveTier", "maxPlacementTier", "snapshotState"],
+      transaction
+    });
+    for (const model of [models.VerificationAuditEscrow, models.VerificationGrace]) {
+      expect(model.findAll).toHaveBeenCalledWith({ attributes: ["id"], where: { provider }, transaction });
+    }
+    for (const model of [
+      models.VerificationAttestationCapability,
+      models.VerificationProviderBondUnbonding,
+      models.VerificationAttestation,
+      models.VerificationAuditEscrow,
+      models.VerificationProviderBond,
+      models.VerificationGrace,
+      models.ProviderMaintenance,
+      models.VerificationProviderSnapshot
+    ]) {
+      expect(model.destroy).toHaveBeenCalledWith({ where: { provider }, transaction });
+    }
+    expect(models.VerificationAuditEscrowCapability.destroy).toHaveBeenCalledWith({ where: { auditEscrowId: { [Op.in]: ["7"] } }, transaction });
+    expect(models.VerificationGraceDiscrepancy.destroy).toHaveBeenCalledWith({ where: { graceId: { [Op.in]: ["8"] } }, transaction });
+    expect(models.VerificationAttestation.bulkCreate).toHaveBeenCalledWith(rows.attestations, { transaction });
+    expect(models.VerificationAttestationCapability.bulkCreate).toHaveBeenCalledWith(rows.attestationCapabilities, { transaction });
+    expect(models.VerificationAuditEscrow.bulkCreate).toHaveBeenCalledWith(rows.auditEscrows, { transaction });
+    expect(models.VerificationAuditEscrowCapability.bulkCreate).toHaveBeenCalledWith(rows.auditEscrowCapabilities, { transaction });
+    expect(models.VerificationProviderBond.create).toHaveBeenCalledWith(rows.bond, { transaction });
+    expect(models.VerificationProviderBondUnbonding.bulkCreate).toHaveBeenCalledWith(rows.bondUnbondingEntries, { transaction });
+    expect(models.VerificationGrace.create).toHaveBeenCalledWith(rows.grace, { transaction });
+    expect(models.VerificationGraceDiscrepancy.bulkCreate).toHaveBeenCalledWith(rows.graceDiscrepancies, { transaction });
+    expect(models.ProviderMaintenance.bulkCreate).toHaveBeenCalledWith(rows.maintenances, { transaction });
+    expect(models.VerificationProviderSnapshot.create).toHaveBeenCalledWith(rows.snapshot, { transaction });
+  });
+
+  it("does not write empty aggregates or delete unrelated dependent records", async () => {
+    await new ProviderVerificationRepository().replaceProviderState(providerRows());
+
+    const { models } = mocks;
+    expect(models.VerificationAuditEscrowCapability.destroy).not.toHaveBeenCalled();
+    expect(models.VerificationGraceDiscrepancy.destroy).not.toHaveBeenCalled();
+    for (const model of [
+      models.VerificationAttestation,
+      models.VerificationAttestationCapability,
+      models.VerificationAuditEscrow,
+      models.VerificationAuditEscrowCapability,
+      models.VerificationProviderBondUnbonding,
+      models.VerificationGraceDiscrepancy,
+      models.ProviderMaintenance
+    ]) {
+      expect(model.bulkCreate).not.toHaveBeenCalled();
+    }
+    expect(models.VerificationGrace.create).not.toHaveBeenCalled();
+    expect(models.VerificationProviderBond.create).not.toHaveBeenCalled();
+    expect(models.VerificationProviderSnapshot.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid stored snapshot state before removing evidence", async () => {
+    mocks.models.VerificationProviderObservation.findByPk.mockResolvedValue({ observedHeight: 99, snapshotState: "corrupt" });
+    await expect(new ProviderVerificationRepository().replaceProviderState(providerRows())).rejects.toThrow(
+      "Invalid provider verification snapshot state: corrupt"
+    );
+    expect(mocks.models.VerificationAttestation.destroy).not.toHaveBeenCalled();
+  });
+
+  it("does not report an unchanged tier at a newer height", async () => {
+    const rows = providerRows();
+    mocks.models.VerificationProviderObservation.findByPk.mockResolvedValue({ observedHeight: 99, ...rows.tierState });
+    await expect(new ProviderVerificationRepository().replaceProviderState(rows)).resolves.toBe(true);
+    expect(mocks.models.VerificationProviderTierDemotion.create).not.toHaveBeenCalled();
   });
 
   it("inserts one demotion in the provider replacement transaction", async () => {

@@ -1,3 +1,10 @@
+import {
+  AttestationRecord,
+  AuditorRecord,
+  ProviderBondRecord,
+  ProviderSnapshotRecord,
+  ProviderVerificationGraceRecord
+} from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import type { ProviderVerificationGlobalState, ProviderVerificationProviderState } from "@akashnetwork/provider-verification";
 import { describe, expect, it } from "vitest";
 
@@ -62,14 +69,144 @@ describe("providerVerificationStateMapper", () => {
 
     const rows = mapProviderVerificationProviderState(state, observedBlockTime);
 
-    expect(rows.attestations[0]).toMatchObject({ auditEscrowId: "9007199254740993", evidenceHash: Buffer.from([1, 2]), observedHeight: 1234 });
+    expect(rows.attestations[0]).toMatchObject({
+      feeAmount: "10",
+      feeDenom: "uakt",
+      depositDenom: "uakt",
+      depositAmount: "20",
+      auditEscrowId: "9007199254740993",
+      evidenceHash: Buffer.from([1, 2]),
+      observedHeight: 1234
+    });
     expect(rows.attestationCapabilities).toEqual([
       expect.objectContaining({ capability: 3, provider: "akash1provider", auditor: "akash1auditor" }),
       expect.objectContaining({ capability: 4, provider: "akash1provider", auditor: "akash1auditor" })
     ]);
-    expect(rows.bond).toMatchObject({ bondedAmount: "100", requiredForCurrentTierAmount: "80" });
-    expect(rows.snapshot).toMatchObject({ snapshotHash: Buffer.from([9, 8]), totalMemoryMb: "32768", softwareSignature: null });
+    expect(rows.bond).toMatchObject({ bondedDenom: "uakt", lastSlashTime: null, bondedAmount: "100", requiredForCurrentTierAmount: "80" });
+    expect(rows.snapshot).toMatchObject({
+      snapshotHash: Buffer.from([9, 8]),
+      totalMemoryMb: "32768",
+      softwareSignature: null,
+      softwareIdentityVersion: null,
+      softwareArtifactRef: null,
+      softwareDigestAlgorithm: null,
+      softwareSignatureType: null,
+      softwareSignatureRef: null,
+      softwarePublicKeyRef: null
+    });
     expect(rows.tierState).toEqual({ effectiveTier: 2, maxPlacementTier: 2, snapshotState: "current" });
+  });
+
+  it("keeps the software signature, artifact and digest together", () => {
+    const snapshot = ProviderSnapshotRecord.fromPartial({
+      postedAt: observedBlockTime,
+      snapshotTimestamp: observedBlockTime,
+      complianceDeadline: observedBlockTime,
+      resourceSummary: {
+        softwareIdentity: {
+          version: "v1",
+          artifactRef: "provider:1",
+          digestAlgorithm: "sha256",
+          digest: Uint8Array.of(1),
+          signatureType: "ed25519",
+          signature: Uint8Array.of(2),
+          signatureRef: "artifact.sig",
+          publicKeyRef: "provider.pub"
+        }
+      }
+    });
+    expect(mapProviderVerificationProviderState(providerState({ snapshot }), observedBlockTime).snapshot).toMatchObject({
+      softwareIdentityVersion: "v1",
+      softwareArtifactRef: "provider:1",
+      softwareDigestAlgorithm: "sha256",
+      softwareDigest: Buffer.from([1]),
+      softwareSignatureType: "ed25519",
+      softwareIdentitySignature: Buffer.from([2]),
+      softwareSignatureRef: "artifact.sig",
+      softwarePublicKeyRef: "provider.pub"
+    });
+  });
+
+  it("keeps absent amounts distinct from missing required collateral", () => {
+    const bond = ProviderBondRecord.fromPartial({ unbondingEntries: [{ completionTime: observedBlockTime }] });
+    const attestations = [AttestationRecord.fromPartial({ createdAt: observedBlockTime, expiresAt: observedBlockTime })];
+    const state = providerState({ bond, attestations });
+    expect(() => mapProviderVerificationProviderState(state, observedBlockTime)).toThrow("requiredBondForCurrentTier is missing");
+    const rows = mapProviderVerificationProviderState({ ...state, requiredBondForCurrentTier: { denom: "uakt", amount: "1" } }, observedBlockTime);
+    expect(rows.bond).toMatchObject({ bondedDenom: "", bondedAmount: "0", lastSlashTime: null });
+    expect(rows.bondUnbondingEntries).toMatchObject([{ entryIndex: 0, denom: "", amount: "0", completionTime: observedBlockTime }]);
+    expect(rows.attestations).toMatchObject([{ feeDenom: "", feeAmount: "0", depositDenom: "", depositAmount: "0" }]);
+  });
+
+  it("preserves grace discrepancy IDs above the safe integer range", () => {
+    const grace = ProviderVerificationGraceRecord.fromPartial({
+      id: 8n,
+      provider: "akash1provider",
+      startedAt: observedBlockTime,
+      expiresAt: observedBlockTime,
+      sourceDiscrepancyIds: [9007199254740993n]
+    });
+    const rows = mapProviderVerificationProviderState(providerState({ grace }), observedBlockTime);
+    expect(rows.grace).toMatchObject({ id: "8", provider: "akash1provider" });
+    expect(rows.graceDiscrepancies).toEqual([{ graceId: "8", discrepancyId: "9007199254740993", observedHeight: 1, observedBlockTime }]);
+  });
+
+  it("allows height zero and empty provider state", () => {
+    expect(mapProviderVerificationProviderState(providerState({ observedHeight: "0" }), observedBlockTime)).toMatchObject({
+      observedHeight: 0,
+      observedBlockTime,
+      bond: null,
+      bondUnbondingEntries: [],
+      grace: null,
+      graceDiscrepancies: [],
+      snapshot: null
+    });
+  });
+
+  it.each(["-1", "1.5", "9007199254740992"])("rejects invalid observation height %s", observedHeight => {
+    expect(() => mapProviderVerificationProviderState(providerState({ observedHeight }), observedBlockTime)).toThrow(
+      "Invalid provider verification observation height"
+    );
+  });
+
+  it("rejects invalid block and record timestamps", () => {
+    const invalid = new Date(NaN);
+    expect(() => mapProviderVerificationProviderState(providerState(), invalid)).toThrow("Invalid provider verification observation block time");
+    const attestation = AttestationRecord.fromPartial({ createdAt: invalid, expiresAt: observedBlockTime });
+    expect(() => mapProviderVerificationProviderState(providerState({ attestations: [attestation] }), observedBlockTime)).toThrow(
+      "attestation.createdAt is missing"
+    );
+    expect(() =>
+      mapProviderVerificationProviderState(
+        providerState({ attestations: [{ ...attestation, createdAt: observedBlockTime, expiresAt: undefined }] }),
+        observedBlockTime
+      )
+    ).toThrow("attestation.expiresAt is missing");
+    const snapshot = ProviderSnapshotRecord.fromPartial({});
+    expect(() => mapProviderVerificationProviderState(providerState({ snapshot }), observedBlockTime)).toThrow("snapshot.resourceSummary is missing");
+  });
+
+  it("maps auditor bond and metadata when parameters are absent", () => {
+    const auditor = AuditorRecord.fromPartial({
+      address: "akash1auditor",
+      registeredAt: observedBlockTime,
+      renewalDeadline: observedBlockTime,
+      metadataHash: Uint8Array.of(9),
+      discrepancyCount: 3n
+    });
+    const rows = mapProviderVerificationGlobalState({ params: null, auditors: [auditor], observedHeight: "10", discrepancies: [] }, observedBlockTime);
+    expect(rows.params).toBeNull();
+    expect(rows.auditors).toMatchObject([
+      {
+        address: "akash1auditor",
+        bondDenom: "",
+        bondAmount: "0",
+        metadataHash: Buffer.from([9]),
+        discrepancyCount: "3",
+        bondUnbondingCompletionTime: null,
+        observedHeight: 10
+      }
+    ]);
   });
 
   it("serializes verification params and global bigint identities", () => {
@@ -116,18 +253,23 @@ describe("providerVerificationStateMapper", () => {
   });
 
   it("rejects incomplete chain records instead of inventing timestamps", () => {
-    const state = {
-      provider: "akash1provider",
-      observedHeight: "1",
-      attestations: [],
-      auditEscrows: [],
-      bond: null,
-      requiredBondForCurrentTier: null,
-      grace: null,
-      snapshot: null,
-      maintenances: [{ record: undefined, status: 1 }]
-    } as ProviderVerificationProviderState;
+    const state = providerState({ maintenances: [{ record: undefined, status: 1 }] });
 
     expect(() => mapProviderVerificationProviderState(state, observedBlockTime)).toThrow("maintenance.record is missing");
   });
 });
+
+function providerState(overrides: Partial<ProviderVerificationProviderState> = {}): ProviderVerificationProviderState {
+  return {
+    provider: "akash1provider",
+    observedHeight: "1",
+    attestations: [],
+    auditEscrows: [],
+    bond: null,
+    requiredBondForCurrentTier: null,
+    grace: null,
+    snapshot: null,
+    maintenances: [],
+    ...overrides
+  };
+}
