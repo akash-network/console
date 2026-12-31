@@ -8,9 +8,9 @@ import { inject, singleton } from "tsyringe";
 
 import { Memoize } from "@src/caching/helpers";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { LeaseStatusResponse } from "@src/deployment/http-schemas/lease.schema";
-import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { ProviderVerificationListView, ProviderVerificationView } from "@src/provider/provider-verification/provider-verification.schema";
 import { ProviderVerificationService } from "@src/provider/provider-verification/provider-verification.service";
 import { ProviderVerificationReadinessService } from "@src/provider/provider-verification/provider-verification-readiness.service";
