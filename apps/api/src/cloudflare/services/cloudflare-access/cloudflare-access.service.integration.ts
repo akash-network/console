@@ -1,3 +1,5 @@
+import "@src/billing/services/remaining-credits/remaining-credits.service";
+
 import { faker } from "@faker-js/faker";
 import { addHours, subMinutes } from "date-fns";
 import { container } from "tsyringe";
@@ -6,13 +8,16 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import { CloudflareOauthService } from "@src/cloudflare/services/cloudflare-oauth/cloudflare-oauth.service";
 import { TxService } from "@src/core";
+import { NotificationHandler } from "@src/notifications/services/notification-handler/notification.handler";
 import { CloudflareAccessService } from "./cloudflare-access.service";
 
 import { registerFakeSdlSecretsKms, warmSealingKeyAsBootWould } from "@test/mocks/sdl-secrets-kms.mock";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
-import { runAsUser } from "@test/services/job-queue-harness";
+import { runAsUser, useJobWorkers } from "@test/services/job-queue-harness";
 
 registerFakeSdlSecretsKms();
+
+const jobWorkers = useJobWorkers(() => [container.resolve(NotificationHandler)]);
 
 describe(CloudflareAccessService.name, () => {
   beforeAll(warmSealingKeyAsBootWould);
@@ -92,6 +97,7 @@ describe(CloudflareAccessService.name, () => {
   });
 
   async function setup() {
+    await jobWorkers();
     const { user, wallet } = await seedUserWithWallet({ user: { email: faker.internet.email() } });
     const organizationId = wallet.organizationId!;
     const access = container.resolve(CloudflareAccessService);

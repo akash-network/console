@@ -7,6 +7,7 @@ import type {
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import type { CloudflareOauthService } from "@src/cloudflare/services/cloudflare-oauth/cloudflare-oauth.service";
+import type { CloudflareRefusalNotifierService } from "@src/cloudflare/services/cloudflare-refusal-notifier/cloudflare-refusal-notifier.service";
 import type { TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
@@ -80,12 +81,13 @@ describe(CloudflareAccessService.name, () => {
     expect(oauth.renew).not.toHaveBeenCalled();
   });
 
-  it("records that Cloudflare withdrew the authorization", async () => {
-    const { service, repository, logger, connection } = setup({ isWithdrawn: true });
+  it("records that Cloudflare withdrew the authorization and tells its owners", async () => {
+    const { service, repository, refusalNotifier, logger, connection } = setup({ isWithdrawn: true });
 
     expect(await service.openToken(connection)).toBeUndefined();
 
     expect(repository.updateById).toHaveBeenCalledWith(connection.id, { refusedAt: expect.any(Date) });
+    expect(refusalNotifier.notify).toHaveBeenCalledWith(expect.objectContaining({ id: connection.id, organizationId: ORGANIZATION_ID }));
     expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_AUTHORIZATION_REFUSED", organizationId: ORGANIZATION_ID });
   });
 
@@ -98,13 +100,14 @@ describe(CloudflareAccessService.name, () => {
     expect(cipher.decrypt).not.toHaveBeenCalled();
   });
 
-  it("changes nothing while Cloudflare can't be reached", async () => {
-    const { service, repository, oauth, connection } = setup();
+  it("changes nothing and tells nobody while Cloudflare can't be reached", async () => {
+    const { service, repository, refusalNotifier, oauth, connection } = setup();
     oauth.renew.mockRejectedValue(new Error("unavailable"));
 
     await expect(service.openToken(connection)).rejects.toThrow("unavailable");
 
     expect(repository.updateById).not.toHaveBeenCalled();
+    expect(refusalNotifier.notify).not.toHaveBeenCalled();
   });
 
   describe("giveUp", () => {
@@ -163,15 +166,17 @@ describe(CloudflareAccessService.name, () => {
     const txService = mock<TxService>();
     txService.outsideTransaction.mockImplementation(async cb => await cb());
     txService.transaction.mockImplementation(async cb => await cb());
+    const refusalNotifier = mock<CloudflareRefusalNotifierService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const service = new CloudflareAccessService(
       repository,
       oauth,
       cipher,
       txService,
+      refusalNotifier,
       vi.fn<CreateLogger>(() => logger)
     );
 
-    return { service, repository, oauth, cipher, logger, connection, grant };
+    return { service, repository, oauth, cipher, refusalNotifier, logger, connection, grant };
   }
 });

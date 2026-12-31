@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import createError from "http-errors";
 import { singleton } from "tsyringe";
 
@@ -37,6 +37,16 @@ export class CloudflareConnectionRepository extends OrgScopedRepository<Table, C
 
   protected newInstance() {
     return new CloudflareConnectionRepository(this.pg, this.table, this.txManager, this.executionContextService) as this;
+  }
+
+  /** Every organization's authorization that has to be renewed before Cloudflare answers again. */
+  async findLapsed(): Promise<CloudflareConnectionOutput[]> {
+    const { sealedRefreshToken, accessTokenExpiresAt, refusedAt } = this.table;
+
+    return await this.cursor
+      .select()
+      .from(this.table)
+      .where(this.whereAccessibleBy(and(isNotNull(sealedRefreshToken), isNull(refusedAt), lte(accessTokenExpiresAt, new Date()))));
   }
 
   /** Holds the organization's connection until the transaction ends. The wait is bounded because the holder waits for Cloudflare while each request behind it keeps a database connection. */

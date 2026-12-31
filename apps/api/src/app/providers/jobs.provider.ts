@@ -16,6 +16,7 @@ import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconci
 import { WalletBalanceReloadCheckHandler } from "@src/billing/services/wallet-balance-reload-check/wallet-balance-reload-check.handler";
 import { WalletCreditsExhaustedCheckHandler } from "@src/billing/services/wallet-credits-exhausted-check/wallet-credits-exhausted-check.handler";
 import { WalletCreditsLowCheckHandler } from "@src/billing/services/wallet-credits-low-check/wallet-credits-low-check.handler";
+import { RenewCloudflareAccessHandler } from "@src/cloudflare/services/renew-cloudflare-access/renew-cloudflare-access.handler";
 import type { AppInitializer } from "@src/core/providers/app-initializer";
 import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializer";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
@@ -184,6 +185,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(WatchFailoversHandler),
     container.resolve(AdvanceFailoverHandler),
     container.resolve(UpdateFailoverDnsHandler),
+    container.resolve(RenewCloudflareAccessHandler),
     container.resolve(ConfirmGpuPoolsHandler),
     container.resolve(AskStillWantedHandler),
     container.resolve(ExpireGpuAlertHandler),

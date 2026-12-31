@@ -7,6 +7,7 @@ import {
   type SealedCloudflareGrant
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import { type CloudflareGrant, CloudflareOauthService } from "@src/cloudflare/services/cloudflare-oauth/cloudflare-oauth.service";
+import { CloudflareRefusalNotifierService } from "@src/cloudflare/services/cloudflare-refusal-notifier/cloudflare-refusal-notifier.service";
 import { TxService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { type SecretBinding, SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
@@ -24,6 +25,7 @@ export class CloudflareAccessService {
     private readonly cloudflareOauth: CloudflareOauthService,
     private readonly secretCipherService: SecretCipherService,
     private readonly txService: TxService,
+    private readonly refusalNotifier: CloudflareRefusalNotifierService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: CloudflareAccessService.name });
@@ -73,6 +75,7 @@ export class CloudflareAccessService {
 
           if (!grant) {
             await this.connectionRepository.updateById(id, { refusedAt: new Date() });
+            await this.refusalNotifier.notify(connection);
             this.#logger.warn({ event: "CLOUDFLARE_AUTHORIZATION_REFUSED", organizationId });
             return undefined;
           }
