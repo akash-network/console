@@ -1,4 +1,6 @@
-import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk/web";
+import { type SDLInput, yaml } from "@akashnetwork/chain-sdk/web";
+
+import { generateManifest } from "@src/utils/sdl/manifest";
 
 interface DeployedService {
   name: string;
