@@ -55,7 +55,10 @@ describe(StripeTransactionService.name, () => {
         confirm: mockPaymentParams.confirm,
         payment_method_types: ["card", "link"],
         metadata: {
-          internal_transaction_id: "test-transaction-id"
+          internal_transaction_id: "test-transaction-id",
+          product: "compute",
+          user_id: mockPaymentParams.userId,
+          organization_id: "organization-1"
         }
       });
       expect(result).toEqual({
@@ -115,7 +118,7 @@ describe(StripeTransactionService.name, () => {
         expect(stripe.paymentIntents.create).toHaveBeenCalledWith(
           expect.objectContaining({
             amount: 10000,
-            metadata: { internal_transaction_id: transaction.id }
+            metadata: expect.objectContaining({ internal_transaction_id: transaction.id, product: "compute" })
           }),
           { idempotencyKey }
         );

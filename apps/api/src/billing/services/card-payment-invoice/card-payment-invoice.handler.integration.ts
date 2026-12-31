@@ -34,7 +34,7 @@ describe(CardPaymentInvoiceHandler.name, () => {
       )
       .reply(200, { id: invoiceId, object: "invoice", status: "draft", customer: customerId, lines: { object: "list", data: [], has_more: false } });
     const lineAdded = nock(STRIPE_API)
-      .post("/v1/invoiceitems", body => body.invoice === invoiceId && body.amount === String(transaction.amount))
+      .post("/v1/invoiceitems", body => body.invoice === invoiceId && body["price_data[unit_amount]"] === String(transaction.amount))
       .reply(200, { id: "ii_1", object: "invoiceitem" });
     nock(STRIPE_API).post(`/v1/invoices/${invoiceId}/finalize`).reply(200, { id: invoiceId, object: "invoice", status: "open", customer: customerId });
     const paid = nock(STRIPE_API)

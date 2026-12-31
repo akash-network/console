@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { StripeTransactionRepository } from "@src/billing/repositories";
+import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { CustomerService } from "@src/billing/services/customer/customer.service";
 import type { Payer } from "@src/billing/services/payer/payer";
 import { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
@@ -134,6 +135,7 @@ describe(CouponRedemptionService.name, () => {
       container.resolve(TxService),
       container.resolve(AccountStatusGuard),
       container.resolve(SanctionedRegionScreeningService),
+      container.resolve(BillingConfigService),
       () => mock<LoggerService>()
     );
 

@@ -16,6 +16,7 @@ import type { CreditsAdded } from "@src/billing/events/credits-added";
 import type { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import { PaymentIntentResult } from "@src/billing/http-schemas/stripe.schema";
 import { CARD_DECLINED_ERROR_CODE } from "@src/billing/lib/card-decline/card-decline";
+import { computePaymentMetadataOf } from "@src/billing/lib/compute-payment-metadata/compute-payment-metadata";
 import { organizationAnalyticsProperties } from "@src/billing/lib/organization-analytics/organization-analytics";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import {
@@ -379,7 +380,7 @@ export class StripeTransactionService {
         ...(params.offSession && OFF_SESSION_CHARGE_OPTIONS),
         metadata: {
           ...params.metadata,
-          internal_transaction_id: transaction.id
+          ...computePaymentMetadataOf(transaction)
         },
         payment_method_types: ["card", "link"]
       }

@@ -5,8 +5,10 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { StripeTransactionRepository } from "@src/billing/repositories";
+import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { CardPaymentInvoiceService, INVOICE_LINE_DESCRIPTION, NOT_INVOICEABLE_MESSAGE } from "./card-payment-invoice.service";
 
+import { mockConfigService } from "@test/mocks/config-service.mock";
 import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
 import { createTestInvoice, createTestPaymentIntent } from "@test/seeders/stripe-test-data.seeder";
 
@@ -14,7 +16,7 @@ describe(CardPaymentInvoiceService.name, () => {
   describe("issueInvoice", () => {
     it("issues an invoice dated at the payment and pays it with that payment", async () => {
       const { service, stripe, stripeTransactionRepository, logger } = setup();
-      const transaction = createCardPayment({ amount: 2500 });
+      const transaction = createCardPayment({ amount: 2500, organizationId: faker.string.uuid() });
       vi.spyOn(stripe.paymentIntents, "retrieve").mockResolvedValue(
         createTestPaymentIntent({ id: transaction.stripePaymentIntentId!, customer: "cus_buyer", currency: "usd", created: 1_760_000_000 })
       );
@@ -36,13 +38,23 @@ describe(CardPaymentInvoiceService.name, () => {
           auto_advance: false,
           pending_invoice_items_behavior: "exclude",
           effective_at: 1_760_000_000,
-          metadata: { internal_transaction_id: transaction.id }
+          metadata: {
+            internal_transaction_id: transaction.id,
+            product: "compute",
+            user_id: transaction.userId,
+            organization_id: transaction.organizationId
+          }
         },
         { idempotencyKey: `card-payment-invoice-${transaction.id}` }
       );
       expect(stripeTransactionRepository.updateById).toHaveBeenCalledWith(transaction.id, { stripeInvoiceId: "in_new" });
       expect(createItem).toHaveBeenCalledWith(
-        { customer: "cus_buyer", invoice: "in_new", amount: 2500, currency: "usd", description: INVOICE_LINE_DESCRIPTION },
+        {
+          customer: "cus_buyer",
+          invoice: "in_new",
+          price_data: { product: "prod_compute", currency: "usd", unit_amount: 2500 },
+          description: INVOICE_LINE_DESCRIPTION
+        },
         { idempotencyKey: `card-payment-invoice-item-${transaction.id}` }
       );
       expect(finalize).toHaveBeenCalledWith("in_new", { auto_advance: false });
@@ -354,7 +366,12 @@ describe(CardPaymentInvoiceService.name, () => {
     const stripe = new Stripe(`sk_test_${faker.string.alphanumeric(32)}`, { apiVersion: "2025-10-29.clover", httpClient: Stripe.createFetchHttpClient() });
     const stripeTransactionRepository = mock<StripeTransactionRepository>();
     const logger = mock<LoggerService>();
-    const service = new CardPaymentInvoiceService(stripe, stripeTransactionRepository, () => logger);
+    const service = new CardPaymentInvoiceService(
+      stripe,
+      stripeTransactionRepository,
+      mockConfigService<BillingConfigService>({ STRIPE_PRODUCT_ID: "prod_compute" }),
+      () => logger
+    );
 
     return { service, stripe, stripeTransactionRepository, logger };
   }

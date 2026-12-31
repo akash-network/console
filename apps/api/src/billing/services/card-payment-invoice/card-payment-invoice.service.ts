@@ -2,8 +2,10 @@ import createError from "http-errors";
 import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
+import { computePaymentMetadataOf } from "@src/billing/lib/compute-payment-metadata/compute-payment-metadata";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import { type StripeTransactionOutput, StripeTransactionRepository } from "@src/billing/repositories";
+import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 
 export const INVOICE_LINE_DESCRIPTION = "Akash Console credits";
@@ -24,6 +26,7 @@ export class CardPaymentInvoiceService {
   constructor(
     @inject(STRIPE_CLIENT) private readonly stripe: Stripe,
     private readonly stripeTransactionRepository: StripeTransactionRepository,
+    private readonly billingConfig: BillingConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: CardPaymentInvoiceService.name });
@@ -110,7 +113,7 @@ export class CardPaymentInvoiceService {
         auto_advance: false,
         pending_invoice_items_behavior: "exclude",
         effective_at: paymentIntent.created,
-        metadata: { internal_transaction_id: transaction.id }
+        metadata: computePaymentMetadataOf(transaction)
       },
       { idempotencyKey: `card-payment-invoice-${transaction.id}` }
     );
@@ -127,8 +130,7 @@ export class CardPaymentInvoiceService {
         {
           customer: idOf(invoice.customer),
           invoice: invoice.id,
-          amount: transaction.amount,
-          currency: transaction.currency,
+          price_data: { product: this.billingConfig.get("STRIPE_PRODUCT_ID"), currency: transaction.currency, unit_amount: transaction.amount },
           description: INVOICE_LINE_DESCRIPTION
         },
         { idempotencyKey: `card-payment-invoice-item-${transaction.id}` }
