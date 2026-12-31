@@ -1,22 +1,21 @@
-import { PromisePool } from "@supercharge/promise-pool";
 import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
+import { findZonesWithDnsAccess } from "@src/cloudflare/lib/zones-with-dns-access/zones-with-dns-access";
 import type { CloudflareZone } from "@src/cloudflare/model-schemas";
 import {
   type CloudflareConnectionOutput,
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import { CloudflareAccessService, cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import { TxService } from "@src/core";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
-import { type SecretBinding, SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
-
-const MAX_CONCURRENT_ZONE_CHECKS = 5;
+import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 
 export const CLOUDFLARE_NO_DOMAINS_ERROR_CODE = "cloudflare_no_domains";
 
@@ -27,6 +26,7 @@ export class CloudflareConnectionService {
   constructor(
     private readonly connectionRepository: CloudflareConnectionRepository,
     private readonly cloudflareClient: CloudflareClientService,
+    private readonly cloudflareAccess: CloudflareAccessService,
     private readonly secretCipherService: SecretCipherService,
     private readonly organizationRepository: OrganizationRepository,
     private readonly txService: TxService,
@@ -49,18 +49,22 @@ export class CloudflareConnectionService {
     const { expiresAt, zones: reachableZones } = await this.cloudflareClient.readAccess(token);
     const zones = await this.#keepZonesWithDnsAccess(token, reachableZones);
     const { id: userId } = this.authService.currentUser;
-    const connection = await this.txService.transaction(async () => {
+    const { connection, replaced } = await this.txService.transaction(async () => {
       const organization = await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" });
       assert(organization, 404, "Organization not found");
 
-      return await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
+      const replaced = await this.connectionRepository.lockByOrganization(organizationId);
+      const connection = await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
         organizationId,
         connectedByUserId: userId,
         sealedToken: await this.secretCipherService.encrypt({ organizationId }, token, cloudflareTokenBindingOf(organizationId)),
         zones,
         tokenExpiresAt: expiresAt
       });
+
+      return { connection, replaced };
     });
+    if (replaced) await this.cloudflareAccess.giveUp(replaced);
 
     this.#logger.info({ event: "CLOUDFLARE_CONNECTED", organizationId, userId, zoneCount: zones.length, tokenExpiresAt: expiresAt });
 
@@ -69,20 +73,14 @@ export class CloudflareConnectionService {
 
   async disconnect(): Promise<void> {
     const organizationId = this.#organizationId;
-    await this.connectionRepository.accessibleBy(this.authService.ability, "delete").deleteBy({ organizationId });
+    const removed = await this.connectionRepository.accessibleBy(this.authService.ability, "delete").deleteBy({ organizationId }, { returning: true });
+    if (removed) await this.cloudflareAccess.giveUp(removed);
 
     this.#logger.info({ event: "CLOUDFLARE_DISCONNECTED", organizationId, userId: this.authService.currentUser.id });
   }
 
   async #keepZonesWithDnsAccess(token: string, zones: CloudflareZone[]): Promise<CloudflareZone[]> {
-    const { results: hasDnsAccess } = await PromisePool.withConcurrency(MAX_CONCURRENT_ZONE_CHECKS)
-      .for(zones)
-      .useCorrespondingResults()
-      .handleError(async error => {
-        throw error;
-      })
-      .process(async ({ id }) => await this.cloudflareClient.canReadDnsRecords(token, id));
-    const zonesWithDnsAccess = zones.filter((_, index) => hasDnsAccess[index] === true);
+    const zonesWithDnsAccess = await findZonesWithDnsAccess(this.cloudflareClient, token, zones);
 
     if (zonesWithDnsAccess.length === 0) {
       throw createError(422, "This token has no access to the DNS records of any domain. Give it Zone Read and DNS Edit on your domains.", {
@@ -99,9 +97,4 @@ export class CloudflareConnectionService {
 
     return organizationId;
   }
-}
-
-/** Ties the sealed token to its organization and to this one use, so it opens nowhere else. */
-export function cloudflareTokenBindingOf(organizationId: string): SecretBinding {
-  return { org: organizationId, purpose: "cloudflare_token" };
 }

@@ -15,6 +15,12 @@ describe(customDomainsOf.name, () => {
     expect(customDomainsOf(sdlOf({ web: ["example.com", "example.com"], api: ["example.com"] }))).toEqual([{ service: "web", domain: "example.com" }]);
   });
 
+  it("names a domain several services answer to with the one that was asked for", () => {
+    expect(customDomainsOf(sdlOf({ web: ["example.com", "web.example.com"], api: ["example.com"] }), ["api"])).toEqual([
+      { service: "api", domain: "example.com" }
+    ]);
+  });
+
   it.each(["*.example.com", "localhost", "example.com/path", "example.com?x=1", "exa mple.com", "https://example.com", "1.2.3.4", `${"a".repeat(64)}.com`, ""])(
     "leaves out %j, which is not a plain hostname",
     domain => {

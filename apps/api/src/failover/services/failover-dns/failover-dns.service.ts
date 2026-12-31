@@ -104,9 +104,7 @@ export class FailoverDnsService {
 
     const movedServices = await this.#findServicesOf(setting.sdl, failover.gseq);
 
-    return customDomainsOf(setting.sdl)
-      .filter(({ service }) => !movedServices || movedServices.includes(service))
-      .map(({ domain, service }) => ({ domain, service, toHost: null, state: "pending" }));
+    return customDomainsOf(setting.sdl, movedServices).map(({ domain, service }) => ({ domain, service, toHost: null, state: "pending" }));
   }
 
   /** Read from the definition, since a provider lists only the services it has started so far and could name ones it doesn't run. */
@@ -129,7 +127,8 @@ export class FailoverDnsService {
   async #repoint({ failover, earlierLeases, userId, isLastTry }: Attempt, change: DnsChange): Promise<DnsChange> {
     const { domain, service, toHost } = change;
     if (!toHost) return isLastTry ? { ...change, state: "manual", reason: "host_unknown" } : change;
-    if (!this.featureFlagsService.isEnabledForSubject(FeatureFlags.DEPLOYMENT_FAILOVER, userId ?? failover.organizationId)) return { ...change, state: "manual", reason: "turned_off" };
+    if (!this.featureFlagsService.isEnabledForSubject(FeatureFlags.DEPLOYMENT_FAILOVER, userId ?? failover.organizationId))
+      return { ...change, state: "manual", reason: "turned_off" };
 
     try {
       const result = await this.cloudflareDnsService.repoint(failover.organizationId, {

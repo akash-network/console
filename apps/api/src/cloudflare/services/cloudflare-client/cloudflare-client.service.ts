@@ -9,11 +9,14 @@ const API_URL = "https://api.cloudflare.com/client/v4";
 const REQUEST_TIMEOUT_MS = 10_000;
 /** Cloudflare's own page limit, so one page shows whether a token reaches more. */
 const MAX_ZONES = 50;
+/** An authorization covers whole accounts, so more domains are read than may be connected, up to what a person can pick from. */
+const MAX_LISTED_PAGES = 10;
 /** Tokens an account owns rather than one of its users, which only that account can verify. */
 const ACCOUNT_TOKEN_PREFIX = "cfat_";
 
 export const CLOUDFLARE_TOKEN_REFUSED_ERROR_CODE = "cloudflare_token_refused";
 export const CLOUDFLARE_TOKEN_TOO_BROAD_ERROR_CODE = "cloudflare_token_too_broad";
+export const CLOUDFLARE_TOO_MANY_DOMAINS_ERROR_CODE = "cloudflare_too_many_domains";
 export const CLOUDFLARE_UNAVAILABLE_ERROR_CODE = "cloudflare_unavailable";
 
 /** Ids end up in request paths, so anything but Cloudflare's own format is refused. */
@@ -62,6 +65,23 @@ export class CloudflareClientService {
     return { zones, expiresAt: result.expires_on ? new Date(result.expires_on) : null };
   }
 
+  /** Every zone an authorization reaches, for its owner to choose from. */
+  async listAllZones(token: string): Promise<CloudflareZone[]> {
+    const { zones, total } = await this.#readZones(token, 1);
+
+    if (total > MAX_ZONES * MAX_LISTED_PAGES) {
+      throw createError(422, `This Cloudflare account has more than ${MAX_ZONES * MAX_LISTED_PAGES} domains. Connect with an API token instead.`, {
+        errorCode: CLOUDFLARE_TOO_MANY_DOMAINS_ERROR_CODE
+      });
+    }
+
+    for (let page = 2; page <= Math.ceil(total / MAX_ZONES); page++) {
+      zones.push(...(await this.#readZones(token, page)).zones);
+    }
+
+    return zones;
+  }
+
   async canReadDnsRecords(token: string, zoneId: string): Promise<boolean> {
     const response = await this.#request({ operation: "read_dns_records", path: `/zones/${CloudflareIdSchema.parse(zoneId)}/dns_records?per_page=1`, token });
     await response.body?.cancel();
@@ -93,15 +113,22 @@ export class CloudflareClientService {
   }
 
   async #listZones(token: string): Promise<{ zones: CloudflareZone[]; accountId: string | undefined }> {
-    const { result, result_info: info } = await this.#read({ operation: "list_zones", path: `/zones?status=active&per_page=${MAX_ZONES}`, token }, ZonesSchema);
+    const { zones, total, accountId } = await this.#readZones(token, 1);
 
-    if (info.total_count > MAX_ZONES) {
+    if (total > MAX_ZONES) {
       throw createError(422, `This token reaches more than ${MAX_ZONES} domains. Limit it to the domains your deployments use.`, {
         errorCode: CLOUDFLARE_TOKEN_TOO_BROAD_ERROR_CODE
       });
     }
 
-    return { zones: result.map(({ id, name }) => ({ id, name: name.toLowerCase() })), accountId: result[0]?.account.id };
+    return { zones, accountId };
+  }
+
+  async #readZones(token: string, page: number): Promise<{ zones: CloudflareZone[]; total: number; accountId: string | undefined }> {
+    const path = `/zones?status=active&per_page=${MAX_ZONES}${page > 1 ? `&page=${page}` : ""}`;
+    const { result, result_info: info } = await this.#read({ operation: "list_zones", path, token }, ZonesSchema);
+
+    return { zones: result.map(({ id, name }) => ({ id, name: name.toLowerCase() })), total: info.total_count, accountId: result[0]?.account.id };
   }
 
   async #read<T extends z.ZodTypeAny>(request: CloudflareRequest, schema: T): Promise<z.output<T>> {

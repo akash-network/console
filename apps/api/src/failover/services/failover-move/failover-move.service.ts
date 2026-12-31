@@ -25,7 +25,7 @@ import { isManifestInvalid, ProviderService } from "@src/provider/services/provi
 /** Providers bid within a block or two, so by now the nearest of them has had its chance. */
 export const BID_COLLECTION_SECONDS = 45;
 const NEXT_LOOK_SECONDS = 15;
-/** Bids close about 5 min 20 s after they open, so later ones would be refused. */
+/** Providers withdraw a bid about 5 min 20 s after making it unless they are set up otherwise, so a later choice may be refused. */
 const BID_LIFETIME_SECONDS = 5 * 60;
 const FIRST_REOPEN_AFTER_SECONDS = 15 * 60;
 const LATER_REOPEN_AFTER_SECONDS = 60 * 60;

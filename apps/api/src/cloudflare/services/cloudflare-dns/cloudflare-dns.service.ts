@@ -2,10 +2,9 @@ import { inject, singleton } from "tsyringe";
 
 import type { CloudflareZone } from "@src/cloudflare/model-schemas";
 import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import { CloudflareAccessService, hasExpired } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
-import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-connection/cloudflare-connection.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
-import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 
 /** `fromLabels`: the first label of each host the deployment's own earlier leases had, the only targets that may be replaced. */
 export type Repoint = { domain: string; fromLabels: readonly string[]; toHost: string };
@@ -19,7 +18,7 @@ export class CloudflareDnsService {
   constructor(
     private readonly connectionRepository: CloudflareConnectionRepository,
     private readonly cloudflareClient: CloudflareClientService,
-    private readonly secretCipherService: SecretCipherService,
+    private readonly cloudflareAccess: CloudflareAccessService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: CloudflareDnsService.name });
@@ -30,7 +29,7 @@ export class CloudflareDnsService {
     if (!domains.length) return new Set();
 
     const connection = await this.connectionRepository.findOneBy({ organizationId });
-    if (!connection || (connection.tokenExpiresAt && connection.tokenExpiresAt <= new Date())) return new Set();
+    if (!connection || connection.refusedAt || hasExpired(connection)) return new Set();
 
     return new Set(domains.filter(domain => findZoneOf(domain, connection.zones)));
   }
@@ -43,7 +42,9 @@ export class CloudflareDnsService {
     const zone = findZoneOf(domain, connection.zones);
     if (!zone) return "domain_not_connected";
 
-    const token = await this.secretCipherService.decrypt({ organizationId }, connection.sealedToken, cloudflareTokenBindingOf(organizationId));
+    const token = await this.cloudflareAccess.openToken(connection);
+    if (!token) return "not_connected";
+
     const [record, ...others] = await this.cloudflareClient.findCnameRecords(token, zone.id, domain);
     if (!record || others.length) return "no_record";
 

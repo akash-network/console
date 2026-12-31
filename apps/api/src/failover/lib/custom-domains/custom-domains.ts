@@ -8,9 +8,9 @@ export function isHostname(value: string): boolean {
   return HOSTNAME.test(value);
 }
 
-/** The domains a definition tells its services to answer to, without anything that is not a plain hostname; none when it can't be read. */
-export function customDomainsOf(sdl: string): CustomDomain[] {
-  const found = readAcceptedHosts(sdl);
+/** The domains a definition tells its services, or only the named ones, to answer to, without anything that is not a plain hostname; none when it can't be read. */
+export function customDomainsOf(sdl: string, onlyServices?: readonly string[]): CustomDomain[] {
+  const found = readAcceptedHosts(sdl).filter(({ service }) => !onlyServices || onlyServices.includes(service));
 
   return found.filter(({ domain }, index) => isHostname(domain) && found.findIndex(other => other.domain === domain) === index);
 }

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
@@ -8,6 +8,7 @@ import type {
   CloudflareConnectionOutput,
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import type { CloudflareAccessService } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import type { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import type { TxService } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
@@ -45,18 +46,39 @@ describe(CloudflareConnectionService.name, () => {
       expect(JSON.stringify(repository.save.mock.calls)).not.toContain(TOKEN);
     });
 
+    it("gives up the authorization the token replaces, once the token is stored", async () => {
+      const { service, repository, access, replaced, wasInTransaction, organizationId } = setup();
+
+      await service.connect(TOKEN);
+
+      expect(repository.lockByOrganization).toHaveBeenCalledWith(organizationId);
+      expect(wasInTransaction.lockConnection).toBe(true);
+      expect(access.giveUp).toHaveBeenCalledWith(replaced);
+      expect(access.giveUp.mock.invocationCallOrder[0]).toBeGreaterThan(repository.save.mock.invocationCallOrder[0]);
+    });
+
     it("stores nothing for an organization deleted while Cloudflare answered, holding it until the token is stored", async () => {
-      const { service, repository, cipher, organizationRepository, wasInTransaction, organizationId } = setup();
+      const { service, repository, cipher, access, organizationRepository, wasInTransaction, organizationId } = setup();
       await service.connect(TOKEN);
       expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organizationId, deletedAt: null }, { strength: "no key update" });
-      expect(wasInTransaction).toEqual({ lock: true, encrypt: true, save: true });
-      [repository.save, cipher.encrypt].forEach(call => call.mockClear());
+      expect(wasInTransaction).toEqual({ lock: true, lockConnection: true, encrypt: true, save: true });
+      [repository.save, cipher.encrypt, access.giveUp].forEach(call => call.mockClear());
       organizationRepository.findOneByAndLock.mockResolvedValue(undefined);
 
       await expect(service.connect(TOKEN)).rejects.toMatchObject({ status: 404 });
 
       expect(cipher.encrypt).not.toHaveBeenCalled();
       expect(repository.save).not.toHaveBeenCalled();
+      expect(access.giveUp).not.toHaveBeenCalled();
+    });
+
+    it("has nothing to give up on a first connection", async () => {
+      const { service, repository, access } = setup();
+      repository.lockByOrganization.mockResolvedValue(undefined);
+
+      await service.connect(TOKEN);
+
+      expect(access.giveUp).not.toHaveBeenCalled();
     });
 
     it("keeps only the zones whose DNS records the token reaches", async () => {
@@ -111,13 +133,23 @@ describe(CloudflareConnectionService.name, () => {
   });
 
   describe("disconnect", () => {
-    it("deletes the active organization's connection", async () => {
-      const { service, repository, organizationId } = setup();
+    it("deletes the active organization's connection and gives up its access", async () => {
+      const { service, repository, access, connection, organizationId } = setup();
 
       await service.disconnect();
 
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "delete");
-      expect(repository.deleteBy).toHaveBeenCalledWith({ organizationId });
+      expect(repository.deleteBy).toHaveBeenCalledWith({ organizationId }, { returning: true });
+      expect(access.giveUp).toHaveBeenCalledWith(connection);
+    });
+
+    it("gives nothing up when there was no connection", async () => {
+      const { service, repository, access } = setup();
+      repository.deleteBy.mockImplementation(vi.fn().mockResolvedValue(undefined));
+
+      await service.disconnect();
+
+      expect(access.giveUp).not.toHaveBeenCalled();
     });
   });
 
@@ -150,14 +182,21 @@ describe(CloudflareConnectionService.name, () => {
       wasInTransaction.save = isInTransaction;
       return connection;
     });
+    const replaced = mock<CloudflareConnectionOutput>();
+    repository.lockByOrganization.mockImplementation(async () => {
+      wasInTransaction.lockConnection = isInTransaction;
+      return replaced;
+    });
     const organizationRepository = mock<OrganizationRepository>();
     organizationRepository.findOneByAndLock.mockImplementation(async () => {
       wasInTransaction.lock = isInTransaction;
       return mock<OrganizationOutput>();
     });
+    repository.deleteBy.mockImplementation(vi.fn().mockResolvedValue(connection));
     const client = mock<CloudflareClientService>();
     client.readAccess.mockResolvedValue({ expiresAt: input.expiresAt ?? null, zones });
     client.canReadDnsRecords.mockResolvedValue(true);
+    const access = mock<CloudflareAccessService>();
     const cipher = mock<SecretCipherService>();
     cipher.encrypt.mockImplementation(async () => {
       wasInTransaction.encrypt = isInTransaction;
@@ -170,6 +209,7 @@ describe(CloudflareConnectionService.name, () => {
     const service = new CloudflareConnectionService(
       repository,
       client,
+      access,
       cipher,
       organizationRepository,
       txService,
@@ -182,12 +222,14 @@ describe(CloudflareConnectionService.name, () => {
       service,
       repository,
       client,
+      access,
       cipher,
       organizationRepository,
       wasInTransaction,
       authService,
       logger,
       connection,
+      replaced,
       zones,
       user,
       organizationId: context.organizationId

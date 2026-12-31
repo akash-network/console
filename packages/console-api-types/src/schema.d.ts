@@ -9227,9 +9227,51 @@ export interface paths {
     post?: never;
     /**
      * Disconnect Cloudflare from the organization
-     * @description Deletes the stored token. Delete it on Cloudflare as well, since it keeps working there until you do.
+     * @description Deletes the stored access. Console also asks Cloudflare to end an authorization; if Cloudflare doesn't answer, remove it there. An API token keeps working until you delete it on Cloudflare.
      */
     delete: operations["deleteCloudflareConnection"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/cloudflare-connection/authorization": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Complete connecting Cloudflare with what it sent back
+     * @description Stores the access encrypted, replacing any earlier connection. Domains chosen before stay chosen if the authorization reaches them; no others are updated.
+     */
+    put: operations["updateCloudflareAuthorization"];
+    /**
+     * Start connecting Cloudflare by authorizing Console
+     * @description Returns the page on Cloudflare where the owner authorizes Console. Only the user who started it can complete it, for the same organization.
+     */
+    post: operations["createCloudflareAuthorization"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/cloudflare-connection/domains": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the domains Console could be allowed to update */
+    get: operations["listCloudflareDomains"];
+    /** Choose the domains Console may update */
+    put: operations["updateCloudflareDomains"];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -26891,13 +26933,21 @@ export interface operations {
         content: {
           "application/json": {
             data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
               /** @description The domains whose DNS records Console may update */
               domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
               /** Format: date-time */
               connectedAt: string;
               /** Format: date-time */
               tokenExpiresAt: string | null;
             } | null;
+            meta: {
+              /** @description Whether Cloudflare can be connected here by authorizing Console, besides with an API token */
+              canAuthorize: boolean;
+            };
           };
         };
       };
@@ -26948,8 +26998,12 @@ export interface operations {
         content: {
           "application/json": {
             data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
               /** @description The domains whose DNS records Console may update */
               domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
               /** Format: date-time */
               connectedAt: string;
               /** Format: date-time */
@@ -27025,6 +27079,303 @@ export interface operations {
       };
       /** @description Not an owner or admin of the organization, or not a signed-in session */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCloudflareAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Started by someone else, for another organization or too long ago */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The authorization reaches no domain or too many */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createCloudflareAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to authorize Console */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description Where on Cloudflare the owner authorizes Console. It works for half an hour.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console can't be authorized on Cloudflare */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listCloudflareDomains: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The domains */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The active domains the connection reaches on Cloudflare, chosen or not */
+              domains: string[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare isn't connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare no longer accepts the connection, or it reaches too many domains */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCloudflareDomains: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Every domain Console may update from now on. Domains left out are no longer updated. */
+            domains: string[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description No domain, or too many */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare isn't connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare was connected again meanwhile */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare no longer accepts the connection, or doesn't let Console read a chosen domain's DNS records */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
         headers: {
           [name: string]: unknown;
         };

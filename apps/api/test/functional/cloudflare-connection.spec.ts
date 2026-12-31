@@ -1,12 +1,14 @@
 import { faker } from "@faker-js/faker";
 import { eq } from "drizzle-orm";
 import nock from "nock";
+import { createHash } from "node:crypto";
 import { container } from "tsyringe";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
+import { CLOUDFLARE_CONFIG } from "@src/cloudflare/providers/config.provider";
 import type { ApiPgDatabase } from "@src/core";
 import { POSTGRES_DB, resolveTable } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
@@ -22,6 +24,9 @@ import { seedOrganizationMember, seedOrganizationWithOwner } from "@test/seeders
 import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 
 const PATH = "/v1/cloudflare-connection";
+const AUTHORIZATION_PATH = `${PATH}/authorization`;
+const DOMAINS_PATH = `${PATH}/domains`;
+const CLOUDFLARE_DASHBOARD_URL = "https://dash.cloudflare.com";
 const CLOUDFLARE_URL = "https://api.cloudflare.com";
 
 registerFakeSdlSecretsKms();
@@ -32,6 +37,7 @@ describe("Cloudflare connection", () => {
   const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
 
   beforeAll(async () => {
+    Object.assign(container.resolve(CLOUDFLARE_CONFIG), { CLOUDFLARE_OAUTH_CLIENT_ID: "client-id", CLOUDFLARE_OAUTH_CLIENT_SECRET: "client-secret" });
     await warmSealingKeyAsBootWould();
   });
 
@@ -47,7 +53,7 @@ describe("Cloudflare connection", () => {
   it("connects, shows the domains and disconnects, without ever returning the token", async () => {
     const { owner, zone, token } = await setup();
 
-    expect(await (await call("GET", owner)).json()).toEqual({ data: null });
+    expect(await (await call("GET", owner)).json()).toEqual({ data: null, meta: { canAuthorize: true } });
 
     interceptCloudflare({ token, zones: [zone] });
     const connected = await call("PUT", owner, { token });
@@ -55,11 +61,14 @@ describe("Cloudflare connection", () => {
     const bodies = [await connected.text(), await found.text()];
 
     expect([connected.status, found.status]).toEqual([200, 200]);
-    expect(JSON.parse(bodies[1])).toEqual({ data: { domains: [zone.name], connectedAt: expect.any(String), tokenExpiresAt: null } });
+    expect(JSON.parse(bodies[1])).toEqual({
+      data: { method: "api_token", domains: [zone.name], needsReconnecting: false, connectedAt: expect.any(String), tokenExpiresAt: null },
+      meta: { canAuthorize: true }
+    });
     expect(bodies.join()).not.toContain(token);
 
     expect((await call("DELETE", owner)).status).toBe(204);
-    expect(await (await call("GET", owner)).json()).toEqual({ data: null });
+    expect(await (await call("GET", owner)).json()).toMatchObject({ data: null });
     expect(await findRows(owner.organizationId)).toEqual([]);
   });
 
@@ -149,7 +158,7 @@ describe("Cloudflare connection", () => {
     interceptCloudflare({ token, zones: [zone] });
     await call("PUT", owner, { token });
 
-    expect(await (await call("GET", otherOwner)).json()).toEqual({ data: null });
+    expect(await (await call("GET", otherOwner)).json()).toMatchObject({ data: null });
     expect((await call("DELETE", otherOwner)).status).toBe(204);
     expect(await findRows(owner.organizationId)).toHaveLength(1);
   });
@@ -172,10 +181,177 @@ describe("Cloudflare connection", () => {
     expect(responses.map(response => response.status)).toEqual([404, 404, 404]);
   });
 
+  describe("authorizing Console on Cloudflare", () => {
+    it("connects without a domain to update, never returning or storing a token in the clear", async () => {
+      const { owner, zone } = await setup();
+      const { state, codeChallenge } = await startAuthorizing(owner);
+      const exchange = interceptAuthorization({ zones: [zone] });
+
+      const response = await completeAuthorizing(owner, { state });
+      const body = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(JSON.parse(body)).toEqual({
+        data: { method: "authorization", domains: [], needsReconnecting: false, connectedAt: expect.any(String), tokenExpiresAt: null }
+      });
+      expect(exchange.sent).toMatchObject({ grant_type: "authorization_code", code: "one-time-code" });
+      expect(createHash("sha256").update(exchange.sent.code_verifier).digest("base64url")).toBe(codeChallenge);
+      expect(state).not.toContain(exchange.sent.code_verifier);
+      expect(`${body}${JSON.stringify(await findRows(owner.organizationId))}`).not.toMatch(/access-1|refresh-1/);
+    });
+
+    it("keeps the domains that were connected before and are still in the account", async () => {
+      const { owner, zone, token } = await setup();
+      interceptCloudflare({ token, zones: [zone, aZone()] });
+      await call("PUT", owner, { token });
+      const { state } = await startAuthorizing(owner);
+      interceptAuthorization({ zones: [aZone(), zone] });
+
+      expect(await (await completeAuthorizing(owner, { state })).json()).toMatchObject({ data: { method: "authorization", domains: [zone.name] } });
+    });
+
+    it("gives up the authorization on Cloudflare when disconnecting", async () => {
+      const { owner, zone } = await setup();
+      const { state } = await startAuthorizing(owner);
+      interceptAuthorization({ zones: [zone] });
+      await completeAuthorizing(owner, { state });
+      const revoke = nock(CLOUDFLARE_DASHBOARD_URL).post("/oauth2/revoke", { token: "refresh-1", token_type_hint: "refresh_token" }).reply(200);
+
+      expect((await call("DELETE", owner)).status).toBe(204);
+
+      expect(revoke.isDone()).toBe(true);
+      expect(await findRows(owner.organizationId)).toEqual([]);
+    });
+
+    it("completes only for the person and the organization that started it", async () => {
+      const { owner, otherOwner, seedMember } = await setup();
+      const admin = { ...owner, headers: await seedMember("admin") };
+      const { state } = await startAuthorizing(owner);
+
+      const responses = [
+        await completeAuthorizing(admin, { state }),
+        await completeAuthorizing(otherOwner, { state }),
+        await completeAuthorizing(otherOwner, { state: state.replace(owner.organizationId, otherOwner.organizationId) }),
+        await completeAuthorizing(owner, { state: `${state.slice(0, -4)}AAAA` })
+      ];
+
+      expect(responses.map(response => response.status)).toEqual([400, 400, 400, 400]);
+      expect(await responses[0].json()).toMatchObject({ code: "cloudflare_authorization_expired" });
+      expect([...(await findRows(owner.organizationId)), ...(await findRows(otherOwner.organizationId))]).toEqual([]);
+    });
+
+    it("refuses members and API keys", async () => {
+      const { owner, seedMember } = await setup();
+      const member = { ...owner, headers: await seedMember("member") };
+      const apiKey = { ...owner, headers: { "x-api-key": await seedApiKey(owner) } };
+      const { state } = await startAuthorizing(owner);
+
+      const responses = [
+        await request("POST", AUTHORIZATION_PATH, member),
+        await completeAuthorizing(member, { state }),
+        await request("POST", AUTHORIZATION_PATH, apiKey),
+        await completeAuthorizing(apiKey, { state })
+      ];
+
+      expect(responses.map(response => response.status)).toEqual([403, 403, 403, 403]);
+    });
+
+    it("answers like an unknown path while the flag is off", async () => {
+      const { owner } = await setup({ isFlagOn: false });
+
+      expect((await request("POST", AUTHORIZATION_PATH, owner)).status).toBe(404);
+      expect((await completeAuthorizing(owner, { state: "state" })).status).toBe(404);
+    });
+  });
+
+  describe("choosing domains", () => {
+    it("lists what the authorization reaches and connects only what is chosen", async () => {
+      const { owner } = await setup();
+      const [chosen, other] = [aZone(), aZone()];
+      await authorize(owner, [chosen, other]);
+      const reached = nock(CLOUDFLARE_URL, { reqheaders: { authorization: "Bearer access-1" } });
+      interceptZones(reached, [chosen, other]);
+      interceptZones(reached, [chosen, other]);
+      reached.get(`/client/v4/zones/${chosen.id}/dns_records`).query(true).reply(200, { result: [] });
+
+      const listed = await request("GET", DOMAINS_PATH, owner);
+      const saved = await request("PUT", DOMAINS_PATH, owner, { domains: [chosen.name.toUpperCase()] });
+
+      expect(await listed.json()).toEqual({ data: { domains: [chosen.name, other.name].sort() } });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ data: { method: "authorization", domains: [chosen.name] } });
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([chosen]);
+    });
+
+    it("refuses a domain the authorization doesn't reach", async () => {
+      const { owner } = await setup();
+      const zone = aZone();
+      await authorize(owner, [zone]);
+      const reached = nock(CLOUDFLARE_URL);
+      interceptZones(reached, [zone]);
+      reached.get(`/client/v4/zones/${zone.id}/dns_records`).query(true).reply(200, { result: [] });
+
+      expect((await request("PUT", DOMAINS_PATH, owner, { domains: [zone.name, "someone-elses.com"] })).status).toBe(422);
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([]);
+    });
+
+    it("refuses members, API keys and other organizations", async () => {
+      const { owner, otherOwner, seedMember } = await setup();
+      const zone = aZone();
+      await authorize(owner, [zone]);
+      const member = { ...owner, headers: await seedMember("member") };
+      const apiKey = { ...owner, headers: { "x-api-key": await seedApiKey(owner) } };
+      const statusesOf = async (caller: Caller) => [
+        (await request("GET", DOMAINS_PATH, caller)).status,
+        (await request("PUT", DOMAINS_PATH, caller, { domains: [zone.name] })).status
+      ];
+
+      expect(await statusesOf(member)).toEqual([403, 403]);
+      expect(await statusesOf(apiKey)).toEqual([403, 403]);
+      expect(await statusesOf(otherOwner)).toEqual([404, 404]);
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([]);
+    });
+  });
+
+  async function authorize(caller: Caller, zones: { id: string; name: string }[]) {
+    const { state } = await startAuthorizing(caller);
+    interceptAuthorization({ zones });
+    expect((await completeAuthorizing(caller, { state })).status).toBe(200);
+  }
+
+  async function startAuthorizing(caller: Caller) {
+    const response = await request("POST", AUTHORIZATION_PATH, caller);
+    expect(response.status).toBe(201);
+    const { searchParams } = new URL(((await response.json()) as { data: { url: string } }).data.url);
+
+    return { state: searchParams.get("state")!, codeChallenge: searchParams.get("code_challenge") };
+  }
+
+  async function completeAuthorizing(caller: Caller, { state }: { state: string }) {
+    return await request("PUT", AUTHORIZATION_PATH, caller, { code: "one-time-code", state });
+  }
+
+  function interceptAuthorization({ zones }: { zones: { id: string; name: string }[] }) {
+    const exchange: { sent: Record<string, string> } = { sent: {} };
+    nock(CLOUDFLARE_DASHBOARD_URL)
+      .post("/oauth2/token", body => {
+        exchange.sent = body;
+        return true;
+      })
+      .reply(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 3600 });
+    interceptZones(nock(CLOUDFLARE_URL, { reqheaders: { authorization: "Bearer access-1" } }), zones);
+
+    return exchange;
+  }
+
   type Caller = { headers: Record<string, string>; organizationId: string; userId: string };
 
-  async function call(method: "GET" | "PUT" | "DELETE", { headers }: Caller, data?: { token: string }) {
-    return await app.request(PATH, {
+  async function call(method: "GET" | "PUT" | "DELETE", caller: Caller, data?: { token: string }) {
+    return await request(method, PATH, caller, data);
+  }
+
+  async function request(method: string, path: string, { headers }: Caller, data?: object) {
+    return await app.request(path, {
       method,
       headers: { ...headers, ...(data && { "Content-Type": "application/json" }) },
       body: data && JSON.stringify({ data })
@@ -187,11 +363,15 @@ describe("Cloudflare connection", () => {
     cloudflare
       .get(token.startsWith("cfat_") ? `/client/v4/accounts/${ACCOUNT_ID}/tokens/verify` : "/client/v4/user/tokens/verify")
       .reply(200, { result: { status: "active" } });
+    interceptZones(cloudflare, zones);
+    zones.forEach(({ id }) => cloudflare.get(`/client/v4/zones/${id}/dns_records`).query(true).reply(200, { result: [] }));
+  }
+
+  function interceptZones(cloudflare: nock.Scope, zones: { id: string; name: string }[]) {
     cloudflare
       .get("/client/v4/zones")
       .query(true)
       .reply(200, { result: zones.map(zone => ({ ...zone, account: { id: ACCOUNT_ID } })), result_info: { total_count: zones.length } });
-    zones.forEach(({ id }) => cloudflare.get(`/client/v4/zones/${id}/dns_records`).query(true).reply(200, { result: [] }));
   }
 
   async function findRows(organizationId: string) {

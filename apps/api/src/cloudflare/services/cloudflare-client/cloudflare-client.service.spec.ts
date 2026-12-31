@@ -96,6 +96,41 @@ describe(CloudflareClientService.name, () => {
     });
   });
 
+  describe("listAllZones", () => {
+    it("reads every page of the domains an authorization reaches", async () => {
+      const { client, fetchMock } = setup({ totalZones: 101, zones: [{ id: ZONE_ID, name: "Example.com" }] });
+
+      expect(await client.listAllZones(TOKEN)).toEqual(Array(3).fill({ id: ZONE_ID, name: "example.com" }));
+
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "https://api.cloudflare.com/client/v4/zones?status=active&per_page=50",
+        "https://api.cloudflare.com/client/v4/zones?status=active&per_page=50&page=2",
+        "https://api.cloudflare.com/client/v4/zones?status=active&per_page=50&page=3"
+      ]);
+    });
+
+    it("reads a single page when it holds everything", async () => {
+      const { client, fetchMock } = setup({ totalZones: 50 });
+
+      await client.listAllZones(TOKEN);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads as many as 500 domains and suggests an API token past that", async () => {
+      expect(await setup({ totalZones: 500 }).client.listAllZones(TOKEN)).toEqual([]);
+
+      const { client, fetchMock } = setup({ totalZones: 501 });
+      fetchMock.mockClear();
+      await expect(client.listAllZones(TOKEN)).rejects.toMatchObject({
+        status: 422,
+        errorCode: "cloudflare_too_many_domains",
+        message: expect.stringContaining("more than 500 domains")
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("when Cloudflare is not answering properly", () => {
     it.each([429, 500, 503])("reports it unavailable on a %i", async status => {
       const { client, logger } = setup({ status, body: {} });
