@@ -4,10 +4,23 @@ import { mock } from "vitest-mock-extended";
 
 import type { BlockRepository } from "@src/chain/repositories/block.repository";
 import type { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
+import type { ChainIndexerConfig } from "@src/chain-indexer/config/env.config";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { ProviderVerificationReadinessService } from "./provider-verification-readiness.service";
 
 describe(ProviderVerificationReadinessService.name, () => {
+  it("skips legacy verification reads when the API uses the chain-indexer database", async () => {
+    const { service, blockRepository, blockHttpService } = setup({ source: "chain-indexer" });
+    await expect(service.isReady()).resolves.toBe(false);
+    expect(blockRepository.getLatestProcessedHeight).not.toHaveBeenCalled();
+    expect(blockHttpService.getCurrentHeight).not.toHaveBeenCalled();
+  });
+
+  it("keeps verification available on an explicitly selected legacy database", async () => {
+    const { service } = setup({ source: "legacy-indexer" });
+    await expect(service.isReady()).resolves.toBe(true);
+  });
+
   it.each([
     { indexedHeight: 100, chainHeight: 100 },
     { indexedHeight: 100, chainHeight: 102 },
@@ -43,7 +56,7 @@ describe(ProviderVerificationReadinessService.name, () => {
   });
 });
 
-function setup(input: { indexedHeight?: number; chainHeight?: number; chainError?: Error } = {}) {
+function setup(input: { indexedHeight?: number; chainHeight?: number; chainError?: Error; source?: ChainIndexerConfig["CHAIN_DB_SOURCE"] } = {}) {
   const blockRepository = mock<BlockRepository>();
   const blockHttpService = mock<BlockHttpService>();
   const coreConfig = mock<CoreConfigService>();
@@ -56,8 +69,12 @@ function setup(input: { indexedHeight?: number; chainHeight?: number; chainError
   }
   coreConfig.get.calledWith("AEP86_PROVIDER_VERIFICATION_MAX_INDEXER_LAG_BLOCKS").mockReturnValue(2);
 
+  const config = mock<ChainIndexerConfig>({ CHAIN_DB_SOURCE: input.source });
+
   return {
-    service: new ProviderVerificationReadinessService(blockRepository, blockHttpService, coreConfig, () => logger),
+    blockRepository,
+    blockHttpService,
+    service: new ProviderVerificationReadinessService(blockRepository, blockHttpService, coreConfig, config, () => logger),
     logger
   };
 }

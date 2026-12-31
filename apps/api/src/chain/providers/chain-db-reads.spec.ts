@@ -8,9 +8,15 @@ import { Sequelize } from "sequelize-typescript";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { BlockRepository } from "@src/chain/repositories/block.repository";
+import type { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
+import type { ChainIndexerConfig } from "@src/chain-indexer/config/env.config";
 import type { DelegatedEndpoint } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
 import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { ProviderVerificationReadinessService } from "@src/provider/provider-verification/provider-verification-readiness.service";
 
 const SOURCE_ROOT = path.resolve(__dirname, "../..");
 const CHAIN_INDEXER_MIGRATIONS = path.resolve(__dirname, "../../../../chain-indexer/drizzle");
@@ -21,7 +27,39 @@ const SCHEMA_MODULES = { "": dbSchemas, akash: akashSchemas, base: baseSchemas }
 
 const PROVIDER_INVENTORY_TABLES = ["providerSnapshot", "providerSnapshotNode", "providerSnapshotNodeCPU", "providerSnapshotNodeGPU", "providerSnapshotStorage"];
 
-const LEGACY_ONLY_READS: { file: string; endpoint: DelegatedEndpoint; tables: string[] }[] = [
+const LEGACY_ONLY_READS: { file: string; endpoint: DelegatedEndpoint | "providerVerification"; tables: string[] }[] = [
+  {
+    file: "provider/provider-verification/provider-verification.repository.ts",
+    endpoint: "providerVerification",
+    tables: [
+      "provider_maintenance",
+      "verification_attestation",
+      "verification_attestation_capability",
+      "verification_audit_escrow",
+      "verification_audit_escrow_capability",
+      "verification_block_event",
+      "verification_discrepancy",
+      "verification_grace",
+      "verification_grace_discrepancy",
+      "verification_params",
+      "verification_provider_bond",
+      "verification_provider_bond_unbonding",
+      "verification_provider_observation",
+      "verification_provider_snapshot",
+      "verification_reconcile_target"
+    ]
+  },
+  {
+    file: "provider/provider-verification/provider-verification-tier-demotion.repository.ts",
+    endpoint: "providerVerification",
+    tables: [
+      "verification_block_event",
+      "verification_params",
+      "verification_provider_tier_demotion",
+      "verification_provider_tier_stream",
+      "verification_reconcile_target"
+    ]
+  },
   {
     file: "billing/repositories/deployment-allowance-history/deployment-allowance-history.repository.ts",
     endpoint: "grantChanges",
@@ -62,11 +100,20 @@ describe("chain database reads", () => {
     expect(unserved).toEqual([]);
   });
 
-  it("serves every legacy-only read from chain-indexer alone once the chain database is chain-indexer's", () => {
-    const { delegationOnChainIndexerDb } = setup();
+  it("prevents legacy-only reads once the chain database is chain-indexer's", async () => {
+    const { delegationOnChainIndexerDb, config } = setup();
+    const blockRepository = mock<BlockRepository>();
+    const blockHttpService = mock<BlockHttpService>();
+    const coreConfig = mock<CoreConfigService>();
+    blockRepository.getLatestProcessedHeight.mockResolvedValue(100);
+    blockHttpService.getCurrentHeight.mockResolvedValue(100);
+    coreConfig.get.calledWith("AEP86_PROVIDER_VERIFICATION_MAX_INDEXER_LAG_BLOCKS").mockReturnValue(2);
+    const readiness = new ProviderVerificationReadinessService(blockRepository, blockHttpService, coreConfig, config, vi.fn<CreateLogger>());
 
-    const endpointsWithFallback = LEGACY_ONLY_READS.filter(({ endpoint }) => !delegationOnChainIndexerDb.isChainIndexerOnly(endpoint));
-
+    const verificationReady = await readiness.isReady();
+    const endpointsWithFallback = LEGACY_ONLY_READS.filter(({ endpoint }) =>
+      endpoint === "providerVerification" ? verificationReady : !delegationOnChainIndexerDb.isChainIndexerOnly(endpoint)
+    );
     expect(endpointsWithFallback).toEqual([]);
   });
 
@@ -99,16 +146,14 @@ describe("chain database reads", () => {
     const reads = chainDbSourceFiles().flatMap(({ file, content }) =>
       [...new Set([...modelTablesOf(content), ...sqlTablesOf(content)])].map(table => ({ file, table }))
     );
-    const delegationOnChainIndexerDb = new ChainIndexerDelegationService(
-      {
-        CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
-        CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
-        CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000,
-        CHAIN_DB_SOURCE: "chain-indexer"
-      },
-      mock<FeatureFlagsService>({ isEnabled: vi.fn(() => false) })
-    );
-    return { served: legacyCompatViews(), reads, delegationOnChainIndexerDb };
+    const config: ChainIndexerConfig = {
+      CHAIN_INDEXER_API_BASE_URL: "https://chain-indexer.test",
+      CHAIN_INDEXER_REQUEST_TIMEOUT_MS: 10_000,
+      CHAIN_INDEXER_SLOW_REQUEST_TIMEOUT_MS: 30_000,
+      CHAIN_DB_SOURCE: "chain-indexer"
+    };
+    const delegationOnChainIndexerDb = new ChainIndexerDelegationService(config, mock<FeatureFlagsService>({ isEnabled: vi.fn(() => false) }));
+    return { served: legacyCompatViews(), reads, delegationOnChainIndexerDb, config };
   }
 
   function initializeChainModels() {
