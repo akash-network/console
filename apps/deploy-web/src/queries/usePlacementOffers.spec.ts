@@ -290,6 +290,31 @@ describe(usePlacementOffers.name, () => {
     ]);
   });
 
+  it("keeps an unscreened bidder below evaluated L0 bids while pricing ties by denomination and amount", () => {
+    const screened = ["akash1a", "akash1b", "akash1c", "akash1d"].map(owner =>
+      verifiedProvider({ owner, tier: VerificationTier.verification_tier_unspecified, auditors: [] })
+    );
+    const bids = [
+      ["akash1unscreened", "uact", "10"],
+      ["akash1c", "uakt", "9007199254740993"],
+      ["akash1b", "uakt", "9007199254740992"],
+      ["akash1a", "uact", "200"]
+    ].map(([provider, denom, amount]) => ({ bid: { state: "open", price: { denom, amount }, id: { provider, dseq: "100", gseq: 1, oseq: 1 } } }));
+    const { result } = setup({ phase: "quoting", dseq: "100", verificationEnabled: true, screened, bids });
+    expect(result.current.offers.map(offer => offer.owner)).toEqual(["akash1a", "akash1b", "akash1c", "akash1d", "akash1unscreened"]);
+  });
+
+  it("ranks a not-evaluated result ahead of unknown facts only with verification enabled", () => {
+    const incomplete = verifiedProvider({ owner: "akash1incomplete", tier: VerificationTier.verification_tier_verified });
+    incomplete.verification = { outcome: "not_evaluated", incompleteFacts: ["snapshot"], summary: incomplete.verification!.summary };
+    const unranked = polaris();
+    const screened = [unranked, incomplete];
+    const enabled = setup({ phase: "configuring", verificationEnabled: true, screened });
+    expect(enabled.result.current.offers.map(offer => offer.owner)).toEqual([incomplete.owner, unranked.owner]);
+    const disabled = setup({ phase: "configuring", verificationEnabled: false, screened });
+    expect(disabled.result.current.offers.map(offer => offer.owner)).toEqual([unranked.owner, incomplete.owner]);
+  });
+
   it("ranks verification-eligible providers by tier before price", () => {
     const { result } = setup({
       phase: "quoting",

@@ -12,6 +12,7 @@ import {
   buildCatalogScreeningRequest,
   buildPlacementScreeningRequest,
   countNotBiddingProviders,
+  hasPlacementVerificationRequirement,
   SCREENING_DEBOUNCE_MS,
   sumAvailableGpus,
   toScreeningRequest,
@@ -410,6 +411,15 @@ deployment:
       count: 1
 `;
 
+describe("hasPlacementVerificationRequirement", () => {
+  it("detects verification only for the requested placement", () => {
+    expect(hasPlacementVerificationRequirement(VERIFICATION_SDL, "dcloud")).toBe(true);
+    expect(hasPlacementVerificationRequirement(VERIFICATION_SDL, "missing")).toBe(false);
+    expect(hasPlacementVerificationRequirement(HELLO_WORLD_SDL, "dcloud")).toBe(false);
+    expect(hasPlacementVerificationRequirement("foo: [unclosed", "dcloud")).toBe(false);
+  });
+});
+
 describe("buildPlacementScreeningRequest", () => {
   it("builds a request from the matching placement without adding signedBy", () => {
     const request = buildPlacementScreeningRequest(HELLO_WORLD_SDL, "dcloud");
@@ -431,6 +441,28 @@ describe("buildPlacementScreeningRequest", () => {
         auditorMode: AuditorSelectionMode.auditor_selection_mode_all,
         minAuditorCount: 1
       }
+    });
+  });
+
+  it.each([
+    [1, VerificationTier.verification_tier_identified],
+    [3, VerificationTier.verification_tier_established],
+    [4, VerificationTier.verification_tier_trusted]
+  ])("screens tier %i with any named auditor and multiple capabilities", (tier, expectedTier) => {
+    const sdl = VERIFICATION_SDL.replace("min_tier: 2", "min_tier: " + tier)
+      .replace("auditor_mode: all", "auditor_mode: any")
+      .replace("- persistent_storage", "- bare_metal\n          - confidential_computing\n          - tee_hardware_attestation");
+    const request = buildPlacementScreeningRequest(sdl, "dcloud");
+    expect(request?.requirements.verification).toEqual({
+      minTier: expectedTier,
+      requiredCapabilities: [
+        CapabilityFlag.capability_bare_metal,
+        CapabilityFlag.capability_confidential_computing,
+        CapabilityFlag.capability_tee_hardware_attestation
+      ],
+      requiredAuditors: ["akash1auditor"],
+      auditorMode: AuditorSelectionMode.auditor_selection_mode_any,
+      minAuditorCount: 1
     });
   });
 

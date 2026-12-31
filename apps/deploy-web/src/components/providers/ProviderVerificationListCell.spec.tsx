@@ -19,6 +19,54 @@ describe(ProviderVerificationListCell.name, () => {
     expect(screen.getByLabelText("Discrepancy review: Grace active")).toBeInTheDocument();
   });
 
+  it("shows the first two capabilities and names all remaining capabilities on the overflow badge", () => {
+    const verification = buildVerification();
+    verification.summary.capabilities = ["tee_hardware_attestation", "confidential_computing", "bare_metal", "persistent_storage", "unspecified", "unknown"];
+    verification.summary.validAuditorCount = 1;
+    verification.summary.snapshotState = "not_posted";
+    verification.summary.reviewState = "under_review";
+    render(<ProviderVerificationListCell verification={verification} />);
+
+    expect(screen.getByText("1 auditor")).toBeInTheDocument();
+    expect(screen.getByText("TEE hardware")).toHaveAttribute("title", "TEE hardware");
+    expect(screen.getByText("Confidential compute")).toHaveAttribute("title", "Confidential compute");
+    expect(screen.queryByText("Bare metal")).not.toBeInTheDocument();
+    expect(screen.getByText("+4")).toHaveAttribute("title", "Bare metal, Persistent storage, Unspecified, Unknown");
+    expect(screen.getByLabelText("Provider-signed inventory: Not posted")).toHaveAttribute("title", "Provider-signed inventory: Not posted");
+    expect(screen.getByLabelText("Discrepancy review: Under review")).toHaveTextContent("Under review");
+  });
+
+  it("distinguishes incomplete indexing from an evaluated provider with no auditors", () => {
+    const verification = buildVerification();
+    verification.summary.effectiveTier = null;
+    verification.summary.validAuditorCount = null;
+    verification.summary.capabilities = null;
+    verification.summary.maintenanceState = "unknown";
+    const { rerender } = render(<ProviderVerificationListCell verification={verification} />);
+    expect(screen.getAllByText("Not evaluated")).toHaveLength(3);
+    expect(screen.getByText("Capabilities not evaluated")).toBeInTheDocument();
+    expect(screen.getByLabelText("Maintenance: Not evaluated")).toBeInTheDocument();
+
+    rerender(
+      <ProviderVerificationListCell
+        verification={{ ...verification, summary: { ...verification.summary, effectiveTier: "L0", validAuditorCount: 0, capabilities: [] } }}
+      />
+    );
+    expect(screen.getByText("L0")).toBeInTheDocument();
+    expect(screen.getByText("0 auditors")).toBeInTheDocument();
+    expect(screen.getByText("No attested capabilities")).toBeInTheDocument();
+  });
+
+  it("keeps two capabilities visible without an overflow badge", () => {
+    const verification = buildVerification();
+    verification.summary.reviewState = "none";
+    verification.summary.maintenanceState = "scheduled";
+    render(<ProviderVerificationListCell verification={verification} />);
+    expect(screen.queryByText(/^\+\d+$/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("Discrepancy review: None")).toHaveTextContent("None");
+    expect(screen.getByTitle("Maintenance: Scheduled")).toHaveTextContent("Scheduled");
+  });
+
   it("does not infer a pass from missing indexed state", () => {
     render(<ProviderVerificationListCell verification={null} />);
 
