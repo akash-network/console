@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
-import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-connection/cloudflare-connection.service";
+import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { JOB_NAME } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";

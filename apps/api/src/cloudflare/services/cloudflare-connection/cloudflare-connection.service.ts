@@ -9,10 +9,11 @@ import {
   type CloudflareConnectionOutput,
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import { type SecretBinding, SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
+import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
 
 const MAX_CONCURRENT_ZONE_CHECKS = 5;
 
@@ -90,9 +91,4 @@ export class CloudflareConnectionService {
 
     return organizationId;
   }
-}
-
-/** Ties the sealed token to its organization and to this one use, so it opens nowhere else. */
-export function cloudflareTokenBindingOf(organizationId: string): SecretBinding {
-  return { org: organizationId, purpose: "cloudflare_token" };
 }
