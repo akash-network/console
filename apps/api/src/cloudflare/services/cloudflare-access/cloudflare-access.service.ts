@@ -45,6 +45,18 @@ export class CloudflareAccessService {
     };
   }
 
+  /** Best effort: Console no longer holds the tokens either way, and the owner can also remove its access on Cloudflare. */
+  async giveUp({ organizationId, sealedRefreshToken }: CloudflareConnectionOutput): Promise<void> {
+    if (!sealedRefreshToken) return;
+
+    try {
+      const refreshToken = await this.secretCipherService.decrypt({ organizationId }, sealedRefreshToken, cloudflareRefreshTokenBindingOf(organizationId));
+      await this.cloudflareOauth.revoke(refreshToken);
+    } catch (error) {
+      this.#logger.warn({ event: "CLOUDFLARE_AUTHORIZATION_NOT_REVOKED", organizationId, error });
+    }
+  }
+
   /** A refresh token may work only once, so renewals take turns on the row, and in a transaction of their own that no caller's rollback can undo. */
   async #renew(organizationId: string): Promise<string | undefined> {
     return await this.txService.outsideTransaction(

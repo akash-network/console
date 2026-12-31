@@ -9,7 +9,7 @@ import {
   type CloudflareConnectionOutput,
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
-import { cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
+import { CloudflareAccessService, cloudflareTokenBindingOf } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
@@ -26,6 +26,7 @@ export class CloudflareConnectionService {
   constructor(
     private readonly connectionRepository: CloudflareConnectionRepository,
     private readonly cloudflareClient: CloudflareClientService,
+    private readonly cloudflareAccess: CloudflareAccessService,
     private readonly secretCipherService: SecretCipherService,
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
@@ -46,6 +47,7 @@ export class CloudflareConnectionService {
     const { expiresAt, zones: reachableZones } = await this.cloudflareClient.readAccess(token);
     const zones = await this.#keepZonesWithDnsAccess(token, reachableZones);
     const { id: userId } = this.authService.currentUser;
+    const replaced = await this.connectionRepository.findOneBy({ organizationId });
     const connection = await this.connectionRepository.accessibleBy(this.authService.ability, "create").save({
       organizationId,
       connectedByUserId: userId,
@@ -53,6 +55,7 @@ export class CloudflareConnectionService {
       zones,
       tokenExpiresAt: expiresAt
     });
+    if (replaced) await this.cloudflareAccess.giveUp(replaced);
 
     this.#logger.info({ event: "CLOUDFLARE_CONNECTED", organizationId, userId, zoneCount: zones.length, tokenExpiresAt: expiresAt });
 
@@ -61,7 +64,8 @@ export class CloudflareConnectionService {
 
   async disconnect(): Promise<void> {
     const organizationId = this.#organizationId;
-    await this.connectionRepository.accessibleBy(this.authService.ability, "delete").deleteBy({ organizationId });
+    const removed = await this.connectionRepository.accessibleBy(this.authService.ability, "delete").deleteBy({ organizationId }, { returning: true });
+    if (removed) await this.cloudflareAccess.giveUp(removed);
 
     this.#logger.info({ event: "CLOUDFLARE_DISCONNECTED", organizationId, userId: this.authService.currentUser.id });
   }

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
@@ -8,6 +8,7 @@ import type {
   CloudflareConnectionOutput,
   CloudflareConnectionRepository
 } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
+import type { CloudflareAccessService } from "@src/cloudflare/services/cloudflare-access/cloudflare-access.service";
 import type { CloudflareClientService } from "@src/cloudflare/services/cloudflare-client/cloudflare-client.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
@@ -41,6 +42,24 @@ describe(CloudflareConnectionService.name, () => {
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "create");
       expect(repository.save).toHaveBeenCalledWith({ organizationId, connectedByUserId: user.id, sealedToken: "sealed", zones, tokenExpiresAt: expiresAt });
       expect(JSON.stringify(repository.save.mock.calls)).not.toContain(TOKEN);
+    });
+
+    it("gives up the authorization the token replaces, once the token is stored", async () => {
+      const { service, repository, access, connection } = setup();
+
+      await service.connect(TOKEN);
+
+      expect(access.giveUp).toHaveBeenCalledWith(connection);
+      expect(access.giveUp.mock.invocationCallOrder[0]).toBeGreaterThan(repository.save.mock.invocationCallOrder[0]);
+    });
+
+    it("has nothing to give up on a first connection", async () => {
+      const { service, repository, access } = setup();
+      repository.findOneBy.mockResolvedValue(undefined);
+
+      await service.connect(TOKEN);
+
+      expect(access.giveUp).not.toHaveBeenCalled();
     });
 
     it("keeps only the zones whose DNS records the token reaches", async () => {
@@ -95,13 +114,23 @@ describe(CloudflareConnectionService.name, () => {
   });
 
   describe("disconnect", () => {
-    it("deletes the active organization's connection", async () => {
-      const { service, repository, organizationId } = setup();
+    it("deletes the active organization's connection and gives up its access", async () => {
+      const { service, repository, access, connection, organizationId } = setup();
 
       await service.disconnect();
 
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "delete");
-      expect(repository.deleteBy).toHaveBeenCalledWith({ organizationId });
+      expect(repository.deleteBy).toHaveBeenCalledWith({ organizationId }, { returning: true });
+      expect(access.giveUp).toHaveBeenCalledWith(connection);
+    });
+
+    it("gives nothing up when there was no connection", async () => {
+      const { service, repository, access } = setup();
+      repository.deleteBy.mockImplementation(vi.fn().mockResolvedValue(undefined));
+
+      await service.disconnect();
+
+      expect(access.giveUp).not.toHaveBeenCalled();
     });
   });
 
@@ -123,17 +152,19 @@ describe(CloudflareConnectionService.name, () => {
     repository.accessibleBy.mockReturnValue(repository);
     repository.findOneBy.mockResolvedValue(connection);
     repository.save.mockResolvedValue(connection);
+    repository.deleteBy.mockImplementation(vi.fn().mockResolvedValue(connection));
     const client = mock<CloudflareClientService>();
     client.readAccess.mockResolvedValue({ expiresAt: input.expiresAt ?? null, zones });
     client.canReadDnsRecords.mockResolvedValue(true);
+    const access = mock<CloudflareAccessService>();
     const cipher = mock<SecretCipherService>();
     cipher.encrypt.mockResolvedValue("sealed");
     const authService = mock<AuthService>({ currentUser: user, ability: mock<AuthService["ability"]>() });
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.get.mockReturnValue(input.isOutsideOrganization ? undefined : context);
     const logger = mock<ReturnType<CreateLogger>>();
-    const service = new CloudflareConnectionService(repository, client, cipher, authService, executionContextService, () => logger);
+    const service = new CloudflareConnectionService(repository, client, access, cipher, authService, executionContextService, () => logger);
 
-    return { service, repository, client, cipher, authService, logger, connection, zones, user, organizationId: context.organizationId };
+    return { service, repository, client, access, cipher, authService, logger, connection, zones, user, organizationId: context.organizationId };
   }
 });

@@ -107,6 +107,36 @@ describe(CloudflareAccessService.name, () => {
     expect(repository.updateById).not.toHaveBeenCalled();
   });
 
+  describe("giveUp", () => {
+    it("revokes the authorization on Cloudflare", async () => {
+      const { service, oauth, cipher, connection } = setup();
+
+      await service.giveUp(connection);
+
+      expect(cipher.decrypt).toHaveBeenCalledWith({ organizationId: ORGANIZATION_ID }, "sealed-refresh", REFRESH_BINDING);
+      expect(oauth.revoke).toHaveBeenCalledWith("opened:sealed-refresh");
+    });
+
+    it("has nothing to revoke for an API token", async () => {
+      const { service, oauth, cipher, connection } = setup({ stored: { sealedRefreshToken: null } });
+
+      await service.giveUp(connection);
+
+      expect(cipher.decrypt).not.toHaveBeenCalled();
+      expect(oauth.revoke).not.toHaveBeenCalled();
+    });
+
+    it("doesn't fail when Cloudflare can't be reached", async () => {
+      const { service, oauth, logger, connection } = setup();
+      const error = new Error("unavailable");
+      oauth.revoke.mockRejectedValue(error);
+
+      await service.giveUp(connection);
+
+      expect(logger.warn).toHaveBeenCalledWith({ event: "CLOUDFLARE_AUTHORIZATION_NOT_REVOKED", organizationId: ORGANIZATION_ID, error });
+    });
+  });
+
   function setup(input: { stored?: Partial<CloudflareConnectionOutput>; locked?: Partial<CloudflareConnectionOutput> | null; isWithdrawn?: boolean } = {}) {
     const connection: CloudflareConnectionOutput = {
       id: "connection-1",
