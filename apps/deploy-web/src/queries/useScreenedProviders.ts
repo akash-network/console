@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk/web";
+import { type SDLInput, yaml } from "@akashnetwork/chain-sdk/web";
 import type { paths } from "@akashnetwork/console-api-types";
 import { keepPreviousData, useQueries, useQueryClient } from "@tanstack/react-query";
 
@@ -10,6 +10,7 @@ import { usePacedValue } from "@src/hooks/usePacedValue/usePacedValue";
 import { getBrowserTimezoneOrUtc } from "@src/lib/browser-timezone/browser-timezone";
 import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 import { AUDITOR } from "@src/utils/deploymentData/v1beta3";
+import { generateManifest } from "@src/utils/sdl/manifest";
 import { isInPickedRegions } from "@src/utils/sdl/placementRegions";
 
 export type ScreeningRequest = NonNullable<paths["/v1/bid-screening"]["post"]["requestBody"]>["content"]["application/json"];
