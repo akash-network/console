@@ -1,9 +1,9 @@
-import { PromisePool } from "@supercharge/promise-pool";
 import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
+import { findZonesWithDnsAccess } from "@src/cloudflare/lib/zones-with-dns-access/zones-with-dns-access";
 import type { CloudflareZone } from "@src/cloudflare/model-schemas";
 import {
   type CloudflareConnectionOutput,
@@ -14,8 +14,6 @@ import { CloudflareClientService } from "@src/cloudflare/services/cloudflare-cli
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { SecretCipherService } from "@src/secret/services/secret-cipher/secret-cipher.service";
-
-const MAX_CONCURRENT_ZONE_CHECKS = 5;
 
 export const CLOUDFLARE_NO_DOMAINS_ERROR_CODE = "cloudflare_no_domains";
 
@@ -71,14 +69,7 @@ export class CloudflareConnectionService {
   }
 
   async #keepZonesWithDnsAccess(token: string, zones: CloudflareZone[]): Promise<CloudflareZone[]> {
-    const { results: hasDnsAccess } = await PromisePool.withConcurrency(MAX_CONCURRENT_ZONE_CHECKS)
-      .for(zones)
-      .useCorrespondingResults()
-      .handleError(async error => {
-        throw error;
-      })
-      .process(async ({ id }) => await this.cloudflareClient.canReadDnsRecords(token, id));
-    const zonesWithDnsAccess = zones.filter((_, index) => hasDnsAccess[index] === true);
+    const zonesWithDnsAccess = await findZonesWithDnsAccess(this.cloudflareClient, token, zones);
 
     if (zonesWithDnsAccess.length === 0) {
       throw createError(422, "This token has no access to the DNS records of any domain. Give it Zone Read and DNS Edit on your domains.", {

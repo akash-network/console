@@ -3,8 +3,10 @@ import { singleton } from "tsyringe";
 
 import { Protected } from "@src/auth/services/auth.service";
 import type {
+  ChooseCloudflareDomainsRequest,
   CloudflareAuthorizationResponse,
   CloudflareConnectionResponse,
+  CloudflareDomainsResponse,
   CompleteCloudflareAuthorizationRequest,
   ConnectCloudflareRequest,
   FindCloudflareConnectionResponse
@@ -12,6 +14,7 @@ import type {
 import type { CloudflareConnectionOutput } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import { CloudflareAuthorizationService } from "@src/cloudflare/services/cloudflare-authorization/cloudflare-authorization.service";
 import { CloudflareConnectionService } from "@src/cloudflare/services/cloudflare-connection/cloudflare-connection.service";
+import { CloudflareDomainsService } from "@src/cloudflare/services/cloudflare-domains/cloudflare-domains.service";
 import type { AuthMethod } from "@src/core/types/app-context";
 
 type RequestOrigin = { authMethod?: AuthMethod };
@@ -21,7 +24,8 @@ type RequestOrigin = { authMethod?: AuthMethod };
 export class CloudflareConnectionController {
   constructor(
     private readonly cloudflareConnectionService: CloudflareConnectionService,
-    private readonly cloudflareAuthorizationService: CloudflareAuthorizationService
+    private readonly cloudflareAuthorizationService: CloudflareAuthorizationService,
+    private readonly cloudflareDomainsService: CloudflareDomainsService
   ) {}
 
   @Protected([{ action: "read", subject: "CloudflareConnection" }])
@@ -51,6 +55,20 @@ export class CloudflareConnectionController {
     assertSession(origin);
 
     return { data: toConnectionResponse(await this.cloudflareAuthorizationService.complete(authorization)) };
+  }
+
+  @Protected([{ action: "read", subject: "CloudflareConnection" }])
+  async listDomains(origin: RequestOrigin): Promise<CloudflareDomainsResponse> {
+    assertSession(origin);
+
+    return { data: { domains: await this.cloudflareDomainsService.list() } };
+  }
+
+  @Protected([{ action: "update", subject: "CloudflareConnection" }])
+  async chooseDomains({ domains }: ChooseCloudflareDomainsRequest["data"], origin: RequestOrigin): Promise<CloudflareConnectionResponse> {
+    assertSession(origin);
+
+    return { data: toConnectionResponse(await this.cloudflareDomainsService.choose(domains)) };
   }
 
   @Protected([{ action: "delete", subject: "CloudflareConnection" }])

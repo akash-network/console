@@ -2,8 +2,10 @@ import { container } from "tsyringe";
 
 import { CloudflareConnectionController } from "@src/cloudflare/controllers/cloudflare-connection/cloudflare-connection.controller";
 import {
+  ChooseCloudflareDomainsRequestSchema,
   CloudflareAuthorizationResponseSchema,
   CloudflareConnectionResponseSchema,
+  CloudflareDomainsResponseSchema,
   CompleteCloudflareAuthorizationRequestSchema,
   ConnectCloudflareRequestSchema,
   FindCloudflareConnectionResponseSchema
@@ -17,6 +19,7 @@ export const cloudflareConnectionRouter = new OpenApiHonoHandler();
 
 const PATH = "/v1/cloudflare-connection";
 const AUTHORIZATION_PATH = `${PATH}/authorization`;
+const DOMAINS_PATH = `${PATH}/domains`;
 const TAGS = ["Cloudflare"];
 
 const getCloudflareConnectionRoute = createRoute({
@@ -135,4 +138,51 @@ cloudflareConnectionRouter.openapi(updateCloudflareAuthorizationRoute, async fun
     await container.resolve(CloudflareConnectionController).completeAuthorization(c.req.valid("json").data, { authMethod: c.get("authMethod") }),
     200
   );
+});
+
+const listCloudflareDomainsRoute = createRoute({
+  method: "get",
+  operationId: "listCloudflareDomains",
+  path: DOMAINS_PATH,
+  summary: "List the domains Console could be allowed to update",
+  tags: TAGS,
+  security: SECURITY_BEARER,
+  featureFlag: FeatureFlags.DEPLOYMENT_FAILOVER,
+  responses: {
+    200: { description: "The domains", content: { "application/json": { schema: CloudflareDomainsResponseSchema } } },
+    401: { description: "Unauthorized" },
+    403: { description: "Not an owner or admin of the organization, or not a signed-in session" },
+    404: { description: "Cloudflare isn't connected" },
+    422: { description: "Cloudflare no longer accepts the connection, or it reaches too many domains" },
+    503: { description: "Cloudflare could not be reached" }
+  }
+});
+
+cloudflareConnectionRouter.openapi(listCloudflareDomainsRoute, async function routeListCloudflareDomains(c) {
+  return c.json(await container.resolve(CloudflareConnectionController).listDomains({ authMethod: c.get("authMethod") }), 200);
+});
+
+const updateCloudflareDomainsRoute = createRoute({
+  method: "put",
+  operationId: "updateCloudflareDomains",
+  path: DOMAINS_PATH,
+  summary: "Choose the domains Console may update",
+  tags: TAGS,
+  security: SECURITY_BEARER,
+  featureFlag: FeatureFlags.DEPLOYMENT_FAILOVER,
+  request: { body: { required: true, content: { "application/json": { schema: ChooseCloudflareDomainsRequestSchema } } } },
+  responses: {
+    200: { description: "The connection", content: { "application/json": { schema: CloudflareConnectionResponseSchema } } },
+    400: { description: "No domain, or too many" },
+    401: { description: "Unauthorized" },
+    403: { description: "Not an owner or admin of the organization, or not a signed-in session" },
+    404: { description: "Cloudflare isn't connected" },
+    409: { description: "Cloudflare was connected again meanwhile" },
+    422: { description: "Cloudflare no longer accepts the connection, or doesn't let Console read a chosen domain's DNS records" },
+    503: { description: "Cloudflare could not be reached" }
+  }
+});
+
+cloudflareConnectionRouter.openapi(updateCloudflareDomainsRoute, async function routeUpdateCloudflareDomains(c) {
+  return c.json(await container.resolve(CloudflareConnectionController).chooseDomains(c.req.valid("json").data, { authMethod: c.get("authMethod") }), 200);
 });

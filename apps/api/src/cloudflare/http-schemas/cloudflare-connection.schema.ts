@@ -21,6 +21,22 @@ export const CloudflareAuthorizationResponseSchema = z.object({
   data: z.object({ url: z.string().url().openapi({ description: "Where on Cloudflare the owner authorizes Console. It works for half an hour." }) })
 });
 
+const MAX_CHOSEN_DOMAINS = 50;
+
+export const ChooseCloudflareDomainsRequestSchema = z.object({
+  data: z.object({
+    domains: z
+      .array(z.string().trim().toLowerCase().min(1).max(253))
+      .min(1)
+      .max(MAX_CHOSEN_DOMAINS)
+      .openapi({ description: "Every domain Console may update from now on. Domains left out are no longer updated." })
+  })
+});
+
+export const CloudflareDomainsResponseSchema = z.object({
+  data: z.object({ domains: z.array(z.string()).openapi({ description: "The active domains the connection reaches on Cloudflare, chosen or not" }) })
+});
+
 const CloudflareConnectionSchema = z.object({
   method: z.enum(["authorization", "api_token"]),
   domains: z.array(z.string()).openapi({ description: "The domains whose DNS records Console may update" }),
@@ -42,5 +58,7 @@ export const FindCloudflareConnectionResponseSchema = z.object({
 export type ConnectCloudflareRequest = z.infer<typeof ConnectCloudflareRequestSchema>;
 export type CompleteCloudflareAuthorizationRequest = z.infer<typeof CompleteCloudflareAuthorizationRequestSchema>;
 export type CloudflareAuthorizationResponse = z.infer<typeof CloudflareAuthorizationResponseSchema>;
+export type ChooseCloudflareDomainsRequest = z.infer<typeof ChooseCloudflareDomainsRequestSchema>;
+export type CloudflareDomainsResponse = z.infer<typeof CloudflareDomainsResponseSchema>;
 export type CloudflareConnectionResponse = z.infer<typeof CloudflareConnectionResponseSchema>;
 export type FindCloudflareConnectionResponse = z.infer<typeof FindCloudflareConnectionResponseSchema>;

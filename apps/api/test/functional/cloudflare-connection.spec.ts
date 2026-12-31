@@ -25,6 +25,7 @@ import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 
 const PATH = "/v1/cloudflare-connection";
 const AUTHORIZATION_PATH = `${PATH}/authorization`;
+const DOMAINS_PATH = `${PATH}/domains`;
 const CLOUDFLARE_DASHBOARD_URL = "https://dash.cloudflare.com";
 const CLOUDFLARE_URL = "https://api.cloudflare.com";
 
@@ -262,6 +263,61 @@ describe("Cloudflare connection", () => {
       expect((await completeAuthorizing(owner, { state: "state" })).status).toBe(404);
     });
   });
+
+  describe("choosing domains", () => {
+    it("lists what the authorization reaches and connects only what is chosen", async () => {
+      const { owner } = await setup();
+      const [chosen, other] = [aZone(), aZone()];
+      await authorize(owner, [chosen, other]);
+      const reached = nock(CLOUDFLARE_URL, { reqheaders: { authorization: "Bearer access-1" } });
+      interceptZones(reached, [chosen, other]);
+      interceptZones(reached, [chosen, other]);
+      reached.get(`/client/v4/zones/${chosen.id}/dns_records`).query(true).reply(200, { result: [] });
+
+      const listed = await request("GET", DOMAINS_PATH, owner);
+      const saved = await request("PUT", DOMAINS_PATH, owner, { domains: [chosen.name.toUpperCase()] });
+
+      expect(await listed.json()).toEqual({ data: { domains: [chosen.name, other.name].sort() } });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ data: { method: "authorization", domains: [chosen.name] } });
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([chosen]);
+    });
+
+    it("refuses a domain the authorization doesn't reach", async () => {
+      const { owner } = await setup();
+      const zone = aZone();
+      await authorize(owner, [zone]);
+      const reached = nock(CLOUDFLARE_URL);
+      interceptZones(reached, [zone]);
+      reached.get(`/client/v4/zones/${zone.id}/dns_records`).query(true).reply(200, { result: [] });
+
+      expect((await request("PUT", DOMAINS_PATH, owner, { domains: [zone.name, "someone-elses.com"] })).status).toBe(422);
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([]);
+    });
+
+    it("refuses members, API keys and other organizations", async () => {
+      const { owner, otherOwner, seedMember } = await setup();
+      const zone = aZone();
+      await authorize(owner, [zone]);
+      const member = { ...owner, headers: await seedMember("member") };
+      const apiKey = { ...owner, headers: { "x-api-key": await seedApiKey(owner) } };
+      const statusesOf = async (caller: Caller) => [
+        (await request("GET", DOMAINS_PATH, caller)).status,
+        (await request("PUT", DOMAINS_PATH, caller, { domains: [zone.name] })).status
+      ];
+
+      expect(await statusesOf(member)).toEqual([403, 403]);
+      expect(await statusesOf(apiKey)).toEqual([403, 403]);
+      expect(await statusesOf(otherOwner)).toEqual([404, 404]);
+      expect((await findRows(owner.organizationId))[0].zones).toEqual([]);
+    });
+  });
+
+  async function authorize(caller: Caller, zones: { id: string; name: string }[]) {
+    const { state } = await startAuthorizing(caller);
+    interceptAuthorization({ zones });
+    expect((await completeAuthorizing(caller, { state })).status).toBe(200);
+  }
 
   async function startAuthorizing(caller: Caller) {
     const response = await request("POST", AUTHORIZATION_PATH, caller);
