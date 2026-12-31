@@ -10,8 +10,8 @@ import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config"
 import AlertEventsModule from "@src/interfaces/alert-events/alert-events.module";
 import { ChainEventsHandler } from "@src/interfaces/alert-events/handlers/chain-events/chain-events.handler";
 import type { EventProviderMaintenanceOpenedDto } from "@src/modules/alert/dto/event-provider-maintenance-opened.dto";
-import { generalParamsSchema } from "@src/modules/alert/repositories/alert/alert-json-fields.schema";
 import * as schema from "@src/modules/alert/model-schemas";
+import { generalParamsSchema } from "@src/modules/alert/repositories/alert/alert-json-fields.schema";
 import { ProviderActiveLeasesService } from "@src/modules/alert/services/provider-active-leases/provider-active-leases.service";
 import type { ProviderLeaseId } from "@src/modules/alert/types/provider-lease.type";
 import { NotificationChannel } from "@src/modules/notifications/model-schemas";
