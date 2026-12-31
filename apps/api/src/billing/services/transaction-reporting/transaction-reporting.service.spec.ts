@@ -85,8 +85,35 @@ describe(TransactionReportingService.name, () => {
         stripeInvoiceId: null,
         receiptUrl: "https://receipt",
         description: "Wallet top-up",
-        initiatedBy: null
+        initiatedBy: null,
+        attemptKey: null,
+        mayStillCharge: false
       });
+    });
+
+    it("names the attempt a client started a top-up with", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      const row = generateDatabaseStripeTransaction({ stripeIdempotencyKey: `topup_${USER_ID}_0d9f2c1e-5a57-4b43-9f7c-1f3f6f0c9a11` });
+      stripeTransactionRepository.findByOwner.mockResolvedValue([withInitiator(row)]);
+      stripeTransactionRepository.countByOwner.mockResolvedValue(1);
+
+      const result = await service.getCustomerTransactions(OWNER);
+
+      expect(result.transactions[0].attemptKey).toBe("0d9f2c1e-5a57-4b43-9f7c-1f3f6f0c9a11");
+    });
+
+    it.each([
+      { status: "failed" as const, stripePaymentIntentId: null, mayStillCharge: true },
+      { status: "failed" as const, stripePaymentIntentId: "pi_1", mayStillCharge: false },
+      { status: "canceled" as const, stripePaymentIntentId: null, mayStillCharge: false }
+    ])("says a $status payment with intent $stripePaymentIntentId may still charge: $mayStillCharge", async ({ mayStillCharge, ...row }) => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findByOwner.mockResolvedValue([withInitiator(generateDatabaseStripeTransaction(row))]);
+      stripeTransactionRepository.countByOwner.mockResolvedValue(1);
+
+      const result = await service.getCustomerTransactions(OWNER);
+
+      expect(result.transactions[0].mayStillCharge).toBe(mayStillCharge);
     });
 
     it("names the member who made each transaction", async () => {

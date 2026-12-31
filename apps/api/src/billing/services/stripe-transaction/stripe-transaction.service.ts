@@ -256,14 +256,10 @@ export class StripeTransactionService {
       case "succeeded":
       case "requires_capture":
       case "processing": {
-        const update: Partial<Pick<StripeTransactionInput, "status">> = {};
+        const status = this.#statusToRecord(transaction, paymentIntent);
 
-        if (!this.#DEFERRED_STATUSES.has(paymentIntent.status)) {
-          update.status = this.mapPaymentIntentStatusToTransactionStatus(paymentIntent.status);
-        }
-
-        if (update.status) {
-          const updated = await this.stripeTransactionRepository.updateByIdUnlessSettled(transaction.id, update);
+        if (status) {
+          const updated = await this.stripeTransactionRepository.updateByIdUnlessSettled(transaction.id, { status });
 
           if (!updated) {
             const settled = await this.#resultFromSettledWinner(transaction.id, paymentIntent.id);
@@ -275,7 +271,7 @@ export class StripeTransactionService {
           success: true,
           paymentIntentId: paymentIntent.id,
           transactionId: transaction.id,
-          transactionStatus: update.status ?? transaction.status
+          transactionStatus: status ?? transaction.status
         };
       }
 
@@ -392,10 +388,8 @@ export class StripeTransactionService {
     try {
       const paymentIntent = await this.stripe.paymentIntents.create(...createOptions);
       const update: Partial<Pick<StripeTransactionInput, "stripePaymentIntentId" | "status">> = { stripePaymentIntentId: paymentIntent.id };
-
-      if (!this.#DEFERRED_STATUSES.has(paymentIntent.status)) {
-        update.status = this.mapPaymentIntentStatusToTransactionStatus(paymentIntent.status);
-      }
+      const status = this.#statusToRecord(transaction, paymentIntent);
+      if (status) update.status = status;
 
       const updated = await this.stripeTransactionRepository.updateByIdUnlessSettled(transaction.id, update);
 
@@ -409,6 +403,7 @@ export class StripeTransactionService {
       switch (paymentIntent.status) {
         case "succeeded":
         case "requires_capture":
+        case "processing":
           return { success: true, paymentIntentId: paymentIntent.id, transactionId: transaction.id, transactionStatus };
 
         case "requires_action":
@@ -507,6 +502,12 @@ export class StripeTransactionService {
     } catch (error) {
       this.loggerService.error({ event: "ABANDONED_AUTHENTICATION_CANCEL_NOT_SCHEDULED", transactionId, error });
     }
+  }
+
+  /** An unanswered request records its payment as failed, so a later answer that it succeeded reopens it for the webhook to settle. */
+  #statusToRecord(transaction: StripeTransactionOutput, paymentIntent: Stripe.PaymentIntent): StripeTransactionOutput["status"] | undefined {
+    if (!this.#DEFERRED_STATUSES.has(paymentIntent.status)) return this.mapPaymentIntentStatusToTransactionStatus(paymentIntent.status);
+    return transaction.status === "failed" ? "pending" : undefined;
   }
 
   private mapPaymentIntentStatusToTransactionStatus(

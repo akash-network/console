@@ -161,6 +161,35 @@ describe(StripeTransactionService.name, () => {
         }
       );
 
+      it.each([
+        { reply: "a replayed create", stripePaymentIntentId: null },
+        { reply: "the recorded intent", stripePaymentIntentId: "pi_live" }
+      ])("reopens a payment recorded as failed when $reply shows it succeeded", async ({ stripePaymentIntentId }) => {
+        const live = createTestPaymentIntent({ id: "pi_live", status: "succeeded" });
+        const { service, stripe, stripeTransactionRepository } = setup({ paymentIntent: live });
+        const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "failed", stripePaymentIntentId });
+        stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: false });
+        vi.mocked(stripe.paymentIntents.retrieve).mockResolvedValue(live);
+
+        const result = await service.createPaymentIntent(keyedParams);
+
+        expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenCalledWith(transaction.id, expect.objectContaining({ status: "pending" }));
+        expect(result).toEqual(expect.objectContaining({ success: true, paymentIntentId: "pi_live", transactionStatus: "pending" }));
+      });
+
+      it("keeps a new payment that Stripe is still processing as pending instead of failed", async () => {
+        const { service, stripeTransactionRepository } = setup({ paymentIntent: createTestPaymentIntent({ id: "pi_new", status: "processing" }) });
+        const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+        stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+
+        const result = await service.createPaymentIntent(keyedParams);
+
+        expect(stripeTransactionRepository.updateByIdUnlessSettled.mock.calls).toEqual([
+          [transaction.id, { stripePaymentIntentId: "pi_new", status: "pending" }]
+        ]);
+        expect(result).toEqual({ success: true, paymentIntentId: "pi_new", transactionId: transaction.id, transactionStatus: "pending" });
+      });
+
       it("records the mapped status when the live intent is processing", async () => {
         const { service, stripe, stripeTransactionRepository } = setup();
         const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "requires_action", stripePaymentIntentId: "pi_live" });

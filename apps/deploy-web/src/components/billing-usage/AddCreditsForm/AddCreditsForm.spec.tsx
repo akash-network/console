@@ -11,6 +11,7 @@ import type { AnalyticsService } from "@src/services/analytics/analytics.service
 import { handleStripeError } from "@src/utils/stripeErrorHandler";
 import { AddCreditsAmountFields } from "../AddCreditsAmountFields/AddCreditsAmountFields";
 import type { PaymentFormLoadError, PaymentMethodSourceHandle } from "../AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
+import { useEarlierPayment } from "./useEarlierPayment/useEarlierPayment";
 import type { RecentPaymentRefusals } from "./usePaymentRefusals/usePaymentRefusals";
 import { MAX_REFUSALS_PER_WINDOW, usePaymentRefusals } from "./usePaymentRefusals/usePaymentRefusals";
 import { useTopUpAttemptKey } from "./useTopUpAttemptKey/useTopUpAttemptKey";
@@ -233,6 +234,22 @@ describe(AddCreditsForm.name, () => {
     expect(addPaymentMethod).toHaveBeenCalledOnce();
     expect(confirmPayment).toHaveBeenCalledTimes(2);
     expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
+  });
+
+  it("says what became of a wallet payment in place of the note that it awaits confirmation", async () => {
+    window.sessionStorage.setItem(
+      "add-credits-attempt",
+      JSON.stringify([
+        { key: "key_1", amountCents: 10000, paymentMethodId: "pm_wallet", userId: "user_1", walletType: "apple_pay", createdAt: Date.now() - 120_000 }
+      ])
+    );
+    setup({ status: "idle" });
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    expect(await screen.findByText(/We have no record of your last \$100 payment/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your wallet payment is awaiting confirmation/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "500" }));
+    expect(screen.getByText(/We have no record of your last \$100 payment/)).toBeInTheDocument();
   });
 
   it.each([
@@ -885,7 +902,7 @@ describe(AddCreditsForm.name, () => {
 
   it("recreates the setup intent when 'Add new payment method' is re-selected after a card was confirmed", async () => {
     const reset = vi.fn();
-    const confirmPayment = vi.fn().mockRejectedValue(new Error("declined"));
+    const confirmPayment = vi.fn().mockRejectedValue({ response: { status: 402 } });
     const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
@@ -3127,6 +3144,439 @@ describe(AddCreditsForm.name, () => {
     }
   });
 
+  describe("when a payment gets no answer", () => {
+    const SAVED_CARD = paymentMethod({ id: "pm_saved", isDefault: true });
+
+    it("says the payment method is still being confirmed once that takes too long, and records it", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      await submitUnansweredSetup({ analyticsService });
+
+      await act(() => vi.advanceTimersByTimeAsync(29_999));
+      expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/still waiting for your payment method to be confirmed.*You haven't been charged/);
+      expect(screen.getByRole("button", { name: "Stop waiting" })).toBeEnabled();
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "add_credits_payment_unanswered",
+        expect.objectContaining({ category: "billing", amount: 100, isSavedMethod: false, stage: "setup_unanswered", reason: "slow", secondsWaited: 30 })
+      );
+    });
+
+    it("never charges a payment method that is confirmed after the user stopped waiting for it", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const onProcessingChange = vi.fn();
+      const reset = vi.fn();
+      const refreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
+      const { confirmPayment, answerSetup } = await submitUnansweredSetup({ analyticsService, onProcessingChange, reset, refreshPaymentMethods });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+      fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+
+      expect(onProcessingChange).toHaveBeenLastCalledWith(false);
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment wasn't completed. You weren't charged.");
+      expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "add_credits_payment_unanswered",
+        expect.objectContaining({ stage: "setup_unanswered", reason: "stopped_waiting" })
+      );
+
+      await act(async () => answerSetup({ paymentMethodId: "pm_late" }));
+
+      expect(confirmPayment).not.toHaveBeenCalled();
+      expect(refreshPaymentMethods).toHaveBeenCalledOnce();
+      expect(onProcessingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("keeps checking a charge the user stopped waiting for until it is known to have gone through", async () => {
+      const refetchBalance = vi.fn();
+      const pollForPayment = vi.fn();
+      const { confirmPayment, reportStatus, answerCharge } = await submitUnansweredCharge({ refetchBalance, pollForPayment });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("If you stop waiting, we'll keep checking whether it went through.");
+      reportStatus("created");
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop waiting" })));
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment is still being checked.");
+
+      reportStatus("succeeded");
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment went through. You don't need to pay again.");
+      expect(refetchBalance).toHaveBeenCalledOnce();
+
+      await act(async () => answerCharge({ success: true }));
+      expect(pollForPayment).not.toHaveBeenCalled();
+      expect(confirmPayment).toHaveBeenCalledOnce();
+    });
+
+    it("ignores a late refusal of a charge the user stopped waiting for", async () => {
+      const { refuseCharge } = await submitUnansweredCharge({});
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop waiting" })));
+
+      await act(async () => refuseCharge({ response: { status: 402, data: { code: "card_declined" } } }));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("holds back another payment while the unanswered one may still charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Wait for the result before you pay another way.");
+      expect(screen.getByRole("button", { name: /Purchase Credits/ })).toBeEnabled();
+    });
+
+    it("holds back the same amount paid with another card while the unanswered one may still charge", async () => {
+      const otherCard = paymentMethod({ id: "pm_other", card: { brand: "visa", last4: "1881", funding: "credit", exp_month: 12, exp_year: 2030 } });
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge({ paymentMethods: [SAVED_CARD, otherCard] });
+      reportStatus("created");
+
+      fireEvent.click(screen.getByRole("button", { name: /1881/ }));
+      await submitWithAmount("100");
+
+      expect(confirmPayment).toHaveBeenCalledOnce();
+    });
+
+    it("takes the payment it held back once the unanswered one is known to have failed", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+      await submitWithAmount("500");
+
+      reportStatus("failed");
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+      expect(confirmPayment.mock.calls[1][0].amount).toBe(500);
+    });
+
+    it("keeps a new card the user stopped waiting on, so paying again is the same charge", async () => {
+      const reset = vi.fn();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" }));
+      const { confirmPayment } = await stopWaitingForCharge({
+        status: "success",
+        clientSecret: "seti_secret",
+        paymentMethods: [],
+        reset,
+        dependencies: { AddCreditsNewPaymentMethodFields }
+      });
+
+      await submitWithAmount("100");
+
+      expect(reset).not.toHaveBeenCalled();
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+      expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
+    });
+
+    it("ignores a payment method that fails after the user stopped waiting for it", async () => {
+      const refreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
+      const { answerSetup } = await submitUnansweredSetup({ refreshPaymentMethods });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+
+      await act(async () => answerSetup({ failure: { errorType: "card_error" } }));
+
+      expect(refreshPaymentMethods).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("ignores a payment method that breaks after the user stopped waiting for it", async () => {
+      const { breakSetup } = await submitUnansweredSetup({});
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+
+      await act(async () => breakSetup(new Error("network")));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { case: "was refused", end: (setupCall: UnansweredSetup) => setupCall.answerSetup({ failure: { errorType: "card_error" } }) },
+      { case: "broke", end: (setupCall: UnansweredSetup) => setupCall.breakSetup(new Error("network")) }
+    ])("has nothing to wait for or to report later once the payment method $case", async ({ end }) => {
+      const setupCall = await submitUnansweredSetup({});
+      await act(async () => end(setupCall));
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+
+      setupCall.unmount();
+      setup({ status: "idle", paymentMethods: [SAVED_CARD] });
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("has nothing to wait for once the charge was refused", async () => {
+      const { refuseCharge } = await submitUnansweredCharge({});
+      await act(async () => refuseCharge({ response: { status: 403 } }));
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+      expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+    });
+
+    it("does not charge again when the unanswered payment turns out to have gone through", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("succeeded");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment went through.");
+    });
+
+    it.each([
+      { order: "after a check saw the earlier one go through", answersWatcherFirst: true, charges: 1 },
+      { order: "before any check saw the earlier one go through", answersWatcherFirst: false, charges: 2 }
+    ])("sends $charges charge(s) when a stale read arrives $order", async ({ answersWatcherFirst, charges }) => {
+      const { confirmPayment, getCustomerTransactions, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      const settled = Promise.withResolvers<void>();
+      const stale = Promise.withResolvers<void>();
+      const answerWith = (status: string) => ({
+        transactions: [transaction({ status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })],
+        totalCount: 1,
+        hasMore: false
+      });
+      getCustomerTransactions
+        .mockImplementationOnce(() => settled.promise.then(() => answerWith("succeeded")))
+        .mockImplementationOnce(() => stale.promise.then(() => answerWith("created")));
+      const readsBefore = getCustomerTransactions.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await submitWithAmount("500");
+      expect(getCustomerTransactions).toHaveBeenCalledTimes(readsBefore + 2);
+
+      const [first, second] = answersWatcherFirst ? [settled, stale] : [stale, settled];
+      await act(async () => first.resolve());
+      await act(async () => second.resolve());
+
+      expect(confirmPayment).toHaveBeenCalledTimes(charges);
+    });
+
+    it("takes another payment as its own charge once the unanswered one is known to have failed", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("failed");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+      expect(confirmPayment.mock.calls[1][0].idempotencyKey).not.toBe(confirmPayment.mock.calls[0][0].idempotencyKey);
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("retries the same payment at any time as the same charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+
+      await submitWithAmount("100");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+      expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
+    });
+
+    it("tells the user who reloaded during a charge whether they were charged", async () => {
+      const { unmount, reportStatus, input } = await submitUnansweredCharge({});
+      unmount();
+      reportStatus("succeeded");
+
+      setup(input);
+
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Checking whether your last $100 payment went through…");
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment went through.");
+    });
+
+    it("says nothing about a payment left in another organization", async () => {
+      const { unmount, input } = await submitUnansweredCharge({ organizationId: "org_1" });
+      unmount();
+
+      setup({ ...input, organizationId: "org_2" });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("takes no payment until the organization that pays has loaded", async () => {
+      const AddCreditsWalletButton = vi.fn(() => null);
+      const input: SetupInput = { status: "idle", paymentMethods: [SAVED_CARD], dependencies: { AddCreditsWalletButton } };
+      const { rerender } = setup({ ...input, organizationQuery: "loading" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(AddCreditsWalletButton).toHaveBeenLastCalledWith(expect.objectContaining({ disabled: true }), expect.anything());
+
+      rerender(input);
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(AddCreditsWalletButton).toHaveBeenLastCalledWith(expect.objectContaining({ disabled: false }), expect.anything());
+    });
+
+    it("doesn't pay again while the organization that pays can't be loaded", async () => {
+      const { unmount, input } = await submitUnansweredCharge({});
+      unmount();
+
+      setup({ ...input, organizationQuery: "failed" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(
+        screen.getByText("We couldn't load your organization, so we can't check your last payment. Reload the page before you pay again.")
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Earlier payment" })).not.toBeInTheDocument();
+    });
+
+    it("takes a first payment even when the organization can't be loaded", async () => {
+      setup({ status: "idle", paymentMethods: [SAVED_CARD], organizationQuery: "failed" });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(screen.queryByText(/We couldn't load your organization/)).not.toBeInTheDocument();
+    });
+
+    it("takes another payment after a refused one even when the organization can't be loaded", async () => {
+      const confirmPayment = vi
+        .fn()
+        .mockRejectedValueOnce({ response: { status: 403 } })
+        .mockResolvedValue({ success: true });
+      setup({ status: "idle", confirmPayment, paymentMethods: [SAVED_CARD], organizationQuery: "failed" });
+      await submitWithAmount("100");
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(screen.queryByText(/We couldn't load your organization/)).not.toBeInTheDocument();
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+    });
+
+    it("holds back another payment while a failed one may still charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("failed", { mayStillCharge: true });
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status", { name: "Earlier payment" })).toHaveTextContent("Your last $100 payment is still being checked.");
+    });
+
+    it("still holds back another payment when a retry is refused while the first try may still charge", async () => {
+      const { confirmPayment, reportStatus } = await stopWaitingForCharge();
+      reportStatus("created");
+      confirmPayment.mockRejectedValueOnce({ response: { status: 429 } });
+      await submitWithAmount("100");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([400, 403])("lets the user pay another way at once when the API refused the request with a %i", async status => {
+      const confirmPayment = vi.fn().mockRejectedValueOnce({ response: { status } }).mockResolvedValue({ success: true });
+      setup({ status: "idle", confirmPayment, paymentMethods: [SAVED_CARD] });
+      await submitWithAmount("100");
+
+      await submitWithAmount("500");
+
+      expect(confirmPayment).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([{ response: { status: 500 } }, { response: { status: 504 } }, new Error("network")])(
+      "holds back another payment after a failure that says nothing about the charge",
+      async error => {
+        const confirmPayment = vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ success: true });
+        setup({ status: "idle", confirmPayment, paymentMethods: [SAVED_CARD] });
+        await submitWithAmount("100");
+
+        await submitWithAmount("500");
+
+        expect(confirmPayment).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("says nothing about waiting when the charge is answered in time", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { answerCharge } = await submitUnansweredCharge({ analyticsService });
+      await act(async () => answerCharge({ success: true }));
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+      expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+      expect(analyticsService.track).not.toHaveBeenCalledWith("add_credits_payment_unanswered", expect.anything());
+    });
+
+    it("records the step of a payment left by closing the page", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { answerCharge } = await submitUnansweredCharge({ analyticsService });
+
+      window.dispatchEvent(new Event("pagehide"));
+      expect(analyticsService.track).toHaveBeenLastCalledWith(
+        "add_credits_payment_unanswered",
+        expect.objectContaining({ amount: 100, stage: "charge_unanswered", reason: "left_page" })
+      );
+      expect(analyticsService.flush).toHaveBeenCalledOnce();
+
+      await act(async () => answerCharge({ success: true }));
+      window.dispatchEvent(new Event("pagehide"));
+      expect(analyticsService.track).toHaveBeenLastCalledWith(
+        "add_credits_payment_unanswered",
+        expect.objectContaining({ stage: "confirmation_unanswered", reason: "left_page" })
+      );
+    });
+
+    it("records nothing when the page is closed without a payment under way", () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({ status: "idle", analyticsService, paymentMethods: [SAVED_CARD] });
+
+      window.dispatchEvent(new Event("pagehide"));
+
+      expect(analyticsService.track).not.toHaveBeenCalledWith("add_credits_payment_unanswered", expect.anything());
+    });
+
+    async function submitUnansweredSetup(overrides: Partial<SetupInput>) {
+      vi.useFakeTimers();
+      const setupAnswer = Promise.withResolvers<Awaited<ReturnType<PaymentMethodSourceHandle["addPaymentMethod"]>>>();
+      const confirmPayment = vi.fn();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn(() => setupAnswer.promise));
+      const { unmount } = setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        confirmPayment,
+        dependencies: { AddCreditsNewPaymentMethodFields },
+        ...overrides
+      });
+      await submitWithAmount("100");
+      return { confirmPayment, answerSetup: setupAnswer.resolve, breakSetup: setupAnswer.reject, unmount };
+    }
+
+    type UnansweredSetup = Awaited<ReturnType<typeof submitUnansweredSetup>>;
+
+    async function submitUnansweredCharge(overrides: Partial<SetupInput>) {
+      vi.useFakeTimers();
+      const chargeAnswer = Promise.withResolvers<{ success: boolean }>();
+      const confirmPayment = vi.fn().mockReturnValueOnce(chargeAnswer.promise).mockResolvedValue({ success: true });
+      let transactions: BillingTransaction[] = [];
+      const getCustomerTransactions = vi.fn(async () => ({ transactions, totalCount: transactions.length, hasMore: false }));
+      const input: SetupInput = { status: "idle", confirmPayment, getCustomerTransactions, paymentMethods: [SAVED_CARD], ...overrides };
+      const { unmount } = setup(input);
+      await submitWithAmount("100");
+      const reportStatus = (status: string, overrides?: Partial<BillingTransaction>) => {
+        transactions = [transaction({ ...overrides, status, attemptKey: confirmPayment.mock.calls[0][0].idempotencyKey })];
+      };
+      return { confirmPayment, getCustomerTransactions, reportStatus, answerCharge: chargeAnswer.resolve, refuseCharge: chargeAnswer.reject, unmount, input };
+    }
+
+    async function stopWaitingForCharge(overrides: Partial<SetupInput> = {}) {
+      const charge = await submitUnansweredCharge(overrides);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop waiting" })));
+      return charge;
+    }
+  });
+
   async function purchaseUntilPollingSettles(overrides: Partial<SetupInput>) {
     const onDone = vi.fn();
     const input: SetupInput = { status: "idle", onDone, paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })], ...overrides };
@@ -3279,6 +3729,8 @@ describe(AddCreditsForm.name, () => {
 
   type SetupInput = {
     status: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["status"];
+    organizationId?: string;
+    organizationQuery?: "loading" | "failed";
     clientSecret?: string;
     mutate?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["mutate"];
     reset?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["reset"];
@@ -3299,6 +3751,7 @@ describe(AddCreditsForm.name, () => {
     isPolling?: boolean;
     lastOutcome?: ReturnType<typeof DEPENDENCIES.usePaymentPolling>["lastOutcome"];
     walletBalanceUsd?: number;
+    refetchBalance?: () => void;
     paymentMethods?: PaymentMethod[];
     isLoadingMethods?: boolean;
     isMethodsError?: boolean;
@@ -3342,7 +3795,8 @@ describe(AddCreditsForm.name, () => {
 
     const useWalletBalance: typeof DEPENDENCIES.useWalletBalance = () =>
       mock<ReturnType<typeof DEPENDENCIES.useWalletBalance>>({
-        balance: input.walletBalanceUsd != null ? mock<WalletBalance>({ totalUsd: input.walletBalanceUsd }) : null
+        balance: input.walletBalanceUsd != null ? mock<WalletBalance>({ totalUsd: input.walletBalanceUsd }) : null,
+        refetch: input.refetchBalance ?? vi.fn()
       });
 
     const refreshPaymentMethods = input.refreshPaymentMethods ?? vi.fn().mockResolvedValue(undefined);
@@ -3415,7 +3869,15 @@ describe(AddCreditsForm.name, () => {
           useWallet,
           useWalletBalance,
           use3DSecure,
+          useManagedWallet: () => mock<ReturnType<typeof DEPENDENCIES.useManagedWallet>>({ refetch: vi.fn() }),
+          useActiveOrganization: () =>
+            mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
+              activeOrganization: input.organizationQuery ? undefined : { id: input.organizationId ?? "org_1" },
+              isLoading: input.organizationQuery === "loading",
+              isError: input.organizationQuery === "failed"
+            }),
           useTopUpAttemptKey,
+          useEarlierPayment,
           usePaymentRefusals,
           getPaymentMethodDisplay,
           handleStripeError: input.handleStripeError ?? (() => ({ message: "fallback", userAction: undefined })),

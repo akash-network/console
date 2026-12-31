@@ -1702,6 +1702,13 @@
                                   "username",
                                   "email"
                                 ]
+                              },
+                              "attemptKey": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "mayStillCharge": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
