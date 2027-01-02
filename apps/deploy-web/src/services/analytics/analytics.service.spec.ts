@@ -46,6 +46,25 @@ describe(AnalyticsService.name, () => {
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: "link-token-redaction" }));
     });
 
+    it("records no session replay of a page whose address carries what Cloudflare sent back", () => {
+      const init = vi.fn();
+      const add = vi.fn();
+      const service = setup({
+        amplitude: { init, add },
+        locationSearch: `?tab=login&returnTo=${encodeURIComponent("/organization/cloudflare/callback?code=one&state=two")}`,
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.identify({ id: faker.string.uuid() });
+
+      expect(init).toHaveBeenCalled();
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: "link-token-redaction" }));
+      expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ name: "@amplitude/plugin-session-replay-browser" }));
+    });
+
     it("does not initialize Amplitude when the api key is blank", () => {
       const init = vi.fn();
       const service = setup({

@@ -81,6 +81,8 @@ export const DeploymentSettings = pgTable(
     dseq: varchar("dseq").notNull(),
     autoTopUpEnabled: boolean("auto_top_up_enabled").notNull(),
     closed: boolean("closed").notNull().default(false),
+    /** Lets Console move the deployment to a provider its owner did not pick, so it stays off until someone asks for it. */
+    failoverEnabled: boolean("failover_enabled").notNull().default(false),
     lastFundedAt: timestamp("last_funded_at"),
     runtimeLimitHours: integer("runtime_limit_hours"),
     sdl: text("sdl"),

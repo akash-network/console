@@ -12,6 +12,7 @@ const READERS_CHECKED_FOR_RESERVATION_WALLETS = [
   "billing/repositories/reservation/reservation.repository.ts",
   "billing/repositories/user-wallet/user-wallet.repository.ts",
   "deployment/repositories/deployment-setting/deployment-setting.repository.ts",
+  "failover/model-schemas/deployment-failover/deployment-failover.schema.ts",
   "feedback/repositories/feedback-theme/feedback-theme.repository.ts",
   "organization/repositories/organization-adoption/organization-adoption.repository.ts",
   "template-marketplace/repositories/template-usage-event/template-usage-event.repository.ts",

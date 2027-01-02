@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES } from "./TrackingScripts";
@@ -70,9 +70,41 @@ describe("TrackingScripts", () => {
     expect(window.dataLayer).toBeUndefined();
   });
 
-  function setup(input: { nodeEnv?: "development" | "production" | "test"; trackingEnabled?: boolean; growthChannelEnabled?: boolean; gtmId?: string }) {
-    document.querySelectorAll("#gtm, #growth-channel-script-retargeting, #growth-channel-script-console, noscript").forEach(element => element.remove());
-    delete window.dataLayer;
+  it.each([
+    { where: "the address", url: "/organization/cloudflare/callback?code=one&state=two" },
+    { where: "the page to return to after signing in", url: `/login?returnTo=${encodeURIComponent("/organization/cloudflare/callback?code=one&state=two")}` },
+    { where: "the referrer", referrer: `https://console.test/login?returnTo=${encodeURIComponent("/organization/cloudflare/callback?code=one&state=two")}` }
+  ])("adds no tracking scripts while $where carries what Cloudflare sent back", ({ url, referrer }) => {
+    setup({ growthChannelEnabled: true, url, referrer });
+
+    expect(document.getElementById("gtm")).toBeNull();
+    expect(document.getElementById("growth-channel-script-retargeting")).toBeNull();
+    expect(document.getElementById("growth-channel-script-console")).toBeNull();
+    expect(window.dataLayer).toBeUndefined();
+  });
+
+  it("keeps the tracking scripts on other pages whose address has a code of their own", () => {
+    setup({ url: "/?code=SPRING&state=one" });
+
+    expect(document.getElementById("gtm")).not.toBeNull();
+  });
+
+  function setup(input: {
+    nodeEnv?: "development" | "production" | "test";
+    trackingEnabled?: boolean;
+    growthChannelEnabled?: boolean;
+    gtmId?: string;
+    url?: string;
+    referrer?: string;
+  }) {
+    window.history.replaceState(null, "", input.url ?? "/");
+    vi.spyOn(document, "referrer", "get").mockReturnValue(input.referrer ?? "");
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, "", "/");
+      document.querySelectorAll("#gtm, #growth-channel-script-retargeting, #growth-channel-script-console, noscript").forEach(element => element.remove());
+      delete window.dataLayer;
+    });
 
     const useServices: typeof DEPENDENCIES.useServices = () =>
       mock<ReturnType<typeof DEPENDENCIES.useServices>>({

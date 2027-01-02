@@ -9168,6 +9168,115 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/deployments/{dseq}/failover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read whether Console moves a deployment when its provider is lost */
+    get: operations["getDeploymentFailover"];
+    /**
+     * Turn a deployment's failover on or off
+     * @description When it is on and the provider closes the lease or stays offline, Console moves the deployment to the nearest suitable provider for up to 25% more than its current price. The app restarts and stored data does not move.
+     */
+    put: operations["updateDeploymentFailover"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/{dseq}/failover/moves": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List a deployment's moves between providers */
+    get: operations["listDeploymentFailoverMoves"];
+    put?: never;
+    /**
+     * Move a deployment off its offline provider without its data
+     * @description For a deployment left on an offline provider because it stores data there. What it stored is left behind for good.
+     */
+    post: operations["createDeploymentFailoverMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/cloudflare-connection": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the organization's Cloudflare connection */
+    get: operations["getCloudflareConnection"];
+    /**
+     * Connect Cloudflare to the organization
+     * @description Checks the token with Cloudflare, then stores it encrypted, replacing any earlier one. Console uses it only to point a deployment's own domains at its new provider after a move.
+     */
+    put: operations["updateCloudflareConnection"];
+    post?: never;
+    /**
+     * Disconnect Cloudflare from the organization
+     * @description Deletes the stored access. Console also asks Cloudflare to end an authorization; if Cloudflare doesn't answer, remove it there. An API token keeps working until you delete it on Cloudflare.
+     */
+    delete: operations["deleteCloudflareConnection"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/cloudflare-connection/authorization": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Complete connecting Cloudflare with what it sent back
+     * @description Stores the access encrypted, replacing any earlier connection. Domains chosen before stay chosen if the authorization reaches them; no others are updated.
+     */
+    put: operations["updateCloudflareAuthorization"];
+    /**
+     * Start connecting Cloudflare by authorizing Console
+     * @description Returns the page on Cloudflare where the owner authorizes Console. Only the user who started it can complete it, for the same organization.
+     */
+    post: operations["createCloudflareAuthorization"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/cloudflare-connection/domains": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the domains Console could be allowed to update */
+    get: operations["listCloudflareDomains"];
+    /** Choose the domains Console may update */
+    put: operations["updateCloudflareDomains"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/reservations": {
     parameters: {
       query?: never;
@@ -26476,6 +26585,797 @@ export interface operations {
       };
       /** @description The GitHub account is not connected to the organization */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getDeploymentFailover: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment's failover */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              isEnabled: boolean;
+              /** @description Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks. */
+              storesData: boolean;
+              /** @description The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left. */
+              domains: {
+                domain: string;
+                isUpdatedByConsole: boolean;
+              }[];
+              /**
+               * @description Whether failover can be turned on: `eligible`, or why not. `trial` needs credits first, `reservation` is tied to one provider, `closed` is no longer running, and `no_definition` was not recorded by Console, which then has nothing to send another provider.
+               * @enum {string}
+               */
+              eligibility: "eligible" | "trial" | "reservation" | "closed" | "no_definition";
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Deployment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateDeploymentFailover: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Whether Console may move the deployment to another provider when its provider closes the lease or stays offline */
+            isEnabled: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The deployment's failover */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              isEnabled: boolean;
+              /** @description Whether the app keeps data on its provider, which a move leaves behind. Such an app is only moved off an offline provider when its owner asks. */
+              storesData: boolean;
+              /** @description The app's own domains. `isUpdatedByConsole` says the connected Cloudflare account manages the domain; a move still leaves its record alone unless it is a CNAME pointing at the provider the app left. */
+              domains: {
+                domain: string;
+                isUpdatedByConsole: boolean;
+              }[];
+              /**
+               * @description Whether failover can be turned on: `eligible`, or why not. `trial` needs credits first, `reservation` is tied to one provider, `closed` is no longer running, and `no_definition` was not recorded by Console, which then has nothing to send another provider.
+               * @enum {string}
+               */
+              eligibility: "eligible" | "trial" | "reservation" | "closed" | "no_definition";
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The account is still on its trial */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Deployment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The deployment can't be moved to another provider */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentFailoverMoves: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment's moves */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Whether the deployment stays on an offline provider only because its data is stored there, so its owner may move it without the data */
+              canMoveWithoutData: boolean;
+              /** @description The latest moves, newest first */
+              moves: {
+                id: string;
+                gseq: number;
+                /** @enum {string} */
+                reason: "lease_lost" | "provider_offline" | "requested";
+                /** @enum {string} */
+                status: "moving" | "moved" | "cancelled" | "failed";
+                /**
+                 * @description Why the move was called off or failed
+                 * @enum {string|null}
+                 */
+                outcome: "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves" | "stores_data" | null;
+                fromProvider: string;
+                toProvider: string | null;
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                finishedAt: string | null;
+                domains: {
+                  domain: string;
+                  /** @description The deployment's new host, once known */
+                  toHost: string | null;
+                  /**
+                   * @description `updated` was pointed at the new host by Console, `manual` is left to its owner, and `pending` waits for the app to run
+                   * @enum {string}
+                   */
+                  state: "pending" | "updated" | "manual";
+                }[];
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Deployment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createDeploymentFailoverMove: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description Confirms that what the app stored on its current provider is left behind for good
+             * @enum {boolean}
+             */
+            acceptsDataLoss: true;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The move has started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Whether the deployment stays on an offline provider only because its data is stored there, so its owner may move it without the data */
+              canMoveWithoutData: boolean;
+              /** @description The latest moves, newest first */
+              moves: {
+                id: string;
+                gseq: number;
+                /** @enum {string} */
+                reason: "lease_lost" | "provider_offline" | "requested";
+                /** @enum {string} */
+                status: "moving" | "moved" | "cancelled" | "failed";
+                /**
+                 * @description Why the move was called off or failed
+                 * @enum {string|null}
+                 */
+                outcome: "provider_back" | "leased_elsewhere" | "turned_off" | "deployment_closed" | "no_provider" | "too_many_moves" | "stores_data" | null;
+                fromProvider: string;
+                toProvider: string | null;
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                finishedAt: string | null;
+                domains: {
+                  domain: string;
+                  /** @description The deployment's new host, once known */
+                  toHost: string | null;
+                  /**
+                   * @description `updated` was pointed at the new host by Console, `manual` is left to its owner, and `pending` waits for the app to run
+                   * @enum {string}
+                   */
+                  state: "pending" | "updated" | "manual";
+                }[];
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The account is still on its trial */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Deployment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The deployment isn't held back by its data, or no other provider could run it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getCloudflareConnection: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The connection, or null when there is none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            } | null;
+            meta: {
+              /** @description Whether Cloudflare can be connected here by authorizing Console, besides with an API token */
+              canAuthorize: boolean;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCloudflareConnection: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description A Cloudflare API token with Zone Read and DNS Edit on the domains Console may update. It is stored encrypted and never returned. */
+            token: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Not a Cloudflare API token */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare refused the token, or it reaches no domain or too many */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteCloudflareConnection: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cloudflare is disconnected */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCloudflareAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Started by someone else, for another organization or too long ago */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The authorization reaches no domain or too many */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createCloudflareAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to authorize Console */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description Where on Cloudflare the owner authorizes Console. It works for half an hour.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console can't be authorized on Cloudflare */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listCloudflareDomains: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The domains */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The active domains the connection reaches on Cloudflare, chosen or not */
+              domains: string[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare isn't connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare no longer accepts the connection, or it reaches too many domains */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCloudflareDomains: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Every domain Console may update from now on. Domains left out are no longer updated. */
+            domains: string[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @enum {string} */
+              method: "authorization" | "api_token";
+              /** @description The domains whose DNS records Console may update */
+              domains: string[];
+              /** @description Cloudflare no longer accepts the authorization, so nothing is updated until an owner connects again */
+              needsReconnecting: boolean;
+              /** Format: date-time */
+              connectedAt: string;
+              /** Format: date-time */
+              tokenExpiresAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description No domain, or too many */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not an owner or admin of the organization, or not a signed-in session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare isn't connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare was connected again meanwhile */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare no longer accepts the connection, or doesn't let Console read a chosen domain's DNS records */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cloudflare could not be reached */
+      503: {
         headers: {
           [name: string]: unknown;
         };

@@ -322,6 +322,58 @@ describe(DeploymentReaderService.name, () => {
     });
   });
 
+  describe("findConfirmedOnChain", () => {
+    it("reads the deployment and its leases from the chain", async () => {
+      const [owner, dseq] = [createAkashAddress(), "12345"];
+      const deploymentInfo = createDeploymentInfoSeed({ owner, dseq });
+      const lease = createLeaseApiResponse({ owner, dseq });
+      const { service, deploymentHttpService, leaseHttpService } = setup({ leases: [lease] });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(deploymentInfo);
+
+      expect(await service.findConfirmedOnChain(owner, dseq)).toEqual({ deployment: deploymentInfo, leases: [lease.lease] });
+
+      expect(deploymentHttpService.findByOwnerAndDseq).toHaveBeenCalledWith(owner, dseq);
+      expect(leaseHttpService.list).toHaveBeenCalledWith(expect.objectContaining({ owner, dseq }));
+    });
+
+    it("reads every page of a deployment's leases", async () => {
+      const [owner, dseq] = [createAkashAddress(), "12345"];
+      const [first, second] = [createLeaseApiResponse({ owner, dseq, oseq: 1 }), createLeaseApiResponse({ owner, dseq, oseq: 2 })];
+      const { service, deploymentHttpService, leaseHttpService } = setup();
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(createDeploymentInfoSeed({ owner, dseq }));
+      leaseHttpService.list.mockImplementation(async ({ pagination }) =>
+        pagination?.key === "page-2"
+          ? { leases: [second], pagination: { next_key: null, total: "1" } }
+          : { leases: [first], pagination: { next_key: "page-2", total: "1" } }
+      );
+
+      expect(await service.findConfirmedOnChain(owner, dseq)).toMatchObject({ leases: [first.lease, second.lease] });
+    });
+
+    it("answers null for a deployment the chain does not hold", async () => {
+      const { service, deploymentHttpService } = setup();
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue({ code: 5, message: "deployment not found", details: [] });
+
+      expect(await service.findConfirmedOnChain(createAkashAddress(), "12345")).toBeNull();
+    });
+
+    it("fails instead of answering from the database when the chain doesn't list the leases", async () => {
+      const [owner, dseq] = [createAkashAddress(), "12345"];
+      const { service, deploymentHttpService, leaseHttpService } = setup();
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(createDeploymentInfoSeed({ owner, dseq }));
+      leaseHttpService.list.mockRejectedValue(new Error("timeout"));
+
+      await expect(service.findConfirmedOnChain(owner, dseq)).rejects.toThrow("timeout");
+    });
+
+    it("fails instead of answering from the database when the chain doesn't answer for the deployment", async () => {
+      const { service, deploymentHttpService } = setup();
+      deploymentHttpService.findByOwnerAndDseq.mockRejectedValue(new Error("timeout"));
+
+      await expect(service.findConfirmedOnChain(createAkashAddress(), "12345")).rejects.toThrow("timeout");
+    });
+  });
+
   describe("findInfoByUserIdAndDseq", () => {
     it("reads the caller's deployment from the chain without asking for its leases", async () => {
       const { service, deploymentHttpService, leaseHttpService, walletReaderService, wallet } = setup();

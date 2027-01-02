@@ -3,7 +3,9 @@ import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { Hono } from "hono";
 import { container } from "tsyringe";
 
+import { RenewCloudflareAccessHandler } from "@src/cloudflare/services/renew-cloudflare-access/renew-cloudflare-access.handler";
 import { CORE_CONFIG, JobQueueService, migratePG, startServer } from "@src/core";
+import { WatchFailoversHandler } from "@src/failover/services/watch-failovers/watch-failovers.handler";
 import { WatchGpuWaitlistsHandler } from "@src/gpu-waitlist/services/watch-gpu-waitlists/watch-gpu-waitlists.handler";
 import { healthzRouter } from "@src/healthz/routes/healthz.router";
 import { RecomputeTemplateScoresHandler } from "@src/template-marketplace/services/recompute-template-scores/recompute-template-scores.handler";
@@ -29,6 +31,8 @@ export async function bootstrap(): Promise<void> {
     await container.resolve(JobQueueService).startWorkers();
     await container.resolve(DailySignupSummaryHandler).seedNextRun(new Date());
     await container.resolve(WatchGpuWaitlistsHandler).seedNextRun();
+    await container.resolve(WatchFailoversHandler).seedNextRun();
+    await container.resolve(RenewCloudflareAccessHandler).seedNextRun();
     await container.resolve(WatchPopularTemplateImagesHandler).seedNextRun(new Date());
     await container.resolve(RecomputeTemplateScoresHandler).seedNextRun(new Date());
     await container.resolve(SendTemplatePublisherDigestHandler).seedNextRun(new Date());

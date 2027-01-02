@@ -1,5 +1,6 @@
-import { DeploymentReclamation, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { DeploymentReclamation, LeaseClosedReason, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import { MsgPauseGroup, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -64,6 +65,35 @@ describe(RpcMessageService.name, () => {
       expect(msg).toEqual({
         typeUrl: "/akash.deployment.v1beta4.MsgStartGroup",
         value: MsgStartGroup.fromPartial({ id: { owner: "akash1abc", dseq: 100, gseq: 2 } })
+      });
+    });
+  });
+
+  describe("getPauseGroupMsg", () => {
+    it("pauses the named group of the owner's deployment", () => {
+      const { service } = setup();
+
+      const msg = service.getPauseGroupMsg({ owner: "akash1abc", dseq: "100", gseq: 2 });
+
+      expect(msg).toEqual({
+        typeUrl: "/akash.deployment.v1beta4.MsgPauseGroup",
+        value: MsgPauseGroup.fromPartial({ id: { owner: "akash1abc", dseq: 100, gseq: 2 } })
+      });
+    });
+  });
+
+  describe("getCloseLeaseMsg", () => {
+    it("closes exactly the named lease of the owner's deployment", () => {
+      const { service } = setup();
+
+      const msg = service.getCloseLeaseMsg({ owner: "akash1abc", dseq: "100", gseq: 2, oseq: 3, provider: "akash1provider", bseq: 4 });
+
+      expect(msg).toEqual({
+        typeUrl: "/akash.market.v1beta5.MsgCloseLease",
+        value: MsgCloseLease.fromPartial({
+          id: { owner: "akash1abc", dseq: 100, gseq: 2, oseq: 3, provider: "akash1provider", bseq: 4 },
+          reason: LeaseClosedReason.lease_closed_owner
+        })
       });
     });
   });

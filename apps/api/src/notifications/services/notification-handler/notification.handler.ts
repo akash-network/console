@@ -13,6 +13,8 @@ import { CreateNotificationInput, NotificationService } from "../notification/no
 import { afterTrialEndsNotification } from "../notification-templates/after-trial-ends-notification";
 import { beforeCloseTrialDeploymentNotification } from "../notification-templates/before-close-trial-deployment";
 import { beforeTrialEndsNotification } from "../notification-templates/before-trial-ends-notification";
+import { cloudflareDisconnectedNotification } from "../notification-templates/cloudflare-disconnected-notification";
+import { deploymentFailoverNotification } from "../notification-templates/deployment-failover-notification";
 import { firstPurchaseBonusGrantedNotification } from "../notification-templates/first-purchase-bonus-granted-notification";
 import { providerUnreachableClosedNotification } from "../notification-templates/provider-unreachable-closed";
 import { startTrialNotification } from "../notification-templates/start-trial-notification";
@@ -29,7 +31,9 @@ const notificationTemplates = {
   trialDeploymentClosed: trialDeploymentClosedNotification,
   trialFirstDeploymentLeaseCreated: trialFirstDeploymentLeaseCreatedNotification,
   firstPurchaseBonusGranted: firstPurchaseBonusGrantedNotification,
-  providerUnreachableClosed: providerUnreachableClosedNotification
+  providerUnreachableClosed: providerUnreachableClosedNotification,
+  deploymentFailover: deploymentFailoverNotification,
+  cloudflareDisconnected: cloudflareDisconnectedNotification
 };
 
 type NotificationTemplates = typeof notificationTemplates;

@@ -2,14 +2,22 @@ import {
   type DeploymentReclamation,
   DepositAuthorization,
   DepositAuthorization_Scope,
+  LeaseClosedReason,
   MsgAccountDeposit,
   MsgCreateCertificate,
   MsgMintACT,
   Scope,
   Source
 } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { GroupSpec, MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import {
+  GroupSpec,
+  MsgCloseDeployment,
+  MsgCreateDeployment,
+  MsgPauseGroup,
+  MsgStartGroup,
+  MsgUpdateDeployment
+} from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease, MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { BasicAllowance, MsgExec, MsgGrant, MsgGrantAllowance, MsgRevoke, MsgRevokeAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import addYears from "date-fns/addYears";
 import { singleton } from "tsyringe";
@@ -47,6 +55,10 @@ export interface CreateLeaseMsgOptions {
   gseq: number;
   oseq: number;
   provider: string;
+}
+
+export interface CloseLeaseMsgOptions extends CreateLeaseMsgOptions {
+  bseq: number;
 }
 
 export interface StartGroupMsgOptions {
@@ -200,6 +212,21 @@ export class RpcMessageService {
           provider
         }
       })
+    };
+  }
+
+  /** Leaves the group open, so the chain puts it up for bids again in the same transaction. */
+  getCloseLeaseMsg({ owner, dseq, gseq, oseq, provider, bseq }: CloseLeaseMsgOptions) {
+    return {
+      typeUrl: `/${MsgCloseLease.$type}`,
+      value: MsgCloseLease.fromPartial({ id: { owner, dseq, gseq, oseq, provider, bseq }, reason: LeaseClosedReason.lease_closed_owner })
+    };
+  }
+
+  getPauseGroupMsg({ owner, dseq, gseq }: StartGroupMsgOptions) {
+    return {
+      typeUrl: `/${MsgPauseGroup.$type}`,
+      value: MsgPauseGroup.fromPartial({ id: { owner, dseq, gseq } })
     };
   }
 

@@ -1,8 +1,9 @@
 import type { Breadcrumb, Event } from "@sentry/nextjs";
 
-import { redactUrlTokens } from "@src/utils/redactUrlTokens/redactUrlTokens";
+import { REDACTED, redactUrlTokens } from "@src/utils/redactUrlTokens/redactUrlTokens";
 
-const URL_DATA_KEYS = ["from", "to", "url", "http.url", "url.full", "http.target", "http.query", "http.fragment", "url.query", "url.fragment"];
+/** Sentry spreads the query of the page that loaded into its span, one attribute per parameter. */
+const TOKEN_ATTRIBUTES = ["token", "code", "state"];
 
 type SpanLike = { description?: string; data?: Record<string, unknown> };
 
@@ -11,7 +12,7 @@ export function redactBreadcrumbTokens(breadcrumb: Breadcrumb): Breadcrumb {
   return {
     ...breadcrumb,
     ...(breadcrumb.message !== undefined && { message: redactUrlTokens(breadcrumb.message) }),
-    ...(breadcrumb.data && { data: redactUrlData(breadcrumb.data) })
+    ...(breadcrumb.data && { data: redactStrings(breadcrumb.data) })
   };
 }
 
@@ -22,7 +23,9 @@ export function redactEventTokens<T extends Event>(event: T): T {
     ...(event.transaction !== undefined && { transaction: redactUrlTokens(event.transaction) }),
     ...(event.request && { request: redactRequest(event.request) }),
     ...(event.spans && { spans: event.spans.map(redactSpan) }),
-    ...(event.contexts?.trace?.data && { contexts: { ...event.contexts, trace: { ...event.contexts.trace, data: redactUrlData(event.contexts.trace.data) } } })
+    ...(event.contexts?.trace?.data && {
+      contexts: { ...event.contexts, trace: { ...event.contexts.trace, data: redactAttributes(event.contexts.trace.data) } }
+    })
   };
 }
 
@@ -31,24 +34,24 @@ function redactRequest(request: NonNullable<Event["request"]>): NonNullable<Even
     ...request,
     ...(request.url !== undefined && { url: redactUrlTokens(request.url) }),
     ...(typeof request.query_string === "string" && { query_string: redactUrlTokens(request.query_string) }),
-    ...(request.headers && { headers: redactHeaders(request.headers) })
+    ...(request.headers && { headers: redactStrings(request.headers) })
   };
-}
-
-function redactHeaders(headers: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, name.toLowerCase() === "referer" ? redactUrlTokens(value) : value]));
 }
 
 function redactSpan<T extends SpanLike>(span: T): T {
   return {
     ...span,
     ...(span.description !== undefined && { description: redactUrlTokens(span.description) }),
-    ...(span.data && { data: redactUrlData(span.data) })
+    ...(span.data && { data: redactAttributes(span.data) })
   };
 }
 
-function redactUrlData<T extends Record<string, unknown>>(data: T): T {
+function redactAttributes<T extends Record<string, unknown>>(attributes: T): T {
   return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [key, URL_DATA_KEYS.includes(key) && typeof value === "string" ? redactUrlTokens(value) : value])
+    Object.entries(redactStrings(attributes)).map(([name, value]) => [name, TOKEN_ATTRIBUTES.includes(name) && value !== undefined ? REDACTED : value])
   ) as T;
+}
+
+function redactStrings<T extends Record<string, unknown>>(data: T): T {
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, typeof value === "string" ? redactUrlTokens(value) : value])) as T;
 }

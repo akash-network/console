@@ -71,6 +71,20 @@ const UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES = [
   "POST /v1/user-templates/{id}/views"
 ];
 
+const UNRELEASED_DEPLOYMENT_FAILOVER_ROUTES = [
+  "DELETE /v1/cloudflare-connection",
+  "GET /v1/cloudflare-connection",
+  "GET /v1/cloudflare-connection/domains",
+  "GET /v1/deployments/{dseq}/failover",
+  "GET /v1/deployments/{dseq}/failover/moves",
+  "POST /v1/cloudflare-connection/authorization",
+  "POST /v1/deployments/{dseq}/failover/moves",
+  "PUT /v1/cloudflare-connection",
+  "PUT /v1/cloudflare-connection/authorization",
+  "PUT /v1/cloudflare-connection/domains",
+  "PUT /v1/deployments/{dseq}/failover"
+];
+
 const UNRELEASED_GPU_WAITLIST_ROUTES = ["DELETE /v1/gpu-waitlist/{id}", "GET /v1/gpu-waitlist", "POST /v1/gpu-waitlist", "POST /v1/gpu-waitlist/{id}/keep"];
 
 const UNRELEASED_GIT_DEPLOYMENT_ROUTES = [
@@ -109,7 +123,7 @@ describe("API Docs", () => {
       expect(data).toMatchSnapshot();
     });
 
-    it("publishes every route but the withheld billing and machine callback ones and the unreleased feedback, template marketplace, GPU waitlist and git deployment ones, the team and project routes included", async () => {
+    it("publishes every route but the withheld billing and machine callback ones and the unreleased feedback, template marketplace, GPU waitlist, git deployment and deployment failover ones, the team and project routes included", async () => {
       const response = await app.request(`/v1/doc?scope=console`);
       const publishedRoutes = listRoutes((await response.json()) as OpenAPIObject);
       const everyRoute = listRoutes(
@@ -122,7 +136,8 @@ describe("API Docs", () => {
           ...WITHHELD_FEEDBACK_ROUTES,
           ...UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES,
           ...UNRELEASED_GPU_WAITLIST_ROUTES,
-          ...UNRELEASED_GIT_DEPLOYMENT_ROUTES
+          ...UNRELEASED_GIT_DEPLOYMENT_ROUTES,
+          ...UNRELEASED_DEPLOYMENT_FAILOVER_ROUTES
         ].sort()
       );
     });

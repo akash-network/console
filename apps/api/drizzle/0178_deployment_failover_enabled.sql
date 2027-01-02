@@ -1,0 +1,1 @@
+ALTER TABLE "deployment_settings" ADD COLUMN "failover_enabled" boolean DEFAULT false NOT NULL;

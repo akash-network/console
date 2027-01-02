@@ -26,6 +26,12 @@ describe(DeploymentSettings.name, () => {
     expect(screen.getByText("notifications:true")).toBeInTheDocument();
   });
 
+  it.each([true, false])("shows failover, telling it whether the caller manages the deployment: %s", canManage => {
+    const { DeploymentFailoverSection, onDeploymentChange } = setup({ isSignedIn: true, canManage });
+
+    expect(DeploymentFailoverSection.mock.lastCall?.[0]).toMatchObject({ dseq: "1786440078202", canManage, onDeploymentChange });
+  });
+
   it("hides the danger zone when the deployment is closed", () => {
     setup({ state: "closed", isSignedIn: true });
 
@@ -142,14 +148,16 @@ describe(DeploymentSettings.name, () => {
     const DeploymentNotificationsSection = vi.fn<typeof DEPENDENCIES.DeploymentNotificationsSection>(props => (
       <div>notifications:{String(props.isEnabled)}</div>
     ));
+    const DeploymentFailoverSection = vi.fn<typeof DEPENDENCIES.DeploymentFailoverSection>(() => null);
     const DeploymentDangerZone = vi.fn<typeof DEPENDENCIES.DeploymentDangerZone>(() => <div>danger-zone</div>);
     const leases = [mock<LeaseDto>({ id: "1", provider: "akash1provider", state: "active", gpuAmount: 6 })];
+    const onDeploymentChange = vi.fn();
 
     render(
       <DeploymentSettings
         deployment={mock<DeploymentDto>({ dseq: "1786440078202", state: input.state ?? "active" })}
         leases={leases}
-        onDeploymentChange={vi.fn()}
+        onDeploymentChange={onDeploymentChange}
         dependencies={MockComponents(DEPENDENCIES, {
           useUser,
           useDeploymentSettingQuery,
@@ -157,13 +165,23 @@ describe(DeploymentSettings.name, () => {
           ReservedDeploymentBilling,
           useDeploymentReservation,
           DeploymentNotificationsSection,
+          DeploymentFailoverSection,
           DeploymentDangerZone,
           useCanManageDeployment
         })}
       />
     );
 
-    return { useCanManageDeployment, useDeploymentReservation, ReservedDeploymentBilling, DeploymentNotificationsSection, DeploymentDangerZone, leases };
+    return {
+      onDeploymentChange,
+      DeploymentFailoverSection,
+      useCanManageDeployment,
+      useDeploymentReservation,
+      ReservedDeploymentBilling,
+      DeploymentNotificationsSection,
+      DeploymentDangerZone,
+      leases
+    };
   }
 });
 

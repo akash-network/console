@@ -1,6 +1,12 @@
 import { MsgAccountDeposit, MsgCreateCertificate } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import {
+  MsgCloseDeployment,
+  MsgCreateDeployment,
+  MsgPauseGroup,
+  MsgStartGroup,
+  MsgUpdateDeployment
+} from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseLease, MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { describe, expect, it } from "vitest";
 
 import { isAccountDepositMessage, isCreateDeploymentMessage, isNonSpendingMessage, isSpendingMessage, parseCoinAmount } from "./spending-messages";
@@ -29,9 +35,12 @@ describe("spending messages", () => {
   });
 
   describe(isNonSpendingMessage.name, () => {
-    it.each([MsgCloseDeployment, MsgUpdateDeployment, MsgStartGroup, MsgCreateLease, MsgCreateCertificate])("knows $$type moves no funds", type => {
-      expect(isNonSpendingMessage({ typeUrl: `/${type.$type}`, value: {} })).toBe(true);
-    });
+    it.each([MsgCloseDeployment, MsgUpdateDeployment, MsgPauseGroup, MsgStartGroup, MsgCreateLease, MsgCloseLease, MsgCreateCertificate])(
+      "knows $$type moves no funds",
+      type => {
+        expect(isNonSpendingMessage({ typeUrl: `/${type.$type}`, value: {} })).toBe(true);
+      }
+    );
 
     it("does not count a spending message among them", () => {
       expect(isNonSpendingMessage({ typeUrl: `/${MsgCreateDeployment.$type}`, value: {} })).toBe(false);

@@ -1,5 +1,5 @@
 {
-  "id": "eaaf505d-675e-42cb-aa0b-7daba151028b",
+  "id": "24e6a755-369e-4b1e-958b-34001da5013d",
   "prevId": "cd7980ff-9f50-4aca-b1ff-621bcfbf4491",
   "version": "7",
   "dialect": "postgresql",
@@ -1852,67 +1852,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.allowance_holds": {
-      "name": "allowance_holds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "wallet_id": {
-          "name": "wallet_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "allowance_hold_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "released_at": {
-          "name": "released_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "allowance_holds_wallet_id_idx": {
-          "name": "allowance_holds_wallet_id_idx",
-          "columns": [
-            {
-              "expression": "wallet_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.userSetting": {
       "name": "userSetting",
       "schema": "",
@@ -2912,6 +2851,13 @@
         },
         "closed": {
           "name": "closed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "failover_enabled": {
+          "name": "failover_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -11396,14 +11342,6 @@
       "values": [
         "pending",
         "landed"
-      ]
-    },
-    "public.allowance_hold_kind": {
-      "name": "allowance_hold_kind",
-      "schema": "public",
-      "values": [
-        "deposit",
-        "grant"
       ]
     },
     "public.account_status": {

@@ -7,6 +7,7 @@ import { roundUsdToCentPrecision } from "@src/billing/lib/currency/currency";
 import { PaymentMethodRepository, type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
 import { DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
 import { AutoReloadShutoffService } from "@src/billing/services/auto-reload-shutoff/auto-reload-shutoff.service";
+import { CloudflareConnectionRepository } from "@src/cloudflare/repositories/cloudflare-connection/cloudflare-connection.repository";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
@@ -53,6 +54,7 @@ export class TeamOrganizationDeletionService {
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
     private readonly appRepository: AppRepository,
+    private readonly cloudflareConnectionRepository: CloudflareConnectionRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: TeamOrganizationDeletionService.name });
@@ -147,6 +149,7 @@ export class TeamOrganizationDeletionService {
       .unscoped("organization-deletion")
       .updateBy({ organizationId, status: "pending" }, { status: "revoked", revokedAt: deletedAt });
     await this.apiKeyRepository.unscoped("organization-deletion").deleteBy({ organizationId });
+    await this.cloudflareConnectionRepository.unscoped("organization-deletion").deleteBy({ organizationId });
     await this.templateRemovalRepository.removeAllOfOrganization(organizationId, "owner");
     await this.paymentMethodRepository.unscoped("organization-deletion").deleteBy({ organizationId });
     if (wallet) await this.autoReloadShutoffService.turnOff(wallet, "organization-deletion");
