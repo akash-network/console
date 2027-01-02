@@ -5,8 +5,8 @@ import { openApiExampleTransactionHash } from "@src/utils/constants";
 const defaultLimit = 20;
 
 export const ListTransactionsQuerySchema = z.object({
-  limit: z.coerce.number().min(1).max(100).optional().default(defaultLimit).openapi({
-    type: "number",
+  limit: z.coerce.number().int().min(1).max(100).optional().default(defaultLimit).openapi({
+    type: "integer",
     minimum: 1,
     maximum: 100,
     description: "Number of transactions to return",

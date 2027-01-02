@@ -145,19 +145,20 @@ const PaginationSchema = z.object({
 /** Requests above this cap are clamped rather than rejected so deploy-web's fallback pager, which sends limit=1000, keeps working. */
 export const MAX_FALLBACK_LIST_LIMIT = 100;
 
+/** Longer cursors would overflow the offset Postgres accepts. */
+export const FallbackListCursorSchema = z.string().regex(/^\d{0,15}$/, "Must be a next_key returned by a previous page");
+
 export const FallbackDeploymentListQuerySchema = z.object({
   "filters.owner": z.string().optional(),
   "filters.state": z.enum(["active", "closed"]).optional(),
-  "pagination.offset": z.coerce.number().finite().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  "pagination.offset": z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   "pagination.limit": z.coerce
     .number()
+    .int()
     .min(0)
     .optional()
     .transform(limit => (limit === undefined ? undefined : Math.min(limit, MAX_FALLBACK_LIST_LIMIT))),
-  "pagination.key": z
-    .string()
-    .regex(/^\d{0,15}$/, "Must be a next_key returned by a previous page")
-    .optional(),
+  "pagination.key": FallbackListCursorSchema.optional(),
   "pagination.count_total": z
     .string()
     .optional()

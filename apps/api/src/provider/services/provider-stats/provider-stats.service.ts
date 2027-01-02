@@ -1,5 +1,7 @@
+import { minutesToSeconds } from "date-fns";
 import { singleton } from "tsyringe";
 
+import { Memoize } from "@src/caching/helpers";
 import { BoundedChainQueryService } from "@src/chain/services/bounded-chain-query/bounded-chain-query.service";
 import type { ProviderActiveLeasesStats } from "@src/types/graph";
 
@@ -11,6 +13,7 @@ export class ProviderStatsService {
     this.#boundedChainQuery = boundedChainQuery;
   }
 
+  @Memoize({ ttlInSeconds: minutesToSeconds(5), maxEntries: 500 })
   async getProviderActiveLeasesGraphData(providerAddress: string) {
     const result = await this.#boundedChainQuery.select<ProviderActiveLeasesStats>(
       `SELECT "date" AS date, COUNT(l."id") AS count

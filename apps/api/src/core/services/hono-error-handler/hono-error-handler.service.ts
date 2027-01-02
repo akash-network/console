@@ -3,7 +3,7 @@ import { ForbiddenError } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
-import { ConnectionAcquireTimeoutError, ConnectionError } from "sequelize";
+import { ConnectionAcquireTimeoutError, ConnectionError, DatabaseError } from "sequelize";
 import { singleton } from "tsyringe";
 import { ZodError } from "zod";
 
@@ -12,6 +12,7 @@ import { getPostgresError } from "@src/core/repositories/base.repository";
 import type { AppContext } from "../../types/app-context";
 
 const CHARACTER_NOT_IN_REPERTOIRE_CODE = "22021";
+const QUERY_CANCELED_CODE = "57014";
 
 @singleton()
 export class HonoErrorHandlerService {
@@ -93,6 +94,18 @@ export class HonoErrorHandlerService {
           type: "service_unavailable"
         },
         { status: 502 }
+      );
+    }
+
+    if (isCanceledChainQuery(error)) {
+      return c.json(
+        {
+          error: "ServiceUnavailableError",
+          message: "Database query timed out",
+          code: "database_timeout",
+          type: "service_unavailable"
+        },
+        { status: 503 }
       );
     }
 
@@ -187,4 +200,8 @@ export class HonoErrorHandlerService {
 function replaceNonJsonValues(_: string, value: unknown): unknown {
   if (typeof value === "bigint") return value.toString();
   return value;
+}
+
+function isCanceledChainQuery(error: unknown): boolean {
+  return error instanceof DatabaseError && "code" in error.original && error.original.code === QUERY_CANCELED_CODE;
 }

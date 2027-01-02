@@ -175,6 +175,23 @@ describe("Lease Fallback API", () => {
       });
     });
 
+    it.each(["filters.gseq=1.5", "filters.gseq=-1", "filters.gseq=2147483648", "filters.oseq=1.5", "filters.oseq=-1", "filters.oseq=2147483648"])(
+      "responds 400 for %s, which no lease can have",
+      async filter => {
+        const response = await app.request(`/akash/market/v1beta4/leases/list?${filter}`);
+
+        expect(response.status).toBe(400);
+      }
+    );
+
+    it.each(["filters.gseq=0", "filters.gseq=2147483647", "filters.oseq=0", "filters.oseq=2147483647"])("accepts %s", async filter => {
+      await setup();
+
+      const response = await app.request(`/akash/market/v1beta4/leases/list?${filter}`);
+
+      expect(response.status).toBe(200);
+    });
+
     it("should filter by oseq", async () => {
       const { owners } = await setup();
 

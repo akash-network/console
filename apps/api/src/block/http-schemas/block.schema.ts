@@ -1,10 +1,12 @@
 import { z } from "@hono/zod-openapi";
 
+import { MAX_INT4 } from "@src/utils/schema";
+
 const defaultLimit = 20;
 
 export const ListBlocksQuerySchema = z.object({
-  limit: z.coerce.number().min(1).max(100).optional().default(defaultLimit).openapi({
-    type: "number",
+  limit: z.coerce.number().int().min(1).max(100).optional().default(defaultLimit).openapi({
+    type: "integer",
     minimum: 1,
     maximum: 100,
     description: "Number of blocks to return",
@@ -29,7 +31,7 @@ export const ListBlocksResponseSchema = z.array(
 );
 
 export const GetBlockByHeightParamsSchema = z.object({
-  height: z.coerce.number().openapi({
+  height: z.coerce.number().int().min(0).max(MAX_INT4).openapi({
     description: "Block Height",
     example: 12121212
   })

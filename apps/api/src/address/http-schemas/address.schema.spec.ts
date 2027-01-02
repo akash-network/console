@@ -6,13 +6,13 @@ import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 
 describe("GetAddressTransactionsParamsSchema", () => {
   describe("skip", () => {
-    it.each(["0", "10", String(Number.MAX_SAFE_INTEGER)])("accepts %s", skip => {
+    it.each(["0", "10", "10000"])("accepts %s", skip => {
       const result = parse({ skip });
 
       expect(result.data?.skip).toBe(Number(skip));
     });
 
-    it.each(["-1", "1.5", "Infinity", "1e30", "9007199254740992", "abc"])("rejects %s", skip => {
+    it.each(["-1", "1.5", "10001", "Infinity", "abc"])("rejects %s", skip => {
       const result = parse({ skip });
 
       expect(result.success).toBe(false);

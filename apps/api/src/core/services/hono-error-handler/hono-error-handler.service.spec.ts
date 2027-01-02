@@ -3,6 +3,7 @@ import { AxiosError } from "axios";
 import { HTTPException } from "hono/http-exception";
 import createHttpError from "http-errors";
 import { PostgresError } from "postgres";
+import { DatabaseError } from "sequelize";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AppContext } from "../../types/app-context";
@@ -191,7 +192,25 @@ describe(HonoErrorHandlerService.name, () => {
     });
   });
 
+  it("answers 503 when a chain query outlasts its time limit", async () => {
+    const { service, mockContext, json } = setup();
+
+    await service.handle(chainDatabaseError("57014"), mockContext);
+
+    expect(json).toHaveBeenCalledWith(
+      {
+        error: "ServiceUnavailableError",
+        message: "Database query timed out",
+        code: "database_timeout",
+        type: "service_unavailable"
+      },
+      { status: 503 }
+    );
+  });
+
   it.each([
+    { case: "another chain database error", error: chainDatabaseError("42P01") },
+    { case: "a chain database error without a code", error: new DatabaseError(Object.assign(new Error("Unexpected"), { sql: "" })) },
     { case: "another database error", error: postgresError("23505") },
     { case: "an error it does not recognize", error: new Error("Unexpected") }
   ])("answers an internal server error for $case", async ({ error }) => {
@@ -204,6 +223,10 @@ describe(HonoErrorHandlerService.name, () => {
 
   function postgresError(code: string) {
     return Object.assign(new PostgresError(""), { code });
+  }
+
+  function chainDatabaseError(code: string) {
+    return new DatabaseError(Object.assign(new Error("Query failed"), { sql: "", code }));
   }
 
   function setup() {

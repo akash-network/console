@@ -634,7 +634,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
               "maximum": 9007199254740991,
               "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -644,7 +644,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "schema": {
               "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1233,8 +1233,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "name": "filters.gseq",
             "required": false,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1242,8 +1244,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "name": "filters.oseq",
             "required": false,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1270,7 +1274,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
               "maximum": 9007199254740991,
               "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1280,7 +1284,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "schema": {
               "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1288,6 +1292,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "name": "pagination.key",
             "required": false,
             "schema": {
+              "pattern": "^\\d{0,15}$",
               "type": "string",
             },
           },
@@ -2826,7 +2831,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "schema": {
               "description": "Transactions to skip",
               "example": 10,
-              "maximum": 9007199254740991,
+              "maximum": 10000,
               "minimum": 0,
               "nullable": true,
               "type": "integer",
@@ -2853,7 +2858,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                 "schema": {
                   "properties": {
                     "hasMore": {
-                      "description": "Whether a further page exists.",
+                      "description": "Whether a further page can be requested. It is false once the next page would start past the largest \`skip\` allowed.",
                       "type": "boolean",
                     },
                     "results": {
@@ -5773,7 +5778,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
               "example": 20,
               "maximum": 100,
               "minimum": 1,
-              "type": "number",
+              "type": "integer",
             },
           },
         ],
@@ -5856,8 +5861,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "schema": {
               "description": "Block Height",
               "example": 12121212,
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
         ],
@@ -32183,7 +32190,7 @@ services:
               "example": 20,
               "maximum": 100,
               "minimum": 1,
-              "type": "number",
+              "type": "integer",
             },
           },
         ],

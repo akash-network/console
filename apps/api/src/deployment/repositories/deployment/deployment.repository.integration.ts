@@ -639,6 +639,45 @@ describe(DeploymentRepository.name, () => {
     }
   });
 
+  describe("findDeploymentsWithPagination", () => {
+    it("counts each deployment once, whatever its number of groups and the page asked for", async () => {
+      const { repository, owner } = setup();
+      const grouped = await createDeployment({ owner, createdHeight: 1, closedHeight: 5, dseq: "1" });
+      await createDeployment({ owner, createdHeight: 2, closedHeight: 5, dseq: "2" });
+      await createDeployment({ owner: createAkashAddress(), createdHeight: 3, closedHeight: 5, dseq: "3" });
+      await createDeploymentGroup({ deploymentId: grouped.id, owner, dseq: "1", gseq: 1 });
+      await createDeploymentGroup({ deploymentId: grouped.id, owner, dseq: "1", gseq: 2 });
+
+      const { count, rows } = await repository.findDeploymentsWithPagination({ owner, limit: 1 });
+
+      expect(count).toBe(2);
+      expect(rows.map(row => row.dseq)).toEqual(["1"]);
+      expect(rows[0].deploymentGroups.map(group => group.gseq).sort()).toEqual([1, 2]);
+    });
+
+    it("counts only the deployments in the state asked for", async () => {
+      const { repository, owner } = setup();
+      await createDeployment({ owner, createdHeight: 1, closedHeight: 5, dseq: "1" });
+      await createDeployment({ owner, createdHeight: 2, closedHeight: undefined, dseq: "2" });
+
+      const active = await repository.findDeploymentsWithPagination({ owner, state: "active" });
+      const closed = await repository.findDeploymentsWithPagination({ owner, state: "closed" });
+
+      expect(active).toMatchObject({ count: 1, rows: [{ dseq: "2" }] });
+      expect(closed).toMatchObject({ count: 1, rows: [{ dseq: "1" }] });
+    });
+
+    it("leaves the count at zero when it is not asked for", async () => {
+      const { repository, owner } = setup();
+      await createDeployment({ owner, createdHeight: 1, dseq: "1" });
+
+      const { count, rows } = await repository.findDeploymentsWithPagination({ owner, countTotal: false });
+
+      expect(count).toBe(0);
+      expect(rows).toHaveLength(1);
+    });
+  });
+
   describe("countActiveByOwner", () => {
     const WINDOW = { startDate: "2025-03-01", endDate: "2025-03-31" };
 
