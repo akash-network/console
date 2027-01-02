@@ -1,4 +1,4 @@
-import type { GetLatestBlockResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { GetLatestBlockResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { faker } from "@faker-js/faker";
 import { describe, expect, it } from "vitest";
 import { mock, mockDeep } from "vitest-mock-extended";
@@ -40,6 +40,16 @@ describe(BlockHttpService.name, () => {
     const { service } = setup({ sdkBlockHeight: 0n });
 
     await expect(service.getCurrentHeight()).rejects.toThrow("Latest block response carried no usable header height");
+  });
+
+  it("tells the time of the latest block next to its height", async () => {
+    const time = faker.date.recent();
+    const { service, chainSdk } = setup({});
+    chainSdk.cosmos.base.tendermint.v1beta1.getLatestBlock.mockResolvedValue(
+      GetLatestBlockResponse.fromPartial({ sdkBlock: { header: { height: 4200n, time } } })
+    );
+
+    await expect(service.getLatestBlock()).resolves.toEqual({ height: 4200, time });
   });
 
   function setup(input: { sdkBlockHeight?: bigint; deprecatedBlockHeight?: bigint }) {

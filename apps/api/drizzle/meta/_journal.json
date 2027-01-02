@@ -1282,6 +1282,13 @@
       "when": 1798687140047,
       "tag": "0182_cloudflare_authorizations",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1798867573393,
+      "tag": "0183_allowance_holds",
+      "breakpoints": true
     }
   ]
 }

@@ -102,10 +102,11 @@ describe(CloudflareAccessService.name, () => {
     const organizationId = wallet.organizationId!;
     const access = container.resolve(CloudflareAccessService);
     const repository = container.resolve(CloudflareConnectionRepository);
-    const connect = async () => await runAsUser(user, async () => {
-      const grant = { accessToken: "access-1", refreshToken: "refresh-1", expiresAt: subMinutes(new Date(), 1) };
-      return await repository.save({ organizationId, connectedByUserId: user.id, zones: [], ...(await access.sealGrant(organizationId, grant)) });
-    });
+    const connect = async () =>
+      await runAsUser(user, async () => {
+        const grant = { accessToken: "access-1", refreshToken: "refresh-1", expiresAt: subMinutes(new Date(), 1) };
+        return await repository.save({ organizationId, connectedByUserId: user.id, zones: [], ...(await access.sealGrant(organizationId, grant)) });
+      });
     await connect();
     let renewals = 1;
     const renew = vi.spyOn(container.resolve(CloudflareOauthService), "renew").mockImplementation(async () => {

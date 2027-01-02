@@ -12,6 +12,7 @@ import type { CreateLogger, JobQueueService } from "@src/core";
 import type { TxService } from "@src/core/services";
 import { ALLOWANCE_CHECK_DELAY_IN_SECONDS, DeploymentAllowanceService } from "./deployment-allowance.service";
 
+import { mockAllowanceHoldService } from "@test/mocks/allowance-hold-service.mock";
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 
 describe(DeploymentAllowanceService.name, () => {
@@ -34,6 +35,16 @@ describe(DeploymentAllowanceService.name, () => {
         round: 0,
         attempt: 0
       });
+    });
+
+    it("reads the allowance under the wallet's hold, past the last change that settled before it", async () => {
+      const settledAt = faker.date.recent();
+      const { service, wallet, balancesService, allowanceHoldService } = setup({ limit: 500_000, height: 1234, settledAt });
+
+      await service.adjust(wallet, -200_000);
+
+      expect(allowanceHoldService.whileGranting).toHaveBeenCalledWith(wallet.id, expect.any(Function));
+      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).toHaveBeenCalledWith(wallet, { settledAt });
     });
 
     it("has a write it should make again if it never lands watched with its delta and round", async () => {
@@ -134,12 +145,13 @@ describe(DeploymentAllowanceService.name, () => {
     return (jobQueueService.enqueue.mock.calls[0][0] as ReconcileDeploymentAllowance).data;
   }
 
-  function setup(input: { limit: number; height: number }) {
+  function setup({ settledAt, ...input }: { limit: number; height: number; settledAt?: Date }) {
     const balancesService = mock<BalancesService>();
     const managedUserWalletService = mock<ManagedUserWalletService>();
     const managedSignerService = mock<ManagedSignerService>();
     const jobQueueService = mock<JobQueueService>();
     const txService = mock<TxService>();
+    const allowanceHoldService = mockAllowanceHoldService({ settledAt });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
     const wallet = { id: faker.number.int({ min: 1, max: 100_000 }), address: createAkashAddress() };
@@ -148,8 +160,27 @@ describe(DeploymentAllowanceService.name, () => {
     managedUserWalletService.authorizeDeploymentSpendingOnly.mockResolvedValue({ code: 0, hash: "GRANT_HASH", rawLog: "" });
     txService.outsideTransaction.mockImplementation(async cb => await cb());
 
-    const service = new DeploymentAllowanceService(balancesService, managedUserWalletService, managedSignerService, jobQueueService, txService, createLogger);
+    const service = new DeploymentAllowanceService(
+      balancesService,
+      managedUserWalletService,
+      managedSignerService,
+      jobQueueService,
+      txService,
+      allowanceHoldService,
+      createLogger
+    );
 
-    return { service, wallet, balancesService, managedUserWalletService, managedSignerService, jobQueueService, txService, logger, createLogger };
+    return {
+      service,
+      wallet,
+      balancesService,
+      managedUserWalletService,
+      managedSignerService,
+      jobQueueService,
+      txService,
+      allowanceHoldService,
+      logger,
+      createLogger
+    };
   }
 });

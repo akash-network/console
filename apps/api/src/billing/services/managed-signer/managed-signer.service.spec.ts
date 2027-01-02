@@ -44,6 +44,7 @@ import { createAkashAddress } from "../../../../test/seeders";
 import type { TxManagerService } from "../tx-manager/tx-manager.service";
 import { ManagedSignerService } from "./managed-signer.service";
 
+import { mockAllowanceHoldService } from "@test/mocks/allowance-hold-service.mock";
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createDeploymentInfoErrorSeed, createDeploymentInfoSeed } from "@test/seeders/deployment-info.seeder";
 import { createLeaseApiResponse } from "@test/seeders/lease-api-response.seeder";
@@ -1714,6 +1715,29 @@ describe(ManagedSignerService.name, () => {
       expect(depositLedger.recordLanded).not.toHaveBeenCalled();
     });
 
+    it("signs a deposit only while it holds the wallet's allowance", async () => {
+      const refusal = createError(503, "allowance change in progress");
+      const deposits = { recorded: [mock<DeploymentDepositOutput>({ id: faker.string.uuid() })] };
+      const { service, allowanceHoldService, depositLedger, txManagerService } = setup();
+      depositLedger.recordPending.mockResolvedValue(deposits);
+      allowanceHoldService.whileDepositing.mockRejectedValue(refusal);
+
+      await expect(service.executeDerivedTx(7, [closeMessageFor(1), createMessageFor(123)])).rejects.toBe(refusal);
+
+      expect(allowanceHoldService.whileDepositing).toHaveBeenCalledWith(7, expect.any(Function));
+      expect(txManagerService.signAndBroadcastWithDerivedWallet).not.toHaveBeenCalled();
+      expect(depositLedger.recordFailed).toHaveBeenCalledWith(deposits, refusal);
+    });
+
+    it("closes a deployment without waiting for the wallet's allowance", async () => {
+      const tx = { code: 0, hash: "TX-HASH", rawLog: "[]" };
+      const { service, allowanceHoldService } = setup({ signAndBroadcastWithDerivedWallet: vi.fn().mockResolvedValue(tx) });
+
+      expect(await service.executeDerivedTx(7, [closeMessageFor(123)])).toBe(tx);
+
+      expect(allowanceHoldService.whileDepositing).not.toHaveBeenCalled();
+    });
+
     it("refuses a lease the reservation lock refuses before recording or signing anything", async () => {
       const refusal = createError(403, RESERVATION_PROVIDER_LOCKED_MESSAGE);
       const { service, depositLedger, txManagerService, reservationProviderLock } = setup({ assertMayLease: vi.fn().mockRejectedValue(refusal) });
@@ -2702,6 +2726,7 @@ describe(ManagedSignerService.name, () => {
       reservationProviderLock: mock<ReservationProviderLockService>({
         assertMayLease: input?.assertMayLease ?? vi.fn().mockResolvedValue(undefined)
       }),
+      allowanceHoldService: mockAllowanceHoldService(),
       logger: mock<ReturnType<CreateLogger>>({
         error: vi.fn(),
         warn: vi.fn(),
@@ -2733,6 +2758,7 @@ describe(ManagedSignerService.name, () => {
       mocks.depositLedger,
       new AccountStatusGuard(mocks.userRepository, mocks.accountStatusService),
       mocks.reservationProviderLock,
+      mocks.allowanceHoldService,
       createLogger
     );
 

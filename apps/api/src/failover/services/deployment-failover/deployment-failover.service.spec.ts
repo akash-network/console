@@ -214,7 +214,15 @@ describe(DeploymentFailoverService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const cloudflareDnsService = mock<CloudflareDnsService>();
     cloudflareDnsService.findUpdatable.mockResolvedValue(new Set());
-    const service = new DeploymentFailoverService(walletReaderService, repository, deploymentReaderService, signerService, cloudflareDnsService, authService, () => logger);
+    const service = new DeploymentFailoverService(
+      walletReaderService,
+      repository,
+      deploymentReaderService,
+      signerService,
+      cloudflareDnsService,
+      authService,
+      () => logger
+    );
 
     return { service, repository, walletReaderService, deploymentReaderService, signerService, cloudflareDnsService, logger, setting, leases, wallet, user };
   }

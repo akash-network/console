@@ -30,6 +30,7 @@ import {
   parseCoinAmount
 } from "@src/billing/lib/spending-messages/spending-messages";
 import { type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
+import { AllowanceHoldService } from "@src/billing/services/allowance-hold/allowance-hold.service";
 import type { SignAndBroadcastFundingOptions } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
 import { ReservationProviderLockService } from "@src/billing/services/reservation-provider-lock/reservation-provider-lock.service";
@@ -117,6 +118,7 @@ export class ManagedSignerService {
     private readonly depositLedger: DeploymentDepositLedgerService,
     private readonly accountStatusGuard: AccountStatusGuard,
     private readonly reservationProviderLock: ReservationProviderLockService,
+    private readonly allowanceHoldService: AllowanceHoldService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: ManagedSignerService.name });
@@ -130,9 +132,8 @@ export class ManagedSignerService {
 
     try {
       const granter = await this.txManagerService.getFundingWalletAddress();
-      tx = await this.txManagerService.signAndBroadcastWithDerivedWallet(walletIndex, messages, {
-        fee: { granter }
-      });
+      const signAndBroadcast = () => this.txManagerService.signAndBroadcastWithDerivedWallet(walletIndex, messages, { fee: { granter } });
+      tx = messages.some(isSpendingMessage) ? await this.allowanceHoldService.whileDepositing(walletIndex, signAndBroadcast) : await signAndBroadcast();
     } catch (error: any) {
       await this.depositLedger.recordFailed(deposits, error);
       throw await this.chainErrorService.toAppError(error, messages);

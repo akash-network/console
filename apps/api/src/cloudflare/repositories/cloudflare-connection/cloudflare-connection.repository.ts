@@ -75,7 +75,10 @@ export class CloudflareConnectionRepository extends OrgScopedRepository<Table, C
     const [row] = await this.cursor
       .insert(this.table)
       .values(values)
-      .onConflictDoUpdate({ target: this.table.organizationId, set: { ...replaced, id: sql`uuid_generate_v4()`, createdAt: sql`now()`, updatedAt: sql`now()` } })
+      .onConflictDoUpdate({
+        target: this.table.organizationId,
+        set: { ...replaced, id: sql`uuid_generate_v4()`, createdAt: sql`now()`, updatedAt: sql`now()` }
+      })
       .returning();
 
     return row;

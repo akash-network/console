@@ -14,6 +14,7 @@ import type { TxPresenceService } from "@src/chain/services/tx-presence/tx-prese
 import type { CreateLogger } from "@src/core";
 import { PAYMENT_CREDIT_UNDECIDED_ERROR_CODE, PaymentCreditService } from "./payment-credit.service";
 
+import { mockAllowanceHoldService } from "@test/mocks/allowance-hold-service.mock";
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { createPaymentCredit } from "@test/seeders/payment-credit.seeder";
@@ -26,7 +27,7 @@ describe(PaymentCreditService.name, () => {
 
       await service.creditOnce(credit);
 
-      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).toHaveBeenCalledWith(credit.wallet);
+      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).toHaveBeenCalledWith(credit.wallet, { settledAt: undefined });
       expect(paymentCreditRepository.createPending).toHaveBeenCalledWith({
         transactionId: credit.transactionId,
         address: credit.wallet.address,
@@ -45,6 +46,27 @@ describe(PaymentCreditService.name, () => {
         readLimit: 500_000,
         sentAt: expect.any(String)
       });
+    });
+
+    it("reads the allowance under the wallet's hold, past the last change that settled before it", async () => {
+      const settledAt = faker.date.recent();
+      const { service, credit, balancesService, allowanceHoldService } = setup({ settledAt });
+
+      await service.creditOnce(credit);
+
+      expect(allowanceHoldService.whileGranting).toHaveBeenCalledWith(credit.wallet.id, expect.any(Function));
+      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).toHaveBeenCalledWith(credit.wallet, { settledAt });
+    });
+
+    it("records no credit when the wallet cannot be held", async () => {
+      const { service, credit, allowanceHoldService, paymentCreditRepository, managedUserWalletService } = setup();
+      const error = new Error("held by another change");
+      allowanceHoldService.whileGranting.mockRejectedValue(error);
+
+      await expect(service.creditOnce(credit)).rejects.toBe(error);
+
+      expect(paymentCreditRepository.createPending).not.toHaveBeenCalled();
+      expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
     });
 
     it("records the credit as pending before reading the allowance it grants on", async () => {
@@ -195,6 +217,25 @@ describe(PaymentCreditService.name, () => {
         expect(paymentCreditRepository.markLanded).not.toHaveBeenCalled();
       });
 
+      it("still reports the grant's outcome as unknown and watches it when its hash cannot be stored", async () => {
+        const { service, credit, paymentCreditRepository, managedUserWalletService, deploymentAllowanceService, logger } = setup();
+        const error = new TxOutcomeUnknownError("UNDECIDED_HASH");
+        const failure = new Error("connection lost");
+        managedUserWalletService.authorizeDeploymentSpendingOnly.mockRejectedValue(error);
+        paymentCreditRepository.attachTxHash.mockRejectedValue(failure);
+
+        await expect(service.creditOnce(credit)).rejects.toBe(error);
+
+        expect(deploymentAllowanceService.watch).toHaveBeenCalledWith(credit.wallet, expect.objectContaining({ txHash: "UNDECIDED_HASH" }));
+        expect(paymentCreditRepository.deletePending).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith({
+          event: "PAYMENT_CREDIT_HASH_NOT_KEPT",
+          transactionId: credit.transactionId,
+          txHash: "UNDECIDED_HASH",
+          error: failure
+        });
+      });
+
       it("keeps the credit pending when the signer could not tell the grant's outcome nor its hash", async () => {
         const { service, credit, managedUserWalletService, paymentCreditRepository, deploymentAllowanceService } = setup();
         const error = new TxOutcomeUnknownError();
@@ -268,7 +309,7 @@ describe(PaymentCreditService.name, () => {
     expect(createLogger).toHaveBeenCalledWith({ context: PaymentCreditService.name });
   });
 
-  function setup(input: { signerRequestTimeoutMs?: number } = {}) {
+  function setup(input: { signerRequestTimeoutMs?: number; settledAt?: Date } = {}) {
     const paymentCreditRepository = mock<PaymentCreditRepository>();
     const balancesService = mock<BalancesService>();
     const managedUserWalletService = mock<ManagedUserWalletService>();
@@ -276,6 +317,7 @@ describe(PaymentCreditService.name, () => {
     const txPresenceService = mock<TxPresenceService>();
     const billingConfigService = mockConfigService<BillingConfigService>({ TX_SIGNER_REQUEST_TIMEOUT_MS: input.signerRequestTimeoutMs ?? 180_000 });
     const deploymentAllowanceService = mock<DeploymentAllowanceService>();
+    const allowanceHoldService = mockAllowanceHoldService({ settledAt: input.settledAt });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -298,6 +340,7 @@ describe(PaymentCreditService.name, () => {
       txPresenceService,
       billingConfigService,
       deploymentAllowanceService,
+      allowanceHoldService,
       createLogger
     );
 
@@ -311,6 +354,7 @@ describe(PaymentCreditService.name, () => {
       txPresenceService,
       billingConfigService,
       deploymentAllowanceService,
+      allowanceHoldService,
       logger,
       createLogger
     };

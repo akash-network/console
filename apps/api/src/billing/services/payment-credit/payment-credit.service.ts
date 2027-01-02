@@ -3,6 +3,7 @@ import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type PaymentCreditOutput, PaymentCreditRepository } from "@src/billing/repositories/payment-credit/payment-credit.repository";
+import { AllowanceHoldService } from "@src/billing/services/allowance-hold/allowance-hold.service";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { DeploymentAllowanceService } from "@src/billing/services/deployment-allowance/deployment-allowance.service";
@@ -41,6 +42,7 @@ export class PaymentCreditService {
     private readonly txPresenceService: TxPresenceService,
     private readonly billingConfigService: BillingConfigService,
     private readonly deploymentAllowanceService: DeploymentAllowanceService,
+    private readonly allowanceHoldService: AllowanceHoldService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: PaymentCreditService.name });
@@ -53,9 +55,12 @@ export class PaymentCreditService {
       return;
     }
 
-    await this.paymentCreditRepository.createPending({ transactionId, address: wallet.address, amount: amountCents, bonusAmount: bonusCents });
-    const read = await this.#readLimit(transactionId, wallet);
-    const tx = await this.#grant(transactionId, wallet, read, read.limit + amountCents * 10000);
+    const tx = await this.allowanceHoldService.whileGranting(wallet.id, async settledAt => {
+      await this.paymentCreditRepository.createPending({ transactionId, address: wallet.address, amount: amountCents, bonusAmount: bonusCents });
+      const read = await this.#readLimit(transactionId, wallet, settledAt);
+
+      return await this.#grant(transactionId, wallet, read, read.limit + amountCents * 10000);
+    });
 
     if (tx && tx.code !== COSMOS_TX_CODE_OK) {
       await this.paymentCreditRepository.deletePending(transactionId);
@@ -72,9 +77,9 @@ export class PaymentCreditService {
     return pending.some(({ createdAt }) => !isAfter(new Date(), this.#landingDeadlineOf(createdAt)));
   }
 
-  async #readLimit(transactionId: string, wallet: PaymentCredit["wallet"]) {
+  async #readLimit(transactionId: string, wallet: PaymentCredit["wallet"], settledAt: Date | undefined) {
     try {
-      return await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet);
+      return await this.balancesService.retrieveDeploymentLimitAtLatestHeight(wallet, { settledAt });
     } catch (error) {
       await this.paymentCreditRepository.deletePending(transactionId);
       throw error;
@@ -100,11 +105,20 @@ export class PaymentCreditService {
       if (!isUnknownTxOutcome(error)) {
         await this.paymentCreditRepository.deletePending(transactionId);
       } else if (error.txHash) {
-        await this.paymentCreditRepository.attachTxHash(transactionId, error.txHash);
+        await this.#keepUndecidedHash(transactionId, error.txHash);
         await watch(error.txHash);
       }
 
       throw error;
+    }
+  }
+
+  /** Never throws, so the caller still learns the grant may land and keeps the wallet held until it cannot. */
+  async #keepUndecidedHash(transactionId: string, txHash: string): Promise<void> {
+    try {
+      await this.paymentCreditRepository.attachTxHash(transactionId, txHash);
+    } catch (error) {
+      this.logger.error({ event: "PAYMENT_CREDIT_HASH_NOT_KEPT", transactionId, txHash, error });
     }
   }
 

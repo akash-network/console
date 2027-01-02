@@ -1,3 +1,4 @@
+import { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
 import { subHours } from "date-fns";
 import { container } from "tsyringe";
@@ -146,13 +147,29 @@ describe(ReconcileDeploymentAllowanceHandler.name, () => {
     });
 
     it("lowers the allowance no further than to nothing when the wallet spent it already", async () => {
-      const { chain, readHeight, index, check, handle } = await setup({ currentLimit: 10_000_000 });
+      const { chain, wallet, readHeight, index, check, handle } = await setup({ currentLimit: 10_000_000 });
       await index.deposit({ height: readHeight + 2, amount: 30_000_000 });
       const write = await check({ landedAt: readHeight + 4 });
+      const logError = vi.spyOn(LoggerService.prototype, "error");
 
       await handle(write);
 
       expect(chain.limit).toBe(0);
+      expect(logError).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "DEPLOYMENT_ALLOWANCE_SHORTFALL", address: wallet.address, adjustment: -30_000_000, shortfall: 20_000_000 })
+      );
+    });
+
+    it("reports no shortfall when the wallet still holds exactly what the write erased", async () => {
+      const { chain, readHeight, index, check, handle } = await setup({ currentLimit: 30_000_000 });
+      await index.deposit({ height: readHeight + 2, amount: 30_000_000 });
+      const write = await check({ landedAt: readHeight + 4 });
+      const logError = vi.spyOn(LoggerService.prototype, "error");
+
+      await handle(write);
+
+      expect(chain.limit).toBe(0);
+      expect(logError).not.toHaveBeenCalled();
     });
 
     it("stops at its bound of follow-up writes, run the way a worker runs it", async () => {

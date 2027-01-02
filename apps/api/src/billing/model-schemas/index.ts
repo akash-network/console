@@ -9,3 +9,4 @@ export * from "./refund-debit/refund-debit.schema";
 export * from "./reservation/reservation.schema";
 export * from "./reservation-version/reservation-version.schema";
 export * from "./reservation-funding/reservation-funding.schema";
+export * from "./allowance-hold/allowance-hold.schema";
