@@ -2,7 +2,7 @@ import { Block } from "@akashnetwork/database/dbSchemas";
 import { AkashMessage, Deployment, DeploymentGroup, DeploymentGroupResource, Lease } from "@akashnetwork/database/dbSchemas/akash";
 import { Day, Transaction } from "@akashnetwork/database/dbSchemas/base";
 import { createOtelLogger } from "@akashnetwork/logging/otel";
-import { FindAndCountOptions, FindOptions, literal, Op, QueryTypes, type Sequelize, WhereOptions } from "sequelize";
+import { FindOptions, literal, Op, QueryTypes, type Sequelize, WhereOptions } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
 import { CHAIN_DB } from "@src/chain";
@@ -535,7 +535,7 @@ export class DeploymentRepository {
 
     const offset = key ? parseInt(key, 10) || 0 : skip;
 
-    const queryOptions: FindAndCountOptions = {
+    const queryOptions: FindOptions = {
       where: whereClause,
       include: [
         {
@@ -550,15 +550,11 @@ export class DeploymentRepository {
       ],
       offset,
       limit,
-      order: [["createdHeight", reverse ? "DESC" : "ASC"]] as [string, "ASC" | "DESC"][],
-      distinct: true
+      order: [["createdHeight", reverse ? "DESC" : "ASC"]] as [string, "ASC" | "DESC"][]
     };
 
-    if (countTotal) {
-      return await Deployment.findAndCountAll(queryOptions);
-    } else {
-      const rows = await Deployment.findAll(queryOptions as FindOptions);
-      return { count: 0, rows };
-    }
+    const [count, rows] = await Promise.all([countTotal ? Deployment.count({ where: whereClause }) : 0, Deployment.findAll(queryOptions)]);
+
+    return { count, rows };
   }
 }

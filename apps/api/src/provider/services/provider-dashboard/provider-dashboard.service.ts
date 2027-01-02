@@ -5,6 +5,7 @@ import assert from "http-assert";
 import { Op, QueryTypes, Sequelize } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
+import { Memoize } from "@src/caching/helpers";
 import { CHAIN_DB } from "@src/chain";
 import { ProviderDashboardResponse } from "@src/provider/http-schemas/provider-dashboard.schema";
 import { ProviderEarningsService } from "@src/provider/services/provider-earnings/provider-earnings.service";
@@ -20,6 +21,7 @@ export class ProviderDashboardService {
     this.#chainDb = chainDb;
   }
 
+  @Memoize({ ttlInSeconds: 60, maxEntries: 500 })
   async getProviderDashboard(owner: string): Promise<ProviderDashboardResponse> {
     const provider = await Provider.findOne({
       where: { owner }

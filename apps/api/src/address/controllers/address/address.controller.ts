@@ -6,7 +6,7 @@ import { GetAddressTransactionsParams, GetAddressTransactionsResponse } from "@s
 import { AddressService } from "@src/address/services/address/address.service";
 import {
   ChainIndexerAddressTransactionsService,
-  MAX_DELEGATED_ADDRESS_TRANSACTIONS_SKIP
+  MAX_ADDRESS_TRANSACTIONS_SKIP
 } from "@src/chain-indexer/services/address-transactions/chain-indexer-address-transactions.service";
 import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
 import { TransactionService } from "@src/transaction/services/transaction/transaction.service";
@@ -26,10 +26,11 @@ export class AddressController {
     return this.addressService.getAddressDetails(address);
   }
 
-  /** On the legacy chain database a chain-indexer outage falls back to the legacy path instead of a 500; under `CHAIN_DB_SOURCE=chain-indexer` it fails, and a skip chain-indexer refuses is a 400 either way. */
+  /** On the legacy chain database a chain-indexer outage falls back to the legacy path instead of a 500; under `CHAIN_DB_SOURCE=chain-indexer` it fails. */
   async getTransactions({ address, ...query }: GetAddressTransactionsParams): Promise<GetAddressTransactionsResponse> {
+    assert(query.skip <= MAX_ADDRESS_TRANSACTIONS_SKIP, 400, `skip must be at most ${MAX_ADDRESS_TRANSACTIONS_SKIP}`);
+
     if (this.chainIndexerDelegation.isEnabled("addressTransactions")) {
-      assert(query.skip <= MAX_DELEGATED_ADDRESS_TRANSACTIONS_SKIP, 400, `skip must be at most ${MAX_DELEGATED_ADDRESS_TRANSACTIONS_SKIP}`);
       try {
         return await this.chainIndexerTransactions.getTransactionsByAddress(address, query.skip, query.limit);
       } catch (error) {

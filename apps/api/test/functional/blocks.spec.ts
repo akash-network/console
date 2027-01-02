@@ -86,6 +86,12 @@ describe("Blocks", () => {
 
       expect(response.status).toBe(400);
     });
+
+    it("responds 400 for a fractional limit", async () => {
+      const response = await app.request("/v1/blocks?limit=1.5");
+
+      expect(response.status).toBe(400);
+    });
   });
 
   describe("GET /v1/blocks/{height}", () => {
@@ -129,6 +135,20 @@ describe("Blocks", () => {
       });
 
       expect(response.status).toBe(400);
+    });
+
+    it.each(["1.5", "-1", "2147483648", "100000000000000000000"])("responds 400 for %s, which no block can have as its height", async height => {
+      const response = await app.request(`/v1/blocks/${height}`);
+
+      expect(response.status).toBe(400);
+    });
+
+    it("responds 404 for the highest height a block can have", async () => {
+      await setup();
+
+      const response = await app.request("/v1/blocks/2147483647");
+
+      expect(response.status).toBe(404);
     });
 
     it("responds 404 for a block not found", async () => {

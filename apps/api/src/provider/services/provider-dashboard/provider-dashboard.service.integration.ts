@@ -46,6 +46,14 @@ describe(ProviderDashboardService.name, () => {
       expect(data.previous.height).toEqual(blocks[1].height);
     });
 
+    it("computes the dashboard once for requests that arrive together", async () => {
+      const service = setup();
+
+      const [first, second] = await Promise.all([service.getProviderDashboard(provider.owner), service.getProviderDashboard(provider.owner)]);
+
+      expect(second).toBe(first);
+    });
+
     it("returns 404 when provider not found", async () => {
       const service = setup();
 

@@ -104,13 +104,22 @@ describe("Chain indexer delegation", () => {
       expect(chainIndexer.isDone()).toBe(false);
     });
 
-    it("serves a skip beyond 10,000 from the legacy indexer while the flag is off", async () => {
+    it("serves a skip of 10,000 from the legacy indexer while the flag is off", async () => {
+      const { address } = setup({ flagOn: false });
+
+      const response = await app.request(`/v1/addresses/${address}/transactions/10000/10`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ results: [], hasMore: false });
+    });
+
+    it("answers 400 for a skip beyond 10,000 while the flag is off", async () => {
       const { address } = setup({ flagOn: false });
 
       const response = await app.request(`/v1/addresses/${address}/transactions/10001/10`);
 
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ results: [], hasMore: false });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ message: "skip must be at most 10000" });
     });
   });
 

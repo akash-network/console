@@ -1233,8 +1233,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "name": "filters.gseq",
             "required": false,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -1242,8 +1244,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "name": "filters.oseq",
             "required": false,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
           {
@@ -5856,8 +5860,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             "schema": {
               "description": "Block Height",
               "example": 12121212,
+              "maximum": 2147483647,
+              "minimum": 0,
               "nullable": true,
-              "type": "number",
+              "type": "integer",
             },
           },
         ],

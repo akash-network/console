@@ -21,6 +21,12 @@ describe("Transactions", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("public, max-age=15, stale-while-revalidate=15");
     });
+
+    it("responds 400 for a fractional limit", async () => {
+      const response = await app.request("/v1/transactions?limit=1.5");
+
+      expect(response.status).toBe(400);
+    });
   });
 
   describe("GET /v1/transactions/{hash}", () => {

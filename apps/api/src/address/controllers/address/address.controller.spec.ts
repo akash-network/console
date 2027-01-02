@@ -58,13 +58,23 @@ describe(AddressController.name, () => {
       expect(transactionService.getTransactionsByAddress).not.toHaveBeenCalled();
     });
 
-    it("serves any skip from the legacy indexer when the endpoint is not delegated", async () => {
+    it("serves a skip of up to 10,000 from the legacy indexer when the endpoint is not delegated", async () => {
       const { controller, transactionService, legacy } = setup({ delegated: false });
 
-      const result = await controller.getTransactions({ address: "akash1a", skip: 2_000_000, limit: 5 });
+      const result = await controller.getTransactions({ address: "akash1a", skip: 10_000, limit: 5 });
 
       expect(result).toBe(legacy);
-      expect(transactionService.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 2_000_000, 5);
+      expect(transactionService.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 10_000, 5);
+    });
+
+    it("rejects a deeper skip with a 400 when the endpoint is not delegated", async () => {
+      const { controller, transactionService } = setup({ delegated: false });
+
+      await expect(controller.getTransactions({ address: "akash1a", skip: 10_001, limit: 5 })).rejects.toMatchObject({
+        status: 400,
+        message: "skip must be at most 10000"
+      });
+      expect(transactionService.getTransactionsByAddress).not.toHaveBeenCalled();
     });
 
     it("serves the page from the legacy indexer when the endpoint is not delegated", async () => {

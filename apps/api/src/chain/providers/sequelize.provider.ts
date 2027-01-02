@@ -14,6 +14,7 @@ import type { AppInitializer } from "@src/core/providers/app-initializer";
 import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializer";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { RAW_APP_CONFIG } from "@src/core/providers/raw-app-config.provider";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 
 const SEQUELIZE_LOGGER = Symbol("SEQUELIZE_LOGGER") as InjectionToken<PostgresLoggerService>;
@@ -32,17 +33,22 @@ pg.defaults.parseInt8 = true;
 const EMPTY_ARRAY = Object.freeze([]);
 /** node-postgres fails the in-flight query with this when the peer closes the socket without a Postgres error. */
 const CONNECTION_DROPPED_MID_QUERY = /Connection terminated unexpectedly/;
+/** Only the interface answering requests is bounded, since jobs and CLI sweeps may read the chain for longer than a caller waits. */
+const BOUNDED_INTERFACE = "rest";
 container.register(CHAIN_DB, {
   useFactory: instancePerContainerCachingFactory(c => {
     const logger = c.resolve(SEQUELIZE_LOGGER);
     const config = c.resolve(CoreConfigService);
-    const dbUri = c.resolve(ChainConfigService).get("CHAIN_INDEXER_POSTGRES_DB_URI");
+    const chainConfig = c.resolve(ChainConfigService);
+    const dbUri = chainConfig.get("CHAIN_INDEXER_POSTGRES_DB_URI");
+    const isBounded = c.resolve(RAW_APP_CONFIG).INTERFACE === BOUNDED_INTERFACE;
     const sequelize = new Sequelize(dbUri, {
       dialectModule: pg,
       dialectOptions: {
         application_name: `console-api-${config.get("NETWORK")}`,
         connectionTimeoutMillis: config.get("SEQUELIZE_CONNECTION_TIMEOUT"),
-        keepAlive: config.get("SEQUELIZE_KEEP_ALIVE")
+        keepAlive: config.get("SEQUELIZE_KEEP_ALIVE"),
+        statement_timeout: isBounded ? chainConfig.get("BOUNDED_CHAIN_QUERY_TIMEOUT_MS") : undefined
       },
       logging: msg => logger.logQuery(msg.replace(/^Executing \(default\):/, ""), EMPTY_ARRAY as never[]),
       logQueryParameters: true,

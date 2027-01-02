@@ -15876,8 +15876,10 @@
           },
           {
             "schema": {
-              "type": "number",
-              "nullable": true
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647
             },
             "required": false,
             "name": "filters.gseq",
@@ -15885,8 +15887,10 @@
           },
           {
             "schema": {
-              "type": "number",
-              "nullable": true
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647
             },
             "required": false,
             "name": "filters.oseq",
@@ -24273,8 +24277,10 @@
         "parameters": [
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "nullable": true,
+              "minimum": 0,
+              "maximum": 2147483647,
               "description": "Block Height",
               "example": 12121212
             },
