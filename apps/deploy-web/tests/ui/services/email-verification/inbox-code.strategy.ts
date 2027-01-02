@@ -22,6 +22,9 @@ const POLL_MAX_INTERVAL_MS = 5_000;
 /** How long after typing a code we wait for either successful navigation or a rejection alert. */
 const SUBMIT_TIMEOUT_MS = 10_000;
 
+/** The login form shows this when Auth0 or the app fails, unlike a wrong or expired code, so the same code can still work. */
+const SERVER_FAILURE_MESSAGE = /unexpected error/i;
+
 /** How long we tolerate the digit inputs not being ready (just mounted, or being reset after a prior failure). */
 const INPUT_READY_TIMEOUT_MS = 5_000;
 
@@ -57,7 +60,8 @@ export class InboxCodeVerificationStrategy implements EmailVerificationStrategy 
 
   /**
    * Polls the inbox for fresh OTP codes (received after this call started) and tries each
-   * in turn. Codes that the server rejects are remembered so we don't try them again.
+   * in turn. Codes that the server rejects are remembered so we don't try them again, except
+   * that a code the server failed to check is submitted once more.
    * Returns once the form submission succeeds (page leaves /login); throws once polling
    * exhausts without finding a working code.
    */
@@ -76,11 +80,13 @@ export class InboxCodeVerificationStrategy implements EmailVerificationStrategy 
       }
 
       try {
-        await this.#submitCode(page, candidate.code, triedMessageIds.size > 0);
+        await this.#submitCode(page, candidate.code, failures.length > 0);
         return;
       } catch (error) {
-        triedMessageIds.add(candidate.messageId);
-        failures.push({ code: candidate.code, reason: error instanceof Error ? error.message : String(error) });
+        const reason = error instanceof Error ? error.message : String(error);
+        const isRetry = failures.some(failure => failure.code === candidate.code);
+        if (isRetry || !SERVER_FAILURE_MESSAGE.test(reason)) triedMessageIds.add(candidate.messageId);
+        failures.push({ code: candidate.code, reason });
       }
     }
   }
