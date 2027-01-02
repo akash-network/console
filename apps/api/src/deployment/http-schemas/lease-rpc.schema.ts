@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { MAX_FALLBACK_LIST_LIMIT } from "@src/deployment/http-schemas/deployment-rpc.schema";
+import { FallbackListCursorSchema, MAX_FALLBACK_LIST_LIMIT } from "@src/deployment/http-schemas/deployment-rpc.schema";
 import { DseqSchema, MAX_INT4 } from "@src/utils/schema";
 
 const LeaseIdSchema = z.object({
@@ -67,13 +67,14 @@ export const FallbackLeaseListQuerySchema = z.object({
   "filters.oseq": z.coerce.number().int().min(0).max(MAX_INT4).optional(),
   "filters.provider": z.string().optional(),
   "filters.state": z.string().optional(),
-  "pagination.offset": z.coerce.number().finite().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  "pagination.offset": z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   "pagination.limit": z.coerce
     .number()
+    .int()
     .min(0)
     .optional()
     .transform(limit => (limit === undefined ? undefined : Math.min(limit, MAX_FALLBACK_LIST_LIMIT))),
-  "pagination.key": z.string().optional(),
+  "pagination.key": FallbackListCursorSchema.optional(),
   "pagination.count_total": z
     .string()
     .optional()

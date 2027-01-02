@@ -13238,7 +13238,7 @@
           },
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "nullable": true,
               "minimum": 0,
               "maximum": 9007199254740991
@@ -13249,7 +13249,7 @@
           },
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "nullable": true,
               "minimum": 0
             },
@@ -15914,7 +15914,7 @@
           },
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "nullable": true,
               "minimum": 0,
               "maximum": 9007199254740991
@@ -15925,7 +15925,7 @@
           },
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "nullable": true,
               "minimum": 0
             },
@@ -15935,7 +15935,8 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^\\d{0,15}$"
             },
             "required": false,
             "name": "pagination.key",
@@ -24192,7 +24193,7 @@
         "parameters": [
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "description": "Number of blocks to return",
               "minimum": 1,
               "maximum": 100,
@@ -24551,7 +24552,7 @@
         "parameters": [
           {
             "schema": {
-              "type": "number",
+              "type": "integer",
               "description": "Number of transactions to return",
               "minimum": 1,
               "maximum": 100,
@@ -26489,7 +26490,7 @@
               "type": "integer",
               "nullable": true,
               "minimum": 0,
-              "maximum": 9007199254740991,
+              "maximum": 10000,
               "description": "Transactions to skip",
               "example": 10
             },

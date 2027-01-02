@@ -6,7 +6,7 @@ const defaultLimit = 20;
 
 export const ListBlocksQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(defaultLimit).openapi({
-    type: "number",
+    type: "integer",
     minimum: 1,
     maximum: 100,
     description: "Number of blocks to return",

@@ -4,6 +4,8 @@ import { openApiExampleAddress } from "@src/utils/constants";
 import { AkashAddressSchema } from "@src/utils/schema";
 
 const maxLimit = 100;
+/** chain-indexer serves deeper pages only through its cursor, and the legacy query reads every row it skips. */
+const maxSkip = 10_000;
 
 export const GetAddressParamsSchema = z.object({
   address: AkashAddressSchema.openapi({
@@ -17,9 +19,10 @@ export const GetAddressTransactionsParamsSchema = z.object({
     description: "Wallet Address",
     example: openApiExampleAddress
   }),
-  skip: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).openapi({
+  skip: z.coerce.number().int().min(0).max(maxSkip).openapi({
     description: "Transactions to skip",
-    example: 10
+    example: 10,
+    maximum: maxSkip
   }),
   limit: z.coerce.number().int().min(1).max(maxLimit).openapi({
     description: "Transactions to return",

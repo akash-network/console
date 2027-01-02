@@ -22,6 +22,12 @@ describe("FallbackDeploymentListQuerySchema", () => {
       expect(result["pagination.limit"]).toBeUndefined();
     });
 
+    it("rejects a fractional limit", () => {
+      const result = FallbackDeploymentListQuerySchema.safeParse({ "pagination.limit": "1.5" });
+
+      expect(result.success).toBe(false);
+    });
+
     it("rejects a negative limit", () => {
       const result = FallbackDeploymentListQuerySchema.safeParse({ "pagination.limit": "-1" });
 
@@ -48,7 +54,7 @@ describe("FallbackDeploymentListQuerySchema", () => {
       expect(result["pagination.offset"]).toBe(Number.MAX_SAFE_INTEGER);
     });
 
-    it.each(["9007199254740992", "1e30"])("rejects an offset of %s", offset => {
+    it.each(["1.5", "9007199254740992", "1e30"])("rejects an offset of %s", offset => {
       const result = FallbackDeploymentListQuerySchema.safeParse({ "pagination.offset": offset });
 
       expect(result.success).toBe(false);

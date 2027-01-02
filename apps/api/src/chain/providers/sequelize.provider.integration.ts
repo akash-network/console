@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain/providers/sequelize.provider";
 import { ChainConfigService } from "@src/chain/services/chain-config/chain-config.service";
+import { DisposableRegistry } from "@src/core/lib/disposable-registry/disposable-registry";
 import { RAW_APP_CONFIG } from "@src/core/providers/raw-app-config.provider";
 
 describe("CHAIN_DB", () => {
@@ -21,6 +22,7 @@ describe("CHAIN_DB", () => {
 
   function setup(input: { interfaceName: string | undefined }) {
     const appContainer = container.createChildContainer();
+    appContainer.register(DisposableRegistry, { useValue: container.resolve(DisposableRegistry) });
     appContainer.register(RAW_APP_CONFIG, { useValue: { ...process.env, INTERFACE: input.interfaceName } });
     const chainDb = appContainer.resolve(CHAIN_DB);
     const readStatementTimeoutMs = async () => {

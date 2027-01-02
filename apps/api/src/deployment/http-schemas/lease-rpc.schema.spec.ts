@@ -28,6 +28,12 @@ describe("FallbackLeaseListQuerySchema", () => {
       expect(result["pagination.limit"]).toBe(0);
     });
 
+    it("rejects a fractional limit", () => {
+      const result = FallbackLeaseListQuerySchema.safeParse({ "pagination.limit": "1.5" });
+
+      expect(result.success).toBe(false);
+    });
+
     it("rejects a negative limit", () => {
       const result = FallbackLeaseListQuerySchema.safeParse({ "pagination.limit": "-1" });
 
@@ -60,8 +66,22 @@ describe("FallbackLeaseListQuerySchema", () => {
       expect(result["pagination.offset"]).toBe(Number.MAX_SAFE_INTEGER);
     });
 
-    it.each(["9007199254740992", "1e30"])("rejects an offset of %s", offset => {
+    it.each(["1.5", "9007199254740992", "1e30"])("rejects an offset of %s", offset => {
       const result = FallbackLeaseListQuerySchema.safeParse({ "pagination.offset": offset });
+
+      expect(result.success).toBe(false);
+    });
+  });
+
+  describe("pagination.key", () => {
+    it.each(["", "0", "100", "999999999999999"])("accepts %j", key => {
+      const result = FallbackLeaseListQuerySchema.parse({ "pagination.key": key });
+
+      expect(result["pagination.key"]).toBe(key);
+    });
+
+    it.each(["-1", "abc", "1.5", "12abc", "1000000000000000"])("rejects %j", key => {
+      const result = FallbackLeaseListQuerySchema.safeParse({ "pagination.key": key });
 
       expect(result.success).toBe(false);
     });
