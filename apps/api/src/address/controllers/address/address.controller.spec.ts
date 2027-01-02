@@ -15,7 +15,7 @@ describe(AddressController.name, () => {
 
       const result = await controller.getTransactions({ address: "akash1a", skip: 10, limit: 5 });
 
-      expect(result).toBe(delegated);
+      expect(result).toEqual(delegated);
       expect(chainIndexerTransactions.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 10, 5);
       expect(transactionService.getTransactionsByAddress).not.toHaveBeenCalled();
     });
@@ -26,7 +26,7 @@ describe(AddressController.name, () => {
 
       const result = await controller.getTransactions({ address: "akash1a", skip: 10, limit: 5 });
 
-      expect(result).toBe(legacy);
+      expect(result).toEqual(legacy);
       expect(transactionService.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 10, 5);
     });
 
@@ -43,9 +43,20 @@ describe(AddressController.name, () => {
 
       const result = await controller.getTransactions({ address: "akash1a", skip: 10, limit: 5 });
 
-      expect(result).toBe(legacy);
+      expect(result).toEqual(legacy);
       expect(transactionService.getTransactionsByAddress).toHaveBeenCalledWith("akash1a", 10, 5);
       expect(chainIndexerTransactions.getTransactionsByAddress).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { skip: 9_900, hasMore: true },
+      { skip: 9_901, hasMore: false }
+    ])("reports hasMore as $hasMore for a page of 100 at skip $skip when more transactions exist", async ({ skip, hasMore }) => {
+      const { controller } = setup({ delegated: true });
+
+      const result = await controller.getTransactions({ address: "akash1a", skip, limit: 100 });
+
+      expect(result.hasMore).toBe(hasMore);
     });
   });
 

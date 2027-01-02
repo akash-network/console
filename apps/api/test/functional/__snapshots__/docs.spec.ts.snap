@@ -2858,7 +2858,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                 "schema": {
                   "properties": {
                     "hasMore": {
-                      "description": "Whether a further page exists.",
+                      "description": "Whether a further page can be requested. It is false once the next page would start past the largest \`skip\` allowed.",
                       "type": "boolean",
                     },
                     "results": {

@@ -7311,7 +7311,7 @@ export interface paths {
                   isReceiver: boolean;
                 }[];
               }[];
-              /** @description Whether a further page exists. */
+              /** @description Whether a further page can be requested. It is false once the next page would start past the largest `skip` allowed. */
               hasMore: boolean;
             };
           };
