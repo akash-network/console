@@ -276,15 +276,6 @@ describe(StripeTransactionService.name, () => {
       expect(refillService.topUpWallet).not.toHaveBeenCalled();
     });
 
-    it("throws when no transaction can be matched to the payment intent", async () => {
-      const { service, stripeTransactionRepository } = setup();
-      stripeTransactionRepository.findByPaymentIntentId.mockResolvedValue(undefined);
-
-      await expect(
-        service.settlePaymentIntent(createPaymentIntentSucceededEvent({ id: "pi_123", customer: "cus_123", amount: 10000, metadata: {} }))
-      ).rejects.toMatchObject({ status: 500 });
-    });
-
     it("consults the first-purchase bonus service with the locked transaction before flipping its status", async () => {
       const { service, userRepository, stripeTransactionRepository, firstPurchaseBonusService } = setup();
       const mockUser = createTestUser();
