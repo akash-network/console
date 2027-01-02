@@ -68,6 +68,36 @@ describe(InboxCodeVerificationStrategy.name, () => {
     expect(page.keyboard.type).toHaveBeenNthCalledWith(2, "111111");
   });
 
+  it("submits the same code again after the server fails to check it", async () => {
+    const { strategy, context, page, errorAlert } = setup({
+      messages: [{ id: "m1", receivedMs: SINCE_MS + 1_000 }],
+      bodies: { m1: "Your verification code is: 123456" },
+      navigationAway: [pending(), Promise.resolve()],
+      alertShown: [Promise.resolve(), pending()]
+    });
+    errorAlert.textContent.mockResolvedValue("An unexpected error occurred. Please try again later.");
+
+    await strategy.verify({ context, email: "probe@e2e.example.test", userId: "", sinceMs: SINCE_MS });
+
+    expect(page.keyboard.type.mock.calls).toEqual([["123456"], ["123456"]]);
+  });
+
+  it("gives up on a code the server fails to check twice", async () => {
+    vi.useFakeTimers();
+    const { strategy, context, page, errorAlert } = setup({
+      messages: [{ id: "m1", receivedMs: SINCE_MS + 1_000 }],
+      bodies: { m1: "Your verification code is: 123456" },
+      alertShown: [Promise.resolve(), Promise.resolve()]
+    });
+    errorAlert.textContent.mockResolvedValue("An unexpected error occurred. Please try again later.");
+
+    const outcome = expect(strategy.verify({ context, email: "probe@e2e.example.test", userId: "", sinceMs: SINCE_MS })).rejects.toThrow(/Tried 2 code\(s\)/);
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    await outcome;
+    expect(page.keyboard.type).toHaveBeenCalledTimes(2);
+  });
+
   it("fails with the polling summary when no fresh code arrives before the deadline", async () => {
     vi.useFakeTimers();
     const { strategy, context } = setup({ messages: [] });
